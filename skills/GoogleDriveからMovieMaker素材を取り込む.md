@@ -1,5 +1,6 @@
 ```xml
 <skill>
+  <type>global</type>
   <name>moviemaker-drive-assets</name>
   <when_to_use>Google DriveのMovieMaker連携フォルダから画像や各種ファイルを探し、MovieMakerへ取り込むときに使う。</when_to_use>
 </skill>

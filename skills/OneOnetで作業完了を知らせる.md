@@ -1,5 +1,6 @@
 ```xml
 <skill>
+  <type>global</type>
   <name>oneonet-speech-notification</name>
   <when_to_use>作業が完了したときに利用者が希望する音声通知を行う場合、またはOneOnetに短い通知を話してもらう場合に使う。</when_to_use>
 </skill>
