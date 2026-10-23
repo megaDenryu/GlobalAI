@@ -1,7 +1,10 @@
-﻿---
-name: moviemaker-drive-assets
-when_to_use: "Google DriveのMovieMaker連携フォルダから画像や各種ファイルを探し、MovieMakerへ取り込むときに使う。"
----
+```xml
+<skill>
+  <name>moviemaker-drive-assets</name>
+  <when_to_use>Google DriveのMovieMaker連携フォルダから画像や各種ファイルを探し、MovieMakerへ取り込むときに使う。</when_to_use>
+</skill>
+```
+
 ## 内容
 
 # Google DriveからMovieMaker素材を取り込む

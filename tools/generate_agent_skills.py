@@ -1,4 +1,4 @@
-﻿#!/usr/bin/env python3
+#!/usr/bin/env python3
 """Generate Claude Code and Codex skill entrypoints from GlobalAI skill documents."""
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ import argparse
 import json
 import re
 import sys
+import xml.etree.ElementTree as ET
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -20,64 +21,55 @@ class Skill:
     source: Path
 
 
-def read_skill(path: Path, skills_root: Path) -> Skill:
-    text = path.read_text(encoding="utf-8-sig")
-    lines = text.splitlines()
-    if not lines or lines[0] != "---":
-        raise ValueError(f"{path}: expected YAML front matter beginning with ---")
+def read_skill(path: Path) -> Skill:
+    lines = path.read_text(encoding="utf-8-sig").splitlines()
+    if not lines or lines[0] != "```xml":
+        raise ValueError(f"{path}: expected an XML metadata block at the top of the file")
 
     try:
-        end = lines.index("---", 1)
+        block_end = lines.index("```", 1)
     except ValueError as error:
-        raise ValueError(f"{path}: missing closing --- for front matter") from error
+        raise ValueError(f"{path}: missing closing code fence for XML metadata") from error
 
-    metadata: dict[str, str] = {}
-    for line_number, line in enumerate(lines[1:end], start=2):
-        if not line.strip():
-            continue
-        key, separator, raw_value = line.partition(":")
-        if not separator:
-            raise ValueError(f"{path}:{line_number}: expected key: value")
-        key = key.strip()
-        if key in metadata:
-            raise ValueError(f"{path}:{line_number}: duplicate metadata key {key!r}")
-        value = raw_value.strip()
-        if value.startswith('"'):
-            try:
-                value = json.loads(value)
-            except json.JSONDecodeError as error:
-                raise ValueError(f"{path}:{line_number}: invalid quoted value") from error
-        metadata[key] = value
+    try:
+        root = ET.fromstring("\n".join(lines[1:block_end]))
+    except ET.ParseError as error:
+        raise ValueError(f"{path}: invalid XML metadata: {error}") from error
 
-    if set(metadata) != {"name", "when_to_use"}:
-        raise ValueError(f"{path}: metadata must contain only name and when_to_use")
-    name = metadata["name"]
-    when_to_use = metadata["when_to_use"].strip()
+    if root.tag != "skill" or root.attrib:
+        raise ValueError(f"{path}: XML metadata root must be <skill> without attributes")
+    elements: dict[str, ET.Element] = {}
+    for element in root:
+        if element.tag in elements:
+            raise ValueError(f"{path}: duplicate XML metadata element <{element.tag}>")
+        if element.attrib or len(element):
+            raise ValueError(f"{path}: <{element.tag}> must contain text only")
+        elements[element.tag] = element
+    if set(elements) != {"name", "when_to_use"}:
+        raise ValueError(f"{path}: XML metadata must contain <name> and <when_to_use> only")
+
+    name = (elements["name"].text or "").strip()
+    when_to_use = (elements["when_to_use"].text or "").strip()
     if not SKILL_NAME_PATTERN.fullmatch(name):
-        raise ValueError(f"{path}: name must use lowercase English letters, digits, and hyphens")
+        raise ValueError(f"{path}: <name> must use lowercase English letters, digits, and hyphens")
     if not when_to_use or "\n" in when_to_use:
-        raise ValueError(f"{path}: when_to_use must be a non-empty single line")
+        raise ValueError(f"{path}: <when_to_use> must be non-empty and use one line")
 
     try:
-        content_start = lines.index("## 内容", end + 1)
+        content_start = lines.index("## 内容", block_end + 1)
     except ValueError as error:
-        raise ValueError(f"{path}: missing ## 内容 section") from error
-    content = "\n".join(lines[content_start + 1 :]).strip()
-    if not content:
+        raise ValueError(f"{path}: missing ## 内容 section after the metadata block") from error
+    if not "\n".join(lines[content_start + 1 :]).strip():
         raise ValueError(f"{path}: ## 内容 must not be empty")
 
-    return Skill(
-        name=name,
-        when_to_use=when_to_use,
-        source=path.resolve(),
-    )
+    return Skill(name=name, when_to_use=when_to_use, source=path.resolve())
 
 
 def load_skills(skills_root: Path) -> list[Skill]:
     paths = sorted(path for path in skills_root.glob("*.md") if path.name != "README.md")
     if not paths:
         raise ValueError(f"No skill documents found in {skills_root}")
-    skills = [read_skill(path, skills_root) for path in paths]
+    skills = [read_skill(path) for path in paths]
     names = [skill.name for skill in skills]
     if len(names) != len(set(names)):
         raise ValueError("Skill names must be unique")
@@ -160,6 +152,3 @@ def main() -> int:
 
 if __name__ == "__main__":
     raise SystemExit(main())
-
-
-
