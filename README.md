@@ -51,6 +51,7 @@
 | [説明の組み立て](skills/説明の組み立て.md) | `global` | `explanation-structure` | ユーザーへ仕組み・問題・判断を説明するときの格言。 |
 | [GitHubのやり取り](skills/GitHubのやり取り.md) | `global` | `github-communication` | issueとPull Requestの書き方・返信・完了報告についての知識。 |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
+| [日本語のリネームの流れ](skills/日本語のリネームの流れ.md) | `global`(目印 `agy`) | `japanese-rename-flow` | 既存のコードの日本語の識別子とコメントを、ファイルごとに検査して付け替える流れ。 |
 | [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
 | [app-standard-spec](skills/app-standard-spec.md) | `global` | `app-standard-spec` | アプリ標準仕様。 |
 | [gh-cli](skills/gh-cli.md) | `global` | `gh-cli` | GitHub CLI (gh) の導入状況・呼び出し方・認証・主な用途。 |
@@ -103,6 +104,7 @@
 | [命名チェック員](agents/命名チェック員.md) | `global` | `命名チェック員` | 指定された差分や領域の識別子を日本語命名の受理条件で検査し、現物の根拠と改名案を報告する読み取り専任の検査員 |
 | [回帰テストのチェック員](agents/回帰テストのチェック員.md) | `global` | `回帰テストのチェック員` | リポジトリが定める回帰テストと、そのテストが参照する仕様の変更について、確定した約束・反証性・境界・保守費用を検査する読み取り専任の役 |
 | [大佐](agents/大佐.md) | `global` | `大佐` | 1つの任務(段階)を受け持つ大佐(Opus 5.5・effort high) |
+| [観点外のキモイ日本語チェック員](agents/観点外のキモイ日本語チェック員.md) | `global`(目印 `agy`) | `観点外のキモイ日本語チェック員` | 識別子とコメントの不自然な日本語を、Gemini(agy)に検査させるスクリプトを走らせ、結果の JSON のパスを返す実行役(Haiku 5.5) |
 | [孤立実装チェック員](agents/孤立実装チェック員.md) | `global` | `孤立実装チェック員` | 定義しただけで製品の呼び出し側や検証の入口へ接続されていない型・関数・コマンドの選択肢・検査を探す読み取り専任の検査員 |
 | [性能チェック員](agents/性能チェック員.md) | `global` | `性能チェック員` | 変更された処理の呼び出し元と呼び出し先をたどり、頻度と1回の費用から、対象の予算や想定頻度に合わない処理を探す読み取り専任の検査員 |
 | [文書実装員](agents/文書実装員.md) | `global` | `文書実装員` | リポジトリが指定する計画・設計・語彙の文書と索引の新設や追随を担当する実装員(sonnet・effort medium) |
@@ -190,7 +192,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`) |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`gemini-japanese-check.sh`)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
