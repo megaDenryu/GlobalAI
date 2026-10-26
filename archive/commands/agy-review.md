@@ -19,7 +19,7 @@
 
 ## Step 0: 学びファイルを読む（必須・毎回）
 
-`{GlobalAI}/docs/agent-delegation-lessons.md` を Read し、「共通」+「agy 固有」セクションの全項目をプロンプト構築に反映する。**読まずにプロンプトを組み立てることは禁止。**
+`{GlobalAI}/archive/docs/agent-delegation-lessons.md` を Read し、「共通」+「agy 固有」セクションの全項目をプロンプト構築に反映する。**読まずにプロンプトを組み立てることは禁止。**
 
 ## 手順
 

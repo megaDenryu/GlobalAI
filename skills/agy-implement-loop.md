@@ -11,7 +11,7 @@
 
 # agy実装ループ
 
-agyへ実装を委譲するときの標準運用である。Blitzdrache0エディター工事(実装6回+自己レビュー11周でTS約1万行、全回検証緑)の実測から導いた。呼び出しの基礎は `{GlobalAI}/archive/commands/agy.md`、委譲一般の規範は `~/.claude/規約/将軍ハーネス.md`、過去の地雷は `{GlobalAI}/docs/agent-delegation-lessons.md` が持つ(本ループの前にどれも読む)。
+agyへ実装を委譲するときの標準運用である。Blitzdrache0エディター工事(実装6回+自己レビュー11周でTS約1万行、全回検証緑)の実測から導いた。呼び出しの基礎は `{GlobalAI}/archive/commands/agy.md`、委譲一般の規範は `~/.claude/規約/将軍ハーネス.md`、過去の地雷は `{GlobalAI}/archive/docs/agent-delegation-lessons.md` が持つ(本ループの前にどれも読む)。
 
 ## ループの形
 

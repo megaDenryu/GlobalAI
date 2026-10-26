@@ -10,7 +10,7 @@
 
 # 外部 CLI への指示の学びを追記 / 抽象化
 
-`{GlobalAI}/docs/agent-delegation-lessons.md` の3階層 (具体例 → 法則 → 定理) を運用するためのコマンド。
+`{GlobalAI}/archive/docs/agent-delegation-lessons.md` の3階層 (具体例 → 法則 → 定理) を運用するためのコマンド。
 
 ## モード
 
@@ -31,7 +31,7 @@
 ## 観察モードの手順（既定）
 
 1. $ARGUMENTS が空なら、何を記録したいか1問だけ聞いて止まる
-2. `{GlobalAI}/docs/agent-delegation-lessons.md` を Read
+2. `{GlobalAI}/archive/docs/agent-delegation-lessons.md` を Read
 3. 第2階層「具体例ログ」セクションの最大 O-XXX 番号 +1 で採番
 4. 以下のテンプレートで追記:
 
@@ -49,7 +49,7 @@
 
 ## 抽象化モードの手順（`/agent-lesson distill`）
 
-1. `{GlobalAI}/docs/agent-delegation-lessons.md` を Read
+1. `{GlobalAI}/archive/docs/agent-delegation-lessons.md` を Read
 2. 第2階層「具体例ログ」を全件読む
 3. **3件以上の共通項がある事象群** を探す
 4. 共通項ごとに以下を提案:

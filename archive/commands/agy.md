@@ -19,7 +19,7 @@ Google Antigravity CLI (`agy`) にタスクを丸ごと委譲する。Claude/cod
 
 ## Step 0: 学びファイルを読む（必須・毎回）
 
-`{GlobalAI}/docs/agent-delegation-lessons.md` を Read し、「共通」+「agy 固有」セクションの全項目をプロンプト構築に反映する。**読まずにプロンプトを組み立てることは禁止。** 失敗パターンが蓄積されているので、過去の地雷を踏まないために毎回確認する。
+`{GlobalAI}/archive/docs/agent-delegation-lessons.md` を Read し、「共通」+「agy 固有」セクションの全項目をプロンプト構築に反映する。**読まずにプロンプトを組み立てることは禁止。** 失敗パターンが蓄積されているので、過去の地雷を踏まないために毎回確認する。
 
 新たな学びが得られたら `/agent-lesson` で追記する。
 

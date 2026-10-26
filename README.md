@@ -174,6 +174,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `archive/commands/` | 使わなくなったコマンド16個(`/agy`・`/協働ループ`・`/品質ループ`・`/観点`・`/チーム召喚` など) |
+| `archive/docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
 | `archive/skills/` | 開発スレッドを自動生成するスキル `dev-thread-gen`(`generate.py` と、それが使う補助のコード) |
 | `archive/hooks/` | `dev-thread-gen` で毎ターンの逐語を出力するフック `thread_mirror.py` |
 | `archive/personas/` | アーカイブしたコマンド `/チーム召喚` と `/フィーちゃん` が読んだ、キャラクターの定義 |
@@ -191,7 +192,6 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
 | `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`・`agy-print.sh`) |
 | `hooks/` | Claude Codeのフックのコード(`precompact_freeze.py`・`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
-| `docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
 
 ## 機能の目印(feature)
 
