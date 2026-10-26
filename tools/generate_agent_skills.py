@@ -298,28 +298,42 @@ def render_reading_table_index(rules: list[Rule], registry: dict[str, Skill | Ru
     return "\n".join(lines) + "\n"
 
 
-def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], agent: str, home: Path) -> list[tuple[Path, str]]:
+def display_prefix(home: Path, claude_dir: Path) -> str:
+    """Write the Claude Code config directory as the generated documents name it: under the home as ~/..., else absolute."""
+    try:
+        return "~/" + claude_dir.relative_to(home).as_posix() + "/"
+    except ValueError:
+        return claude_dir.as_posix() + "/"
+
+
+def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], agent: str, home: Path, claude_dir: Path) -> list[tuple[Path, str]]:
+    """Plan the files to write. The documents name their files as ~/.claude/..., so rewrite that prefix to the real config directory."""
+    prefix = display_prefix(home, claude_dir)
+
+    def localize(text: str) -> str:
+        return text.replace(HOME_PREFIX, prefix)
+
     files: list[tuple[Path, str]] = []
     registry: dict[str, Skill | Rule] = {document_path(item): item for item in [*skills, *rules]}
-    skill_roots = {"claude": home / ".claude" / "skills", "codex": home / ".agents" / "skills"}
+    skill_roots = {"claude": claude_dir / "skills", "codex": home / ".agents" / "skills"}
     for name, skill_root in skill_roots.items():
         if agent in ("both", name):
-            files += [(skill_root / skill.name / "SKILL.md", render_skill_entrypoint(skill, registry)) for skill in skills]
+            files += [(skill_root / skill.name / "SKILL.md", localize(render_skill_entrypoint(skill, registry))) for skill in skills]
     if agent in ("both", "claude"):
-        files += [(home / ".claude" / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
-        files += [(home / ".claude" / "規約" / f"{item.name}.md", render_claude_rule(item, registry)) for item in rules]
+        files += [(claude_dir / "agents" / f"{item.name}.md", localize(render_claude_agent(item, registry))) for item in agents]
+        files += [(claude_dir / "規約" / f"{item.name}.md", localize(render_claude_rule(item, registry))) for item in rules]
         if any(rule.reads for rule in rules):
-            files.append((home / ".claude" / READING_TABLE_FILE, render_reading_table_index(rules, registry)))
+            files.append((claude_dir / READING_TABLE_FILE, localize(render_reading_table_index(rules, registry))))
     return files
 
 
-def unresolved_reads(items: list[Skill | Agent | Rule], files: list[tuple[Path, str]], home: Path) -> list[str]:
-    """Name the files in the reading tables that neither this tool generates nor exist under the home."""
+def unresolved_reads(items: list[Skill | Agent | Rule], files: list[tuple[Path, str]], claude_dir: Path) -> list[str]:
+    """Name the files in the reading tables that neither this tool generates nor exist under the config directory."""
     generated = {path.resolve() for path, _ in files}
     messages = []
     for item in items:
         for entry in item.reads:
-            target = (home / ".claude" / entry.path.removeprefix(HOME_PREFIX)).resolve()
+            target = (claude_dir / entry.path.removeprefix(HOME_PREFIX)).resolve()
             if target not in generated and not target.exists():
                 messages.append(f"{item.source.name}: {entry.path}")
     return messages
@@ -328,6 +342,7 @@ def unresolved_reads(items: list[Skill | Agent | Rule], files: list[tuple[Path, 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path.home(), help="User profile that contains .claude and .agents")
+    parser.add_argument("--claude-dir", type=Path, help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set")
     parser.add_argument("--agent", choices=("both", "claude", "codex"), default="both", help="Targets to generate (agent definitions are Claude Code only)")
     parser.add_argument("--check", action="store_true", help="Report missing or outdated files without writing")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files without the generated marker")
@@ -339,8 +354,9 @@ def main() -> int:
         agents = load_documents(global_root / "agents", read_agent, "agent", required=False)
         rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
         home = args.home.expanduser().resolve()
-        files = planned_files(skills, agents, rules, args.agent, home)
-        for message in unresolved_reads([*skills, *agents, *rules], files, home):
+        claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
+        files = planned_files(skills, agents, rules, args.agent, home, claude_dir)
+        for message in unresolved_reads([*skills, *agents, *rules], files, claude_dir):
             print(f"warning: file in a reading table does not exist yet: {message}", file=sys.stderr)
         changes: list[tuple[Path, str]] = []
         conflicts: list[Path] = []

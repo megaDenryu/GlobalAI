@@ -135,5 +135,5 @@ PowerShell実行場所: GlobalAIのルート。
 python .\tools\generate_agent_skills.py
 ```
 
-`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義と規約は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
+`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--claude-dir` は、Claude Codeの設定フォルダを `<home>\.claude` 以外にする。環境変数 `CLAUDE_CONFIG_DIR` でフォルダごとに設定フォルダを分けるときに使い、`.claude-personal` のようなフォルダへ生成する。正本は規約・エージェント・スキルのパスを `~/.claude/` で書くため、生成器は、生成した文書の中の `~/.claude/` を、指定したフォルダ(ホームの下なら `~/.claude-personal/` のような形)へ書き換える。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義と規約は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
 
