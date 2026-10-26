@@ -111,6 +111,20 @@
 
 正本(規約・エージェント・スキル)の本文と `<reads>` から、GlobalAIの中のファイルを指すときは、`{GlobalAI}/data/deprecated_words.csv` のように `{GlobalAI}/` で始めて書く。生成器は、生成した文書の中の `{GlobalAI}/` を、そのPCのGlobalAIの絶対パスに置き換える。`CLAUDE.md` の `@` で取り込めるのはパスが英数字だけのファイルであるため、`data/` のファイル名は英数字にする。
 
+## 設定フォルダの切り替え
+
+個人用と仕事用で、ClaudeのCLAUDE.md・エージェント・スキルを分けるには、環境変数 `CLAUDE_CONFIG_DIR` で設定フォルダを分ける。`~/.claude-personal` に一式を生成し、`~/.claude-work` には何も生成しない、という使い方をする。
+
+PowerShell実行場所: GlobalAIのルート。
+
+```powershell
+python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claude-personal"
+```
+
+`tools/claude-config-switch.ps1` は、作業フォルダに応じて `CLAUDE_CONFIG_DIR` を付けて `claude` を起動する関数を定義する。PowerShellのプロファイルで、先に `$ClaudeConfigMap`(作業フォルダから設定フォルダへの対応)を定義してから、このファイルを読み込む。書き方は、ファイルの冒頭に書いてある。対応に無いフォルダでは、環境変数を変えずに起動する。
+
+設定フォルダを変えると、認証情報も別になる。フォルダごとに1回、`claude auth login` でログインする。
+
 ## 読むファイルの表
 
 本文の途中に「〇〇を読め」と書いてあるだけでは、読む側がそのファイルを読み飛ばすことがある。スキルは名前と「いつ使うか」が最初から見えるため読まれるが、規約・スキル・文書への指示は本文の奥にあるためである。そこで、読むべきファイルと条件を、本文から取り出して表にし、本体の先頭へ置く。
