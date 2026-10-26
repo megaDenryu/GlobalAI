@@ -2,7 +2,7 @@
 
 このフォルダは、Claude CodeとCodexが共通で参照する作業手順を管理する。スキル正本は `skills/` に日本語名のMarkdownファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本からClaude CodeとCodexのスキル入口と、Claude Codeのエージェント定義を生成する。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本からClaude CodeとCodexのスキル入口と、Claude Codeのエージェント定義と規約を生成する。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
@@ -35,6 +35,10 @@
 | [Globalスキルを作成する](skills/Globalスキルを作成する.md) | `global` | `global-skill-authoring` | 複数のプロジェクトで共通して使うスキルの作成・更新 |
 | [OneOnetで作業完了を知らせる](skills/OneOnetで作業完了を知らせる.md) | `global` | `oneonet-speech-notification` | 作業完了時の音声通知、またはOneOnetでの短い通知 |
 | [音声素材を生成する](skills/音声素材を生成する.md) | `global` | `voice-asset-generation` | MovieMakerなどで後から使う音声ファイルの生成 |
+| [委譲プロンプトを書く](skills/委譲プロンプトを書く.md) | `global` | `delegation-prompt-writing` | サブエージェントへの命令(委譲プロンプト)を書くときに使う |
+| [検証手段を選ぶ](skills/検証手段を選ぶ.md) | `global` | `verification-method-selection` | 委譲先に検証を指示するとき、検証の手段(テスト・型検査・ブラウザ操作・スクリーンショット)を選ぶときと、Windows でコマンドを走らせる指示を書くときに使う |
+| [差分を検収する](skills/差分を検収する.md) | `global` | `diff-review` | サブエージェントの成果物の差分を検収するとき、実装の途中から検査を並走させるとき、観点ごとの検査員を選ぶときに使う |
+| [止まったサブエージェントを扱う](skills/止まったサブエージェントを扱う.md) | `global` | `agent-recovery` | サブエージェントが無言で止まったとき、モデルを変えたいとき、同じサブエージェントを長く使い続けたくないときに使う |
 | [Google DriveからMovieMaker素材を取り込む](skills/GoogleDriveからMovieMaker素材を取り込む.md) | `global` | `moviemaker-drive-assets` | DriveのMovieMaker連携フォルダから素材を取り込み |
 
 ## エージェントの正本
@@ -86,6 +90,17 @@
 | [設計正本整合チェック員](agents/設計正本整合チェック員.md) | `global` | `設計正本整合チェック員` | 親が指定した設計正本の判断・既定値・方法・不変条件と、実装の対応を調べる読み取り専任の検査員 |
 | [軍曹](agents/軍曹.md) | `global` | `軍曹` | 大佐から受け取った1つの単位について、内側の型と関数の署名と兵士の命令を決め、兵士を起動して検収する役 |
 
+## 規約の正本
+
+規約の正本は `rules/` に日本語名のMarkdownファイルで置く。規約とは、作業を始める前に必ず従う決まりのことであり、作業ごとに必要になったときだけ読む手順(スキル)とは分ける。エージェント定義と同じく、生成器は入口ではなく本体を生成する。生成先は `.claude\規約\<name>.md` であり、本文は正本の `## 内容` 以下を一字も変えずに出力する。Codexの規約は生成しない。
+
+正本の書式はスキルと同じで、ルートの要素は `<rule>` であり、子要素は `type`・`name`・`when_to_use` である。`name` は生成先のファイル名そのものであるため、日本語でよい(空白とパス文字は使えない)。
+
+| 日本語の正本ファイル | 種別 | 名前 | いつ使うか |
+|---|---|---|---|
+| [将軍ハーネス](rules/将軍ハーネス.md) | `global` | `将軍ハーネス` | サブエージェントへ仕事を委譲するとき、常に従う体制(階級・作業の型・検証の流れ・モデルの選び方・型の選び方)を定める。 |
+| [計画の組み方](rules/計画の組み方.md) | `global` | `計画の組み方` | 作業の手順を組むときと、規約違反を見つけたときに従う。 |
+
 ## 生成
 
 PowerShell実行場所: GlobalAIのルート。
@@ -94,5 +109,5 @@ PowerShell実行場所: GlobalAIのルート。
 python .\tools\generate_agent_skills.py
 ```
 
-`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
+`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義と規約は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
 
