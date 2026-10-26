@@ -283,3 +283,25 @@ python .\tools\generate_agent_skills.py
 
 `--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--claude-dir` は、Claude Codeの設定フォルダを `<home>\.claude` 以外にする。環境変数 `CLAUDE_CONFIG_DIR` でフォルダごとに設定フォルダを分けるときに使い、`.claude-personal` のようなフォルダへ生成する。正本は規約・エージェント・スキルのパスを `~/.claude/` で書くため、生成器は、生成した文書の中の `~/.claude/` を、指定したフォルダ(ホームの下なら `~/.claude-personal/` のような形)へ書き換える。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義と規約は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。生成器は、GlobalAIに正本が無くなった文書(消した・アーカイブした文書)の出力も、設定フォルダから削除する。削除するのは、生成の印があるファイルだけであり、印の無い手書きのファイルは消さない。`--check` は、削除されていない出力を `STALE` として報告する。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
 
+
+## GlobalAI の更新の取り込み
+
+GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリであることが前提である。生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。
+
+PowerShell実行場所: GlobalAIのルート。
+
+```powershell
+python .\tools\update_claude_config.py --dry-run   # GlobalAI の遅れと、生成物の差だけを報告する(何も書かない)
+python .\tools\update_claude_config.py             # 取り込んで、生成して、~/.claude へコミットする
+```
+
+スクリプトは、次の順で進み、どこかで条件に合わなければ止まる。
+
+1. GlobalAI にコミットしていない変更があれば止まる。
+2. `~/.claude` の生成物の置き場(`agents`・`skills`・`規約`・`commands`・`CLAUDE.md`・`reading-table.md`)にコミットしていない変更があれば止まる。未コミットの変更を上書きで失わせないためである。
+3. GlobalAI を `git fetch` し、fast-forward でだけ進める。
+4. `--check` で差が無ければ「変更なし」で終わる。
+5. 生成し、もう一度 `--check` を通す。失敗したら、生成物の置き場の変更を `git stash` に退避して止まる(捨てない)。
+6. 成功したら、`GlobalAI <短いハッシュ> から生成物を更新する` というコミットを `~/.claude` に作る。戻すときは、そのコミットを `git revert` する。
+
+無人で回すには、このスクリプトをタスクスケジューラなどから定期的に呼ぶ。止まった理由は標準出力と終了コード(0 以外)に出る。
