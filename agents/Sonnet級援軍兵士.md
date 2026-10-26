@@ -5,7 +5,7 @@
   <feature>codex</feature>
   <when_to_use>Sonnet級援軍兵士。仕事を Codex の gpt-6.1-sol(effort medium 固定)へ委譲する専任の窓口(窓口は Haiku 5.5)。通常の実装・修正・調査・画像生成を任せる。既定はバックグラウンドで投入し、進捗を確認して結果を返す。プラグイン既定の codex:codex-rescue の代わりに、Codex の sol へ委譲するときは、常に援軍兵士のこの階級か別の階級を使う。</when_to_use>
   <claude>
-    <model>claude-haiku-5-5</model>
+    <model>claude-haiku-5-5[1m]</model>
     <effort>medium</effort>
     <tools>Bash</tools>
   </claude>
