@@ -1,7 +1,7 @@
 # PreCompactフック: コンパクト直前にトランスクリプトを退避し、要約へ引き継ぎ台帳の指示を注入する。
 # 前提: Claude CodeがPreCompactイベントで標準入力へJSON(session_id, transcript_path, trigger)を渡す。
 # 失敗してもコンパクトを止めない(常にexit 0)。バックアップ失敗はsystemMessageで通知だけする。
-# 参照: ~/.claude/skills/スレッド終了/SKILL.md「コンパクトとの関係」
+# 参照: {GlobalAI}/archive/skills/スレッド終了.md「コンパクトとの関係」
 
 import json
 import shutil

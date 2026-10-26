@@ -63,8 +63,6 @@
 | [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
 | [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。 |
 | [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りない口（関数・設定項目）を足すときに必ず参照する。 |
-| [スレッド引き継ぎ](skills/スレッド引き継ぎ.md) | `global` | `thread-handoff` | スレッド終了スキルで凍結されたセッションを新セッションが引き継ぐ手順。 |
-| [スレッド終了](skills/スレッド終了.md) | `global` | `thread-closing` | セッション(スレッド)を閉じる・コンパクトに備えるときの凍結手順。 |
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
 | [ローラー検査](skills/ローラー検査.md) | `global` | `roller-inspection` | リポジトリ全域を区画へ分け、観点別の検査員で既存コードを調べ、報告と検査済みの範囲を台帳へ残す周回の手順。 |
 | [内面駆動ループ](skills/内面駆動ループ.md) | `global` | `inner-drive-loop` | 内面状態機構でOneOnetのキャラクターを自律駆動する運用手順。 |
@@ -175,9 +173,12 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 |---|---|
 | `archive/commands/` | 使わなくなったコマンド16個(`/agy`・`/協働ループ`・`/品質ループ`・`/観点`・`/チーム召喚` など) |
 | `archive/docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
-| `archive/skills/` | 開発スレッドを自動生成するスキル `dev-thread-gen`(`generate.py` と、それが使う補助のコード) |
-| `archive/hooks/` | `dev-thread-gen` で毎ターンの逐語を出力するフック `thread_mirror.py` |
+| `archive/skills/` | 開発スレッドに関わるスキル3つ(`dev-thread-gen`・`スレッド終了`・`スレッド引き継ぎ`) |
+| `archive/scripts/` | どの生きた文書も呼ばなくなったスクリプト `agy-print.sh` |
+| `archive/hooks/` | 開発スレッドに関わるフック2つ(`thread_mirror.py`・`precompact_freeze.py`) |
 | `archive/personas/` | アーカイブしたコマンド `/チーム召喚` と `/フィーちゃん` が読んだ、キャラクターの定義 |
+
+アーカイブするときは、そのものだけでなく、それだけを頼りにしていた文書・フック・スクリプトも、一緒に移す(例: スキルを移すとき、そのスキルだけが指していたフックも移す)。生きた文書がアーカイブの場所を指すときは、`{GlobalAI}/archive/...` で書く。
 
 削除したコマンド `agy-second-opinion`・`codex-second-opinion`・`開発スレッド` は、アーカイブではなく、gitの履歴に残っている(`git show 8eeb653:commands/開発スレッド.md` のように読む)。
 
@@ -190,8 +191,8 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`・`agy-print.sh`) |
-| `hooks/` | Claude Codeのフックのコード(`precompact_freeze.py`・`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`) |
+| `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
 
