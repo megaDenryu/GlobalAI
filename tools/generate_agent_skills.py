@@ -160,7 +160,9 @@ def check_body_reads(path: Path, body: str, reads: tuple[ReadEntry, ...]) -> Non
     """Fail when the body names a file to read that the table lacks, or the table names a file that the body never mentions."""
     mentioned = {found for found in BODY_PATH_PATTERN.findall(body) if not found.startswith(NOT_READ_PREFIXES)}
     declared = {entry.path for entry in reads}
-    missing, unused = sorted(mentioned - declared), sorted(declared - mentioned)
+    # feature 付きの行は、機能がオフのとき本文から範囲ごと消える指し先を、表だけで示すために使う。本文に書かなくてよい
+    required = {entry.path for entry in reads if not entry.feature}
+    missing, unused = sorted(mentioned - declared), sorted(required - mentioned)
     if missing or unused:
         details = [f"  not in <reads> but named in the body: {item}" for item in missing]
         details += [f"  in <reads> but never named in the body: {item}" for item in unused]
