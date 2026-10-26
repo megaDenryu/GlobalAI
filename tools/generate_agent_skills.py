@@ -27,6 +27,15 @@ NOT_READ_PREFIXES = ("~/.claude/agents/", "~/.claude/scripts/", "{GlobalAI}/scri
 BODY_PATH_PATTERN = re.compile(r"(?:~/\.claude/|\{GlobalAI\}/)[^\s`'\"()（）「」、。,;]*?\.(?:md|csv|sh|py|json)")
 # CLAUDE.md の @ 取り込みはパスが英数字だけのファイルしか読めないため、目次の名前は英数字にする
 READING_TABLE_FILE = "reading-table.md"
+# CLAUDE.md の元。共通の部分は GlobalAI の claude-md/共通.md、そのPC固有の部分は設定フォルダの直下の手書きの claude-pc.md
+CLAUDE_MD_SOURCE = "claude-md/共通.md"
+CLAUDE_PC_FILE = "claude-pc.md"
+READING_TABLE_SECTION = (
+    "## 読むファイルの目次(GlobalAI が生成する)\n\n"
+    "規約と、規約が指すファイルのうち、条件に当たったものは、本文を読み進める前に読む。条件と経由先は、次の目次にある。"
+    "目次は `GlobalAI` の `tools/generate_agent_skills.py` が生成する。`@` で取り込めるのはパスが英数字だけのファイルであるため、目次の名前は `reading-table.md` に固定している。\n"
+    "@~/.claude/reading-table.md\n"
+)
 # 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
 FEATURES_FILE = "globalai-features.txt"
 FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -429,6 +438,22 @@ def display_prefix(home: Path, claude_dir: Path) -> str:
         return claude_dir.as_posix() + "/"
 
 
+def render_claude_md(global_root: Path, claude_dir: Path, off: set[str], has_reading_table: bool) -> str | None:
+    """CLAUDE.md = the PC-specific hand-written part, then the reading-table import, then the shared part. None when GlobalAI has no shared part."""
+    source = global_root / CLAUDE_MD_SOURCE
+    if not source.exists():
+        return None
+    parts = []
+    pc_file = claude_dir / CLAUDE_PC_FILE
+    if pc_file.exists():
+        parts.append(pc_file.read_text(encoding="utf-8-sig").strip())
+    if has_reading_table:
+        parts.append(READING_TABLE_SECTION.strip())
+    parts.append("---")
+    parts.append(apply_features(source.read_text(encoding="utf-8-sig"), off, CLAUDE_MD_SOURCE).strip())
+    return GENERATED_MARKER + "\n\n" + "\n\n".join(parts) + "\n"
+
+
 def planned_files(
     skills: list[Skill], agents: list[Agent], rules: list[Rule], commands: list[Command], agent: str, home: Path, claude_dir: Path, global_root: Path, off: set[str]
 ) -> list[Output]:
@@ -455,8 +480,12 @@ def planned_files(
         files += [text_output(claude_dir / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
         files += [text_output(claude_dir / "規約" / item.directory / f"{item.name}.md", render_claude_rule(item, registry)) for item in rules]
         files += [text_output(claude_dir / "commands" / f"{item.name}.md", render_claude_command(item, registry)) for item in commands]
-        if any(rule.reads for rule in rules):
+        has_reading_table = any(rule.reads for rule in rules)
+        if has_reading_table:
             files.append(text_output(claude_dir / READING_TABLE_FILE, render_reading_table_index(rules, registry)))
+        claude_md = render_claude_md(global_root, claude_dir, off, has_reading_table)
+        if claude_md is not None:
+            files.append(text_output(claude_dir / "CLAUDE.md", claude_md))
     return files
 
 
