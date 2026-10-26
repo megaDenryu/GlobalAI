@@ -2,7 +2,7 @@
 
 このフォルダは、Claude CodeとCodexが共通で参照する作業手順を管理する。スキル正本は `skills/` に日本語名のMarkdownファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本からClaude CodeとCodexのスキル入口を生成する。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本からClaude CodeとCodexのスキル入口と、Claude Codeのエージェント定義を生成する。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
@@ -37,7 +37,36 @@
 | [音声素材を生成する](skills/音声素材を生成する.md) | `global` | `voice-asset-generation` | MovieMakerなどで後から使う音声ファイルの生成 |
 | [Google DriveからMovieMaker素材を取り込む](skills/GoogleDriveからMovieMaker素材を取り込む.md) | `global` | `moviemaker-drive-assets` | DriveのMovieMaker連携フォルダから素材を取り込み |
 
-## スキル入口の生成
+## エージェントの正本
+
+エージェントの正本は `agents/` に日本語名のMarkdownファイルで置く。スキルと違い、エージェント定義の本文はサブエージェントのシステムプロンプトそのものであり、定義に書かれていないファイルをサブエージェントは読まない。そのため、生成器は入口ではなく本体を生成する。生成先は `.claudegents\<name>.md` であり、本文は正本の `## 内容` 以下を一字も変えずに出力する。Codexのエージェント定義は生成しない。
+
+正本の `type` は `global` であり、意味はスキルと同じである。`name` は、サブエージェントを起動するときの名前そのものであるため、日本語でよい(空白とパス文字は使えない)。Claude Code固有の項目だけを `<claude>` 要素に分けて書き、生成器がそのままfrontmatterへ出力する。`<claude>` の子要素は `model`・`effort`・`tools` であり、どれも省略できる。
+
+````markdown
+```xml
+<agent>
+  <type>global</type>
+  <name>検証員</name>
+  <when_to_use>このエージェントを起動する条件を1行で書く。</when_to_use>
+  <claude>
+    <model>claude-sonnet-5-5</model>
+    <effort>medium</effort>
+    <tools>Read, Grep, Glob, Bash</tools>
+  </claude>
+</agent>
+```
+
+## 内容
+
+エージェントのシステムプロンプトを書く。
+````
+
+| 日本語の正本ファイル | 種別 | 名前 | いつ使うか |
+|---|---|---|---|
+| [検証員](agents/検証員.md) | `global` | `検証員` | 渡された対象で決まったコマンドを1回走らせ、終了コードとログの絶対パスを返す |
+
+## 生成
 
 PowerShell実行場所: GlobalAIのルート。
 
@@ -45,5 +74,5 @@ PowerShell実行場所: GlobalAIのルート。
 python .\tools\generate_agent_skills.py
 ```
 
-`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--agent claude` または `--agent codex` は生成先を一方に絞る。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。既存の手書き `SKILL.md` を置き換える場合だけ `--force` を指定する。
+`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
 
