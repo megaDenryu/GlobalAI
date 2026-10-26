@@ -96,7 +96,8 @@
 
 | 日本語の正本ファイル | 種別 | 名前 | いつ使うか |
 |---|---|---|---|
-| [援軍兵士](agents/援軍兵士.md) | `global`(目印 `codex`) | `援軍兵士` | 行き詰まった調査・修正・まとまった実装・画像生成・usageが枯渇しそうなときのサブエージェントを Codex(gpt-6.1-sol のみ)へ委譲する専任の窓口(Haiku 5.5・effort medium)。 |
+| [Opus級援軍兵士](agents/Opus級援軍兵士.md) | `global`(目印 `codex`) | `Opus級援軍兵士` | 仕事を Codex の gpt-6.1-sol(effort high 固定)へ委譲する専任の窓口(窓口は Haiku 5.5)。 |
+| [Sonnet級援軍兵士](agents/Sonnet級援軍兵士.md) | `global`(目印 `codex`) | `Sonnet級援軍兵士` | 仕事を Codex の gpt-6.1-sol(effort medium 固定)へ委譲する専任の窓口(窓口は Haiku 5.5)。 |
 | [リネーム員](agents/リネーム員.md) | `global` | `リネーム員` | 命名チェック員が検出した識別子の違反を、受理条件を満たす名前へ変更する専任実装員 |
 | [兵士](agents/兵士.md) | `global` | `兵士` | 大佐か別の兵士の命令を受けて、命令が決めた範囲の1つの単位か仕事を書き、命令に従うだけの部分は自分の判断で Haiku のサブエージェントに任せてよく、結果を命令が指定したファイルへ書いて要約を返す兵士(effort medium。 |
 | [参謀](agents/参謀.md) | `global` | `参謀` | 参謀長と総合レビュー員が、判断や検収の前に観点を広げるために起動する読み取り専任の役(Haiku 5.5) |
@@ -128,7 +129,7 @@
 |---|---|---|---|
 | [将軍ハーネス](rules/将軍ハーネス.md) | `global` | `将軍ハーネス` | サブエージェントへ仕事を委譲するとき、常に従う体制(階級・作業の型・検証の流れ・モデルの選び方・型の選び方)を定める。 |
 | [計画の組み方](rules/計画の組み方.md) | `global` | `計画の組み方` | 作業の手順を組むときと、規約違反を見つけたときに従う。 |
-| [将軍ハーネスのCodex編](rules/将軍ハーネスのCodex編.md) | `global`(目印 `codex`) | `将軍ハーネスのCodex編` | Codexを使うときに従う。兵士と参謀長への使い方・援軍兵士を出す場面と数・モデルの交互・lunaによる観点出しと2人目の検査・大佐の条件を定める。 |
+| [将軍ハーネスのCodex編](rules/将軍ハーネスのCodex編.md) | `global`(目印 `codex`) | `将軍ハーネスのCodex編` | Codexを使うときに従う。兵士と参謀長への使い方・援軍兵士の階級・援軍兵士を出す場面と数・モデルの交互・lunaによる観点出しと2人目の検査・大佐の条件を定める。 |
 | [将軍ハーネスのagy編](rules/将軍ハーネスのagy編.md) | `global`(目印 `agy`) | `将軍ハーネスのagy編` | agyへ委譲するときに従う。単純・機械的な大量作業とウェブ調査の委譲を定める。 |
 | [オーナーとの対話](rules/オーナーとの対話.md) | `global` | `オーナーとの対話` | オーナーと話すとき、質問に答えるとき、確認を取るとき、案を出すとき、報告するときに従う。 |
 | [テスト方法の選定](rules/テスト方法の選定.md) | `global` | `テスト方法の選定` | テストを足す・直す・消すかを決めるときと、検証の手段を選ぶときに従う。 |
@@ -192,7 +193,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`gemini-japanese-check.sh`)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`luna-soldier.sh`・`gemini-japanese-check.sh`)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
@@ -203,7 +204,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 
 目印の付け方は3つある。
 
-- **文書まるごと:** 正本のメタデータに `<feature>codex</feature>` を書く。オフのとき、この文書は生成されない(`援軍兵士` がこれに当たる)。スキルにも付けられる。
+- **文書まるごと:** 正本のメタデータに `<feature>codex</feature>` を書く。オフのとき、この文書は生成されない(`Opus級援軍兵士` と `Sonnet級援軍兵士` がこれに当たる)。スキルにも付けられる。
 - **本文の範囲:** 規約とエージェントの本文を、`<!-- feature:codex -->` と `<!-- /feature -->` で囲む。行をまるごと囲むときは、目印だけの行で挟む。行の中を囲むときは、同じ行の中に書く。入れ子にはできない。オフのとき、囲んだ範囲を削除する。オンのとき、目印だけを削除する。スキルの本文には、使えない(入口が正本を直接読むため)。
 - **読むファイルの表の行:** `<read feature="codex">` のように、属性で付ける。オフのとき、この行は表に出ない。
 

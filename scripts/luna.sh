@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Codex の gpt-6-luna を、読み取り専用で呼ぶラッパー。会話を保存するので、同じ luna に続けて聞ける。
 #
-# luna は費用がほぼかからないので、援軍兵士(Haiku)を窓口に立てず、呼びたい役が Bash から直接呼ぶ。
+# luna は費用がほぼかからないので、窓口の Haiku を立てず、呼びたい役が Bash から直接呼ぶ。
 # 窓口を立てると、luna より高い Haiku を luna のために動かすことになるためである。
-# gpt-6.1-sol へ委譲するときは、これまでどおり 援軍兵士を使う。
+# gpt-6.1-sol へ委譲するときは、Opus級援軍兵士か Sonnet級援軍兵士を使う。ファイルを書き換える luna(Haiku 級の援軍兵士)は、luna-soldier.sh から呼ぶ。
 #
 # 使い方:
 #   新しく聞く:   bash <GlobalAI のフォルダ>/scripts/luna.sh <出力ファイル> [作業ディレクトリ] [effort] < 依頼文
@@ -12,6 +12,7 @@
 # 引数:
 #   出力ファイル    luna の最後の返答を書き出すファイル(必須)。まだ無い名前にする。既にあれば書かずに終了コード2で終わる
 #   作業ディレクトリ luna がファイルを読むときの作業ディレクトリ(既定: 今のディレクトリ)
+#   LUNA_SANDBOX    環境変数。既定は read-only(読み取り専用)。ファイルを書き換えさせるときは workspace-write(luna-soldier.sh が付ける)
 #   effort          既定は max。luna が受け付けるのは low・medium・high・xhigh・max である。
 #                   luna は費用がほぼかからないので、既定を一番深い max にする。軽い依頼では medium まで下げてよい
 #   会話の番号      新しく聞いたときに、標準出力の「luna の会話: <番号>」の行と <出力ファイル>.session に出る番号
@@ -45,11 +46,11 @@ if [ -e "$out" ] || [ -e "$out.log" ]; then
 fi
 
 if [ -z "$session" ]; then
-  codex exec -m gpt-6-luna -c model_reasoning_effort="$effort" -s read-only --skip-git-repo-check -C "$workdir" -o "$out" - > "$out.log" 2>&1
+  codex exec -m gpt-6-luna -c model_reasoning_effort="$effort" -s "${LUNA_SANDBOX:-read-only}" --skip-git-repo-check -C "$workdir" -o "$out" - > "$out.log" 2>&1
   code=$?
   session=$(grep -a -m1 "^session id:" "$out.log" | sed 's/^session id: *//')
 else
-  (cd "$workdir" && codex exec resume "$session" -m gpt-6-luna -c model_reasoning_effort="$effort" -c sandbox_mode="read-only" --skip-git-repo-check -o "$out" - > "$out.log" 2>&1)
+  (cd "$workdir" && codex exec resume "$session" -m gpt-6-luna -c model_reasoning_effort="$effort" -c sandbox_mode="${LUNA_SANDBOX:-read-only}" --skip-git-repo-check -o "$out" - > "$out.log" 2>&1)
   code=$?
 fi
 if [ -n "$session" ]; then
