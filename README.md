@@ -54,7 +54,6 @@
 | [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
 | [agy-implement-loop](skills/agy-implement-loop.md) | `global`(目印 `agy`) | `agy-implement-loop` | agy(Gemini Flash系)へ実装を委譲するときの標準ループ。 |
 | [app-standard-spec](skills/app-standard-spec.md) | `global` | `app-standard-spec` | アプリ標準仕様。 |
-| [dev-thread-gen](skills/dev-thread-gen/SKILL.md) | `global` | `dev-thread-gen` | 開発スレッド自動生成。 |
 | [gh-cli](skills/gh-cli.md) | `global` | `gh-cli` | GitHub CLI (gh) の導入状況・呼び出し方・認証・主な用途。 |
 | [graphite](skills/graphite.md) | `global` | `graphite` | Graphite(Rust の型システムに乗るグラフDSL)を他リポジトリへ導入する・schema を書く・生成を運用するときに必ず参照する。 |
 | [jevの使いどころ](skills/jevの使いどころ.md) | `global` | `jev-usage` | 道具・hook・検査器・自動化・エージェントの流れを設計するときに読む。 |
@@ -175,6 +174,8 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `archive/commands/` | 使わなくなったコマンド16個(`/agy`・`/協働ループ`・`/品質ループ`・`/観点`・`/チーム召喚` など) |
+| `archive/skills/` | 開発スレッドを自動生成するスキル `dev-thread-gen`(`generate.py` と、それが使う補助のコード) |
+| `archive/hooks/` | `dev-thread-gen` で毎ターンの逐語を出力するフック `thread_mirror.py` |
 | `archive/personas/` | アーカイブしたコマンド `/チーム召喚` と `/フィーちゃん` が読んだ、キャラクターの定義 |
 
 削除したコマンド `agy-second-opinion`・`codex-second-opinion`・`開発スレッド` は、アーカイブではなく、gitの履歴に残っている(`git show 8eeb653:commands/開発スレッド.md` のように読む)。
@@ -189,7 +190,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
 | `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`・`agy-print.sh`) |
-| `hooks/` | Claude Codeのフックのコード(`precompact_freeze.py`・`thread_mirror.py`・`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
+| `hooks/` | Claude Codeのフックのコード(`precompact_freeze.py`・`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 | `docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
 
 ## 機能の目印(feature)
