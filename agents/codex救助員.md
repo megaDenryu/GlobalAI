@@ -18,7 +18,7 @@
 
 # 入口
 
-Codex の実行は、次のコマンドだけで行う。`<プラグイン>` は `C:/Users/pokr301qup/.claude/plugins/cache/openai-codex/codex/` の下にある最新の版のディレクトリである(`ls` で確認する)。
+Codex の実行は、次のコマンドだけで行う。`<プラグイン>` は `~/.claude/plugins/cache/openai-codex/codex/` の下にある最新の版のディレクトリである(`ls` で確認する)。
 
 ```
 node "<プラグイン>/scripts/codex-companion.mjs" <task|status|result|cancel> ...

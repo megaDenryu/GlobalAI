@@ -1,12 +1,12 @@
 # GlobalAI
 
-このフォルダは、Claude CodeとCodexが共通で参照する作業手順を管理する。スキル正本は `skills/` に日本語名のMarkdownファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
+このフォルダは、Claude CodeとCodexが共通で参照する作業手順・規約・エージェント・コマンドを管理する。スキル正本は `skills/` に置く。1つのファイルで足りるスキルは日本語名のMarkdownファイル、スクリプトなどの複数のファイルを持つスキルは `skills/<フォルダ名>/SKILL.md` と同じフォルダのほかのファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本からClaude CodeとCodexのスキル入口と、Claude Codeのエージェント定義と規約を生成する。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
-`type` はスキルの正本の置き場所と入口の生成方法を分類する。現在サポートする種別は `global` であり、正本をGlobalAIに置き、各PCで生成器を実行してClaudeとCodexの入口を作る。生成器は実行時のGlobalAIルートから正本の絶対パスを求めるため、正本へユーザー名やドライブ位置を含む固定の絶対パスを書かない。
+`type` はスキルの正本の置き場所と生成方法を分類する。現在サポートする種別は `global` であり、正本をGlobalAIに置き、各PCで生成器を実行してClaudeとCodexのスキルを作る。生成器は実行時のGlobalAIルートから正本のパスを求めるため、正本へユーザー名やドライブ位置を含む固定の絶対パスを書かない。GlobalAIの中のファイルを指すときは、`{GlobalAI}/` で始めて書く。
 
 新しい種別を追加する場合は、READMEに意味を定義し、生成器に種別の検査と配置処理を実装してから正本で使う。スキルをGlobalAIに作成・更新する手順は[Globalスキルを作成する](skills/Globalスキルを作成する.md)にある。
 
@@ -51,6 +51,25 @@
 | [説明の組み立て](skills/説明の組み立て.md) | `global` | `explanation-structure` | ユーザーへ仕組み・問題・判断を説明するときの格言。 |
 | [GitHubのやり取り](skills/GitHubのやり取り.md) | `global` | `github-communication` | issueとPull Requestの書き方・返信・完了報告についての知識。 |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
+| [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
+| [agy-implement-loop](skills/agy-implement-loop.md) | `global`(目印 `agy`) | `agy-implement-loop` | agy(Gemini Flash系)へ実装を委譲するときの標準ループ。 |
+| [app-standard-spec](skills/app-standard-spec.md) | `global` | `app-standard-spec` | アプリ標準仕様。 |
+| [dev-thread-gen](skills/dev-thread-gen/SKILL.md) | `global` | `dev-thread-gen` | 開発スレッド自動生成。 |
+| [gh-cli](skills/gh-cli.md) | `global` | `gh-cli` | GitHub CLI (gh) の導入状況・呼び出し方・認証・主な用途。 |
+| [graphite](skills/graphite.md) | `global` | `graphite` | Graphite(Rust の型システムに乗るグラフDSL)を他リポジトリへ導入する・schema を書く・生成を運用するときに必ず参照する。 |
+| [jevの使いどころ](skills/jevの使いどころ.md) | `global` | `jev-usage` | 道具・hook・検査器・自動化・エージェントの流れを設計するときに読む。 |
+| [jev開発](skills/jev開発.md) | `global` | `jev-development` | Jev(TypeSafe AI の判定専用モデル)を呼ぶ道具や hook を作る・直すときに参照する。 |
+| [jimbo-update](skills/jimbo-update.md) | `global` | `jimbo-update` | Jimboの更新運用。 |
+| [jimbo-watch](skills/jimbo-watch.md) | `global` | `jimbo-watch` | エージェント間の新着待機。 |
+| [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
+| [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。 |
+| [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りない口（関数・設定項目）を足すときに必ず参照する。 |
+| [スレッド引き継ぎ](skills/スレッド引き継ぎ.md) | `global` | `thread-handoff` | スレッド終了スキルで凍結されたセッションを新セッションが引き継ぐ手順。 |
+| [スレッド終了](skills/スレッド終了.md) | `global` | `thread-closing` | セッション(スレッド)を閉じる・コンパクトに備えるときの凍結手順。 |
+| [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
+| [ローラー検査](skills/ローラー検査.md) | `global` | `roller-inspection` | リポジトリ全域を区画へ分け、観点別の検査員で既存コードを調べ、報告と検査済みの範囲を台帳へ残す周回の手順。 |
+| [内面駆動ループ](skills/内面駆動ループ.md) | `global` | `inner-drive-loop` | 内面状態機構でOneOnetのキャラクターを自律駆動する運用手順。 |
+| [大容量資産保管の導入](skills/大容量資産保管の導入.md) | `global` | `large-asset-storage-setup` | gitlfs-tools を対象のGitリポジトリへ導入する手順。 |
 | [Google DriveからMovieMaker素材を取り込む](skills/GoogleDriveからMovieMaker素材を取り込む.md) | `global` | `moviemaker-drive-assets` | DriveのMovieMaker連携フォルダから素材を取り込み |
 
 ## エージェントの正本
@@ -149,6 +168,44 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 
 設定フォルダを変えると、認証情報も別になる。フォルダごとに1回、`claude auth login` でログインする。
 
+## コマンドの正本
+
+コマンドの正本は `commands/` に日本語名または英語名のMarkdownファイルで置く。書式は規約と同じで、ルートの要素は `<command>` であり、子要素は `type`・`name`・`when_to_use` である(任意で `feature` と `reads`)。生成先は `.claude\commands\<name>.md` であり、`when_to_use` が `description` になる。
+
+| 日本語の正本ファイル | 種別 | コマンド | いつ使うか |
+|---|---|---|---|
+| [agent-context-init](commands/agent-context-init.md) | `global`(目印 `agy,codex`) | `/agent-context-init` | 外部 CLI 用コンテキストブリッジ初期化。 |
+| [agent-lesson](commands/agent-lesson.md) | `global` | `/agent-lesson` | 外部 CLI への指示の学びを追記 / 抽象化。 |
+| [agy-review](commands/agy-review.md) | `global`(目印 `agy`) | `/agy-review` | agy による diff レビュー（セカンドオピニオン）。 |
+| [agy-second-opinion](commands/agy-second-opinion.md) | `global`(目印 `agy`) | `/agy-second-opinion` | agy に設計判断のセカンドオピニオンを求める。 |
+| [agy](commands/agy.md) | `global`(目印 `agy`) | `/agy` | Antigravity CLI (agy) への汎用委譲。 |
+| [codex-second-opinion](commands/codex-second-opinion.md) | `global`(目印 `codex`) | `/codex-second-opinion` | Codex に設計判断のセカンドオピニオンを求める。 |
+| [education](commands/education.md) | `global` | `/education` | 教育資料を読んで理解する。 |
+| [mcp-setup](commands/mcp-setup.md) | `global` | `/mcp-setup` | vscode-lsp-mcp の MCP 設定をプロジェクトに追加するスキル。 |
+| [rule](commands/rule.md) | `global` | `/rule` | ルールを全部目視してからタスクに入る。 |
+| [submodule-setup](commands/submodule-setup.md) | `global` | `/submodule-setup` | megaDenryu共通 Git Submodule セットアップ。 |
+| [workspace-add](commands/workspace-add.md) | `global` | `/workspace-add` | ワークスペース登録 (workspace-add)。 |
+| [チーム召喚](commands/チーム召喚.md) | `global` | `/チーム召喚` | チーム召喚スキル。 |
+| [ハーネス自己改善](commands/ハーネス自己改善.md) | `global` | `/ハーネス自己改善` | ハーネス自己改善スキル。 |
+| [フィーちゃん](commands/フィーちゃん.md) | `global` | `/フィーちゃん` | フィーちゃん会話ワークフロー。 |
+| [協働ループ](commands/協働ループ.md) | `global`(目印 `codex`) | `/協働ループ` | Claude-Codex 協働ループ。 |
+| [品質ループ](commands/品質ループ.md) | `global` | `/品質ループ` | 品質改善ループ。 |
+| [観点](commands/観点.md) | `global` | `/観点` | 観点スキル。 |
+| [長期観点](commands/長期観点.md) | `global` | `/長期観点` | 長期観点スキル。 |
+| [開発スレッド](commands/開発スレッド.md) | `global` | `/開発スレッド` | 開発スレッドの生成。 |
+
+## そのほかのフォルダ
+
+次のフォルダのファイルは、生成せず、GlobalAIの中の正本をそのまま使う。文書から指すときは、`{GlobalAI}/<フォルダ>/<名前>` で書く。
+
+| フォルダ | 内容 |
+|---|---|
+| `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`・`agy-print.sh`) |
+| `hooks/` | Claude Codeのフックのコード(`precompact_freeze.py`・`thread_mirror.py`・`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
+| `personas/` | コマンド `/チーム召喚` と `/フィーちゃん` が読む、キャラクターの定義 |
+| `docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
+
 ## 機能の目印(feature)
 
 特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は、`codex`(Codexに関わるもの全部)と `agy`(agy = Antigravity CLI に関わるもの全部)の2つである。`GlobalClaudeSetting` から agy に関わる文書(コマンド・スクリプト・スキル・規約)を移すときは、`agy` の目印を付ける。
@@ -203,7 +260,7 @@ codex = off
 
 - 生成器は、本文が名指す `~/.claude/...` のパスと `<reads>` の食い違いを、生成のときに失敗として止める。本文にあって表に無いパスと、表にあって本文に無いパスの両方が対象である。`~/.claude/agents/` と `~/.claude/scripts/` は、起動する型の名前と実行するコマンドであり、読む対象でないため、表にも検査にも入れない。`<reads>` を持たない正本は検査しない
 - 表には、直接のパスに加えて、そのファイルが読むよう指示するファイルも、「経由」の列に経由元の名前を付けて並べる。たどるのは、GlobalAI が正本を持つ規約とスキルだけである
-- 規約の正本のどれかが `<reads>` を持つとき、生成器は全規約の目次 `~/.claude/reading-table.md` も生成する。親のセッションは、エージェント定義を持たないため、表を置く本体が無い。そこで CLAUDE.md の次の行で、目次を毎回の最初に取り込む。**`@` で取り込めるのは、パスが英数字だけのファイルである。** 規約の置き場 `規約/` は日本語名のため、目次はそこに置かず、ファイル名を `reading-table.md` に固定している
+- 規約の正本のどれかが `<reads>` を持つとき、生成器は全規約の目次 `~/.claude/reading-table.md` も生成する。目次には、規約の一覧と読む条件だけを載せ、各規約が指すファイルの表は、その規約の先頭だけに置く(目次は毎回の最初に取り込まれるため、小さく保つ)。親のセッションは、エージェント定義を持たないため、表を置く本体が無い。そこで CLAUDE.md の次の行で、目次を毎回の最初に取り込む。**`@` で取り込めるのは、パスが英数字だけのファイルである。** 規約の置き場 `規約/` は日本語名のため、目次はそこに置かず、ファイル名を `reading-table.md` に固定している
 
 ````markdown
 @~/.claude/reading-table.md

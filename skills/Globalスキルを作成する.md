@@ -12,11 +12,13 @@
 
 この手順は、複数のプロジェクトで使う共通スキルをGlobalAIに作成・更新するときに使う。1つのリポジトリだけで使うスキルは、そのリポジトリのスキル置き場へ作る。
 
-## 正本とインストール先
+## 正本と生成先
 
-GlobalAIのスキル正本は、GlobalAIの `skills/` にある日本語名のMarkdownファイルである。ClaudeとCodexのユーザー用スキルは正本ではなく、GlobalAIの正本を読む入口である。スキル本文を `.claude/skills/` や `.agents/skills/` に直接作成・編集しない。
+GlobalAIのスキル正本は、GlobalAIの `skills/` にあるMarkdownファイルである。1つのファイルで足りるスキルは、`skills/<日本語名>.md` に置く。スクリプトなどの複数のファイルを持つスキルは、`skills/<フォルダ名>/SKILL.md` に置き、ほかのファイルを同じフォルダへ置く。
 
-現在読み込んでいるこの正本の場所から、GlobalAIのルートを求める。このファイルの親が `skills/` であり、その親がGlobalAIのルートである。ユーザー名やドライブ位置を含む固定の絶対パスを、スキル本文や生成器へ書かない。
+Claude<!-- feature:codex -->とCodex<!-- /feature -->のユーザー用スキルは、正本から生成した複製である。生成器は、本文の `~/.claude/` と `{GlobalAI}/` を、そのPCの実際のフォルダへ書き換えて、複製を作る。生成のたびに複製は上書きされるため、スキル本文を `.claude/skills/` や `.agents/skills/` に直接作成・編集しない。
+
+正本の本文から、GlobalAI自身のファイル(`data/` `scripts/` `hooks/` など)を指すときは、`{GlobalAI}/data/…` のように `{GlobalAI}/` で始めて書く。ユーザー名やドライブ位置を含む固定の絶対パスを、スキル本文や生成器へ書かない。
 
 ## 正本の作成・更新
 
@@ -24,17 +26,19 @@ GlobalAIのスキル正本は、GlobalAIの `skills/` にある日本語名のMa
 
 正本の先頭にXMLコードブロックを置き、`type`、英語の `name`、一行の `when_to_use` を記す。複数のプロジェクトで使う正本の `type` は `global` にする。`## 内容` 以下には、別PCのGlobalAIルートを決め打ちしない共通手順を通常のMarkdownで書く。
 
+PCによって使わない機能に関わるスキルは、メタデータに `<feature>名前</feature>` を書く。スキルの一部だけがその機能に関わるときは、本文の該当範囲を、機能の名前を付けた開始の目印と、終了の目印で囲む。書き方は、GlobalAIの `README.md` の「機能の目印」にある。
+
 新しい正本を作った場合は、GlobalAIの `README.md` に日本語名、英語名、使用条件を登録する。既存の正本を更新した場合は、READMEの一覧も現在の内容に合わせる。
 
-## 入口の生成
+## 生成
 
 GlobalAIルートで次のコマンドを実行する。
 
 ```powershell
-python .\tools\generate_agent_skills.py
+python .	ools\generate_agent_skills.py
 ```
 
-生成器は実行ファイルの場所からGlobalAIルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` に入口を生成する。生成した入口には、そのPC上の正本への絶対パスが入る。別のPCでは、そのPCに置いたGlobalAIから同じコマンドを実行する。
+生成器は、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` に、スキルの複製を生成する。設定フォルダを `.claude` 以外にしているときは、`--claude-dir` で指定する。生成した `SKILL.md` の先頭には、生成の印が入る。この印がないファイルは、生成器が上書きを拒む。別のPCでは、そのPCに置いたGlobalAIから、同じコマンドを実行する。
 
 `type` は正本の分類と生成方法を決める項目である。新しい種別を追加するときは、READMEへ定義を追加し、生成器にその種別の入力検査と配置方法を実装してから正本で使う。未対応の種別を既存の `global` と同じものとして扱わない。
 

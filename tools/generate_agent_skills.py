@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Claude Code and Codex skill entrypoints and Claude Code agent definitions from GlobalAI documents."""
+"""Generate Claude Code and Codex skills, and Claude Code agents, rules, and commands, from GlobalAI documents."""
 from __future__ import annotations
 
 import argparse
@@ -61,6 +61,8 @@ class Skill:
     reads: tuple[ReadEntry, ...]
     source: Path
     feature: str = ""
+    body: str = ""
+    extras: tuple[Path, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -86,6 +88,23 @@ class Rule:
     source: Path
     feature: str = ""
     directory: str = ""
+
+
+@dataclass(frozen=True)
+class Command(Rule):
+    """A slash command. It has the same fields as a rule and is generated into the commands folder."""
+
+
+Document = Skill | Agent | Rule
+
+
+@dataclass(frozen=True)
+class Output:
+    """A file to write. `guard` is the file whose generated marker proves that this tool owns the output."""
+
+    path: Path
+    content: str | bytes
+    guard: Path
 
 
 def read_document(path: Path, root_tag: str) -> tuple[ET.Element, list[str]]:
@@ -186,18 +205,25 @@ def read_feature(path: Path, values: dict[str, str]) -> str:
     return feature
 
 
+def read_body(content: list[str]) -> str:
+    return "\n".join(content).lstrip("\n").rstrip("\n") + "\n"
+
+
 def read_skill(path: Path) -> Skill:
+    """Read a skill. A skill in a folder (`<folder>/SKILL.md`) may have other files, which are generated beside it."""
     root, content = read_document(path, "skill")
     values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature"}, {"reads"})
     check_common(path, "skill", SUPPORTED_SKILL_TYPES, values)
     if not SKILL_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must use lowercase English letters, digits, and hyphens")
+    body = read_body(content)
     reads = read_reads(path, root)
     if reads:
-        check_body_reads(path, "\n".join(content), reads)
-    if "<!-- feature:" in "\n".join(content):
-        raise ValueError(f"{path}: feature blocks are not supported in skills (the entrypoint points to this file, which is read as is)")
-    return Skill(values["type"], values["name"], values["when_to_use"], reads, path.resolve(), read_feature(path, values))
+        check_body_reads(path, body, reads)
+    extras: tuple[Path, ...] = ()
+    if path.name == "SKILL.md":
+        extras = tuple(sorted(item.resolve() for item in path.parent.rglob("*") if item.is_file() and item != path and "__pycache__" not in item.parts))
+    return Skill(values["type"], values["name"], values["when_to_use"], reads, path.resolve(), read_feature(path, values), body, extras)
 
 
 def read_agent(path: Path) -> Agent:
@@ -217,31 +243,38 @@ def read_agent(path: Path) -> Agent:
             experimental = read_text_elements(path, nested, set(), set(CLAUDE_EXPERIMENTAL_FIELDS), set())
         if any(not value or "\n" in value for value in [*fields.values(), *experimental.values()]):
             raise ValueError(f"{path}: each <claude> field must be non-empty and use one line")
-    body = "\n".join(content).lstrip("\n").rstrip("\n") + "\n"
+    body = read_body(content)
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, body, reads)
     return Agent(values["type"], values["name"], values["when_to_use"], reads, fields, experimental, body, path.resolve(), read_feature(path, values))
 
 
-def read_rule(path: Path) -> Rule:
-    root, content = read_document(path, "rule")
+def read_rule(path: Path, root_tag: str = "rule", kind: type[Rule] = Rule) -> Rule:
+    root, content = read_document(path, root_tag)
     values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature", "directory"}, {"reads"})
-    check_common(path, "rule", SUPPORTED_RULE_TYPES, values)
+    check_common(path, root_tag, SUPPORTED_RULE_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
-    body = "\n".join(content).lstrip("\n").rstrip("\n") + "\n"
+    body = read_body(content)
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, body, reads)
     directory = values.get("directory", "")
     if directory and not AGENT_NAME_PATTERN.fullmatch(directory):
         raise ValueError(f"{path}: <directory> must not contain whitespace or path characters")
-    return Rule(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory)
+    return kind(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory)
 
 
-def load_documents(root: Path, reader, kind: str, required: bool):
+def read_command(path: Path) -> Command:
+    return read_rule(path, "command", Command)  # type: ignore[return-value]
+
+
+def load_documents(root: Path, reader, kind: str, required: bool, folder_file: str | None = None):
+    """Load the documents of a kind. With `folder_file`, `<folder>/<folder_file>` documents are loaded too."""
     paths = sorted(path for path in root.glob("*.md") if path.name != "README.md") if root.is_dir() else []
+    if folder_file and root.is_dir():
+        paths += sorted(root.glob(f"*/{folder_file}"))
     if not paths and required:
         raise ValueError(f"No {kind} documents found in {root}")
     documents = [reader(path) for path in paths]
@@ -251,15 +284,17 @@ def load_documents(root: Path, reader, kind: str, required: bool):
     return documents
 
 
-def document_path(item: Skill | Agent | Rule) -> str:
+def document_path(item: Document) -> str:
     if isinstance(item, Skill):
         return f"{HOME_PREFIX}skills/{item.name}/SKILL.md"
     if isinstance(item, Agent):
         return f"{HOME_PREFIX}agents/{item.name}.md"
+    if isinstance(item, Command):
+        return f"{HOME_PREFIX}commands/{item.name}.md"
     return f"{HOME_PREFIX}規約/{item.directory + '/' if item.directory else ''}{item.name}.md"
 
 
-def expand_reads(item: Skill | Agent | Rule, registry: dict[str, Skill | Rule]) -> list[tuple[ReadEntry, str]]:
+def expand_reads(item: Document, registry: dict[str, Document]) -> list[tuple[ReadEntry, str]]:
     """List the files to read: first the direct ones, then the ones that the direct ones name (with the naming document)."""
     rows: list[tuple[ReadEntry, str]] = []
     seen = {document_path(item)}
@@ -281,7 +316,7 @@ def render_reads_rows(rows: list[tuple[ReadEntry, str]]) -> list[str]:
     return lines + [f"| `{entry.path}` | {entry.when} | {via} |" for entry, via in rows]
 
 
-def render_reads_table(item: Skill | Agent | Rule, registry: dict[str, Skill | Rule]) -> str:
+def render_reads_table(item: Document, registry: dict[str, Document]) -> str:
     rows = expand_reads(item, registry)
     if not rows:
         return ""
@@ -293,7 +328,7 @@ def render_reads_table(item: Skill | Agent | Rule, registry: dict[str, Skill | R
     return "\n".join(["## 読むファイルの表", "", intro, "", *render_reads_rows(rows)]) + "\n\n"
 
 
-def features_in(item: Skill | Agent | Rule) -> set[str]:
+def features_in(item: Document) -> set[str]:
     """Collect the feature names that a document uses: its own, its <read> entries', and its body blocks'."""
     names = set(split_features(item.feature))
     for entry in item.reads:
@@ -337,29 +372,17 @@ def select_by_features(items: list, off: set[str]) -> list:
         if is_off(item.feature, off):
             continue
         reads = tuple(entry for entry in item.reads if not is_off(entry.feature, off))
-        if hasattr(item, "body"):
-            body = apply_features(item.body, off, str(item.source)).rstrip("\n") + "\n"
-            selected.append(replace(item, reads=reads, body=body))
-        else:
-            selected.append(replace(item, reads=reads))
+        body = apply_features(item.body, off, str(item.source)).rstrip("\n") + "\n"
+        selected.append(replace(item, reads=reads, body=body))
     return selected
 
 
-def render_skill_entrypoint(skill: Skill, registry: dict[str, Skill | Rule]) -> str:
+def render_skill(skill: Skill, registry: dict[str, Document]) -> str:
     description = json.dumps(skill.when_to_use, ensure_ascii=False)
-    table = render_reads_table(skill, registry)
-    return (
-        "---\n"
-        f"name: {skill.name}\n"
-        f"description: {description}\n"
-        "---\n\n"
-        f"{GENERATED_MARKER}\n"
-        f"正本 `{skill.source}` を全文読み、その内容に従う。操作手順は正本だけで管理する。\n"
-        + (f"\n{table}".rstrip("\n") + "\n" if table else "")
-    )
+    return f"---\nname: {skill.name}\ndescription: {description}\n---\n\n{GENERATED_MARKER}\n\n" + render_reads_table(skill, registry) + skill.body
 
 
-def render_claude_agent(agent: Agent, registry: dict[str, Skill | Rule]) -> str:
+def render_claude_agent(agent: Agent, registry: dict[str, Document]) -> str:
     description = json.dumps(agent.when_to_use, ensure_ascii=False)
     header = [f"name: {agent.name}", f"description: {description}"]
     header += [f"{field}: {agent.claude_fields[field]}" for field in CLAUDE_AGENT_FIELDS if field in agent.claude_fields]
@@ -369,26 +392,32 @@ def render_claude_agent(agent: Agent, registry: dict[str, Skill | Rule]) -> str:
     return "---\n" + "\n".join(header) + "\n---\n\n" + f"{GENERATED_MARKER}\n\n" + render_reads_table(agent, registry) + agent.body
 
 
-def render_claude_rule(rule: Rule, registry: dict[str, Skill | Rule]) -> str:
+def render_claude_rule(rule: Rule, registry: dict[str, Document]) -> str:
     return f"{GENERATED_MARKER}\n\n" + render_reads_table(rule, registry) + rule.body
 
 
-def render_reading_table_index(rules: list[Rule], registry: dict[str, Skill | Rule]) -> str:
-    """The index of all rules for the parent session. CLAUDE.md imports it, so the table is in view before any rule is read."""
+def render_claude_command(command: Command, registry: dict[str, Document]) -> str:
+    description = json.dumps(command.when_to_use, ensure_ascii=False)
+    return f"---\ndescription: {description}\n---\n\n{GENERATED_MARKER}\n\n" + render_reads_table(command, registry) + command.body
+
+
+def render_reading_table_index(rules: list[Rule], registry: dict[str, Document]) -> str:
+    """The index of all rules for the parent session. CLAUDE.md imports it on every message, so it lists only the rules and when to read them."""
     lines = [
         GENERATED_MARKER,
         "",
         "# 読むファイルの目次",
         "",
         "この文書は、規約の正本から生成器が作る。CLAUDE.md が `@~/.claude/reading-table.md` で取り込む。"
-        "親のセッションは、作業の前にこの目次を見て、条件に当たる規約を読む。規約の本文が指すファイルは、規約ごとの表にある。"
+        "親のセッションは、作業の前にこの目次を見て、条件に当たる規約を読む。規約を読むと、先頭に「読むファイルの表」がある。"
         "表の条件に当たったファイルは、規約の本文を読み進める前に読む。",
+        "",
+        "| 規約 | 読む条件 | 先頭の表のファイル数 |",
+        "|---|---|---|",
     ]
     for rule in rules:
-        lines += ["", f"## {rule.name}", "", f"`{document_path(rule)}` を読む条件: {rule.when_to_use}"]
-        rows = expand_reads(rule, registry)
-        if rows:
-            lines += ["", *render_reads_rows(rows)]
+        count = len(expand_reads(rule, registry))
+        lines.append(f"| `{document_path(rule)}` | {rule.when_to_use} | {count} |")
     return "\n".join(lines) + "\n"
 
 
@@ -400,30 +429,45 @@ def display_prefix(home: Path, claude_dir: Path) -> str:
         return claude_dir.as_posix() + "/"
 
 
-def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], agent: str, home: Path, claude_dir: Path, global_root: Path, off: set[str]) -> list[tuple[Path, str]]:
+def planned_files(
+    skills: list[Skill], agents: list[Agent], rules: list[Rule], commands: list[Command], agent: str, home: Path, claude_dir: Path, global_root: Path, off: set[str]
+) -> list[Output]:
     """Plan the files to write. The documents name their files as ~/.claude/... and {GlobalAI}/..., so rewrite those prefixes to the real directories."""
     prefix = display_prefix(home, claude_dir)
 
     def localize(text: str) -> str:
         return text.replace(HOME_PREFIX, prefix).replace(GLOBALAI_PREFIX, global_root.as_posix() + "/")
 
-    files: list[tuple[Path, str]] = []
-    registry: dict[str, Skill | Rule] = {document_path(item): item for item in [*skills, *rules]}
+    def text_output(path: Path, text: str) -> Output:
+        return Output(path, localize(text), path)
+
+    files: list[Output] = []
+    registry: dict[str, Document] = {document_path(item): item for item in [*skills, *rules, *commands]}
     skill_roots = {"claude": claude_dir / "skills", "codex": home / ".agents" / "skills"}
     for name, skill_root in skill_roots.items():
         if agent in ("both", name) and not (name == "codex" and CODEX_FEATURE in off):
-            files += [(skill_root / skill.name / "SKILL.md", localize(render_skill_entrypoint(skill, registry))) for skill in skills]
+            for skill in skills:
+                main = skill_root / skill.name / "SKILL.md"
+                files.append(text_output(main, render_skill(skill, registry)))
+                base = skill.source.parent
+                files += [Output(skill_root / skill.name / extra.relative_to(base), extra.read_bytes(), main) for extra in skill.extras]
     if agent in ("both", "claude"):
-        files += [(claude_dir / "agents" / f"{item.name}.md", localize(render_claude_agent(item, registry))) for item in agents]
-        files += [(claude_dir / "規約" / item.directory / f"{item.name}.md", localize(render_claude_rule(item, registry))) for item in rules]
+        files += [text_output(claude_dir / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
+        files += [text_output(claude_dir / "規約" / item.directory / f"{item.name}.md", render_claude_rule(item, registry)) for item in rules]
+        files += [text_output(claude_dir / "commands" / f"{item.name}.md", render_claude_command(item, registry)) for item in commands]
         if any(rule.reads for rule in rules):
-            files.append((claude_dir / READING_TABLE_FILE, localize(render_reading_table_index(rules, registry))))
+            files.append(text_output(claude_dir / READING_TABLE_FILE, render_reading_table_index(rules, registry)))
     return files
 
 
-def unresolved_reads(items: list[Skill | Agent | Rule], files: list[tuple[Path, str]], claude_dir: Path, global_root: Path) -> list[str]:
+def is_owned(output: Output) -> bool:
+    """True when the guard file exists and has the generated marker."""
+    return output.guard.exists() and GENERATED_MARKER in output.guard.read_text(encoding="utf-8-sig")
+
+
+def unresolved_reads(items: list[Document], files: list[Output], claude_dir: Path, global_root: Path) -> list[str]:
     """Name the files in the reading tables that neither this tool generates nor exist under the config directory."""
-    generated = {path.resolve() for path, _ in files}
+    generated = {output.path.resolve() for output in files}
     messages = []
     for item in items:
         for entry in item.reads:
@@ -433,65 +477,88 @@ def unresolved_reads(items: list[Skill | Agent | Rule], files: list[tuple[Path, 
     return messages
 
 
+def write_output(output: Output) -> None:
+    output.path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = output.path.with_name(output.path.name + ".tmp")
+    if isinstance(output.content, bytes):
+        temporary.write_bytes(output.content)
+    else:
+        temporary.write_text(output.content, encoding="utf-8", newline="\n")
+    temporary.replace(output.path)
+
+
+def remove_empty_parents(path: Path, stop: Path) -> None:
+    parent = path.parent
+    while parent != stop and stop in parent.parents:
+        try:
+            parent.rmdir()
+        except OSError:
+            return
+        parent = parent.parent
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path.home(), help="User profile that contains .claude and .agents")
     parser.add_argument("--claude-dir", type=Path, help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set")
-    parser.add_argument("--agent", choices=("both", "claude", "codex"), default="both", help="Targets to generate (agent definitions are Claude Code only)")
+    parser.add_argument("--agent", choices=("both", "claude", "codex"), default="both", help="Targets to generate (agents, rules, and commands are Claude Code only)")
     parser.add_argument("--check", action="store_true", help="Report missing or outdated files without writing")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files without the generated marker")
     args = parser.parse_args()
 
     global_root = Path(__file__).resolve().parents[1]
     try:
-        skills = load_documents(global_root / "skills", read_skill, "skill", required=True)
+        skills = load_documents(global_root / "skills", read_skill, "skill", required=True, folder_file="SKILL.md")
         agents = load_documents(global_root / "agents", read_agent, "agent", required=False)
         rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
+        commands = load_documents(global_root / "commands", read_command, "command", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
-        known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules]))
+        known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
         off = read_feature_switches(claude_dir, known)
-        everything = (select_by_features(skills, set()), select_by_features(agents, set()), select_by_features(rules, set()))
+        everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
         all_files = planned_files(*everything, args.agent, home, claude_dir, global_root, set())
-        skills, agents, rules = (select_by_features(items, off) for items in (skills, agents, rules))
-        files = planned_files(skills, agents, rules, args.agent, home, claude_dir, global_root, off)
-        kept = {path for path, _ in files}
-        stale = [path for path, _ in all_files if path not in kept and path.exists() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig")]
-        for message in unresolved_reads([*skills, *agents, *rules], files, claude_dir, global_root):
+        skills, agents, rules, commands = (select_by_features(items, off) for items in (skills, agents, rules, commands))
+        files = planned_files(skills, agents, rules, commands, args.agent, home, claude_dir, global_root, off)
+        kept = {output.path for output in files}
+        stale = [output.path for output in all_files if output.path not in kept and output.path.exists() and is_owned(output)]
+        for message in unresolved_reads([*skills, *agents, *rules, *commands], files, claude_dir, global_root):
             print(f"warning: file in a reading table does not exist yet: {message}", file=sys.stderr)
-        changes: list[tuple[Path, str]] = []
+        changes: list[Output] = []
         conflicts: list[Path] = []
-        for target, generated in files:
+        for output in files:
+            target = output.path
             if target.exists():
-                current = target.read_text(encoding="utf-8-sig")
-                if GENERATED_MARKER not in current and not args.force:
+                if not is_owned(output) and not args.force:
                     conflicts.append(target)
                     continue
-                if current == generated:
+                current = target.read_bytes() if isinstance(output.content, bytes) else target.read_text(encoding="utf-8-sig")
+                if current == output.content:
                     continue
-            changes.append((target, generated))
+            changes.append(output)
 
         if conflicts:
             locations = "\n".join(f"  {path}" for path in conflicts)
             raise ValueError(f"Refusing to overwrite hand-written files; pass --force to replace them:\n{locations}")
 
         if args.check:
-            for path, _ in changes:
-                print(f"OUTDATED {path}")
+            for output in changes:
+                print(f"OUTDATED {output.path}")
             for path in stale:
                 print(f"STALE (feature off) {path}")
             if not changes and not stale:
-                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s); features off: {', '.join(sorted(off)) or 'none'}")
+                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); features off: {', '.join(sorted(off)) or 'none'}")
             return 1 if changes or stale else 0
 
-        for target, generated in changes:
-            target.parent.mkdir(parents=True, exist_ok=True)
-            temporary = target.with_name(target.name + ".tmp")
-            temporary.write_text(generated, encoding="utf-8", newline="\n")
-            temporary.replace(target)
-            print(f"Wrote {target}")
+        for output in changes:
+            write_output(output)
+            print(f"Wrote {output.path}")
+        roots = {claude_dir, home / ".agents"}
         for path in stale:
             path.unlink()
+            for stop in roots:
+                if stop in path.parents:
+                    remove_empty_parents(path, stop)
             print(f"Removed {path} (feature off)")
         if not changes and not stale:
             print("All generated files are already up to date")
