@@ -29,10 +29,10 @@ Google Antigravity CLI (`agy`) にタスクを丸ごと委譲する。Claude/cod
 2. 以下を Bash で実行する (必ず bash 経由。PowerShell から呼ぶと agy が hang する既知問題あり):
 
 ```
-bash {GlobalAI}/scripts/agy-bash.sh "<ユーザーの依頼をそのまま>" "$(pwd)" 600 yolo
+bash {GlobalAI}/archive/scripts/agy-bash.sh "<ユーザーの依頼をそのまま>" "$(pwd)" 600 yolo
 ```
 
-引数の意味 (`{GlobalAI}/scripts/agy-bash.sh` 参照):
+引数の意味 (`{GlobalAI}/archive/scripts/agy-bash.sh` 参照):
 - 第1引数: プロンプト
 - 第2引数: 作業ディレクトリ
 - 第3引数: `--print-timeout` (秒)。長文タスクは 600 秒以上推奨
@@ -65,7 +65,7 @@ agyへ実装を任せるときは `~/.claude/skills/agy-implement-loop` の標�
 agy 1.1.13 以降は `--model <モデルID>` と `--effort (low|medium|high)` を CLI 引数で受ける (「モデル指定不可」は 1.0.x 時点の記述で、2026-08-19 に陳腐化を確認して改めた)。使えるモデルは `agy models` で一覧でき、モデルIDは推論努力の段を含む (例: `gemini-3.7-flash-high`)。そのためモデルIDを指定するときは `--effort` を併用しない。ラッパー経由では第5引数で渡す:
 
 ```
-bash {GlobalAI}/scripts/agy-bash.sh "<プロンプト>" "$(pwd)" 600 yolo gemini-3.7-flash-high
+bash {GlobalAI}/archive/scripts/agy-bash.sh "<プロンプト>" "$(pwd)" 600 yolo gemini-3.7-flash-high
 ```
 
 ラッパーの第4引数 (モード) と第5引数 (モデルID) は 2026-08-19 にラッパーへ実装した (yolo → `--dangerously-skip-permissions` / sandbox → `--sandbox` / readonly・空 → 追加フラグなし)。それ以前のラッパーは第4引数以降を黙って無視していたため、過去の「yolo指定」は実際には素の起動だった。

@@ -52,7 +52,6 @@
 | [GitHubのやり取り](skills/GitHubのやり取り.md) | `global` | `github-communication` | issueとPull Requestの書き方・返信・完了報告についての知識。 |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
 | [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
-| [agy-implement-loop](skills/agy-implement-loop.md) | `global`(目印 `agy`) | `agy-implement-loop` | agy(Gemini Flash系)へ実装を委譲するときの標準ループ。 |
 | [app-standard-spec](skills/app-standard-spec.md) | `global` | `app-standard-spec` | アプリ標準仕様。 |
 | [gh-cli](skills/gh-cli.md) | `global` | `gh-cli` | GitHub CLI (gh) の導入状況・呼び出し方・認証・主な用途。 |
 | [graphite](skills/graphite.md) | `global` | `graphite` | Graphite(Rust の型システムに乗るグラフDSL)を他リポジトリへ導入する・schema を書く・生成を運用するときに必ず参照する。 |
@@ -173,8 +172,8 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 |---|---|
 | `archive/commands/` | 使わなくなったコマンド16個(`/agy`・`/協働ループ`・`/品質ループ`・`/観点`・`/チーム召喚` など) |
 | `archive/docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
-| `archive/skills/` | 開発スレッドに関わるスキル3つ(`dev-thread-gen`・`スレッド終了`・`スレッド引き継ぎ`) |
-| `archive/scripts/` | どの生きた文書も呼ばなくなったスクリプト `agy-print.sh` |
+| `archive/skills/` | 開発スレッドに関わるスキル3つ(`dev-thread-gen`・`スレッド終了`・`スレッド引き継ぎ`)と、agy へ実装を委譲するスキル `agy-implement-loop` |
+| `archive/scripts/` | agy を呼ぶスクリプト2つ(`agy-bash.sh`・`agy-print.sh`)。スキル `agy-implement-loop` と一緒に移した |
 | `archive/hooks/` | 開発スレッドに関わるフック2つ(`thread_mirror.py`・`precompact_freeze.py`) |
 | `archive/personas/` | アーカイブしたコマンド `/チーム召喚` と `/フィーちゃん` が読んだ、キャラクターの定義 |
 
@@ -191,7 +190,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`) |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`) |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)

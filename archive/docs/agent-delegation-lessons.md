@@ -98,12 +98,12 @@
 #### LA-001: 必ず bash 経由で起動する
 
 - **法則**: PowerShell から `agy -p` を起動すると認証は成功しても応答書き出し前に hang し、プロセスが残り続ける。bash 経由なら正常完走する (Windows + Git Bash で確認、2026-06)
-- **対策**: `<GlobalAI のフォルダ>/scripts/agy-bash.sh` を bash から呼ぶ。PowerShell スクリプトでラップしない
+- **対策**: `<GlobalAI のフォルダ>/archive/scripts/agy-bash.sh` を bash から呼ぶ。PowerShell スクリプトでラップしない
 
 #### LA-002: `agy -p` の stdout バグと transcript 抽出
 
 - **法則**: agy 1.0.x の `--print` / `-p` は非 TTY で stdout に応答を書かない。応答は `~/.gemini/antigravity-cli/brain/<conv_id>/.system_generated/logs/transcript.jsonl` に `{source: MODEL, type: PLANNER_RESPONSE, status: DONE, content: ...}` として永続化される
-- **対策**: `<GlobalAI のフォルダ>/scripts/agy-bash.sh` ラッパーがこれを抽出する。直接 `agy -p` を呼ばない
+- **対策**: `<GlobalAI のフォルダ>/archive/scripts/agy-bash.sh` ラッパーがこれを抽出する。直接 `agy -p` を呼ばない
 
 #### LA-003: モード選択 (Gemini の `--approval-mode` 代替)
 

@@ -27,7 +27,7 @@
 2. agy に丸投げする。agy 自身が git を叩けるので diff は取得不要:
 
 ```
-bash {GlobalAI}/scripts/agy-bash.sh "現在のブランチで main からの差分 (git diff main...HEAD) をレビューせよ。
+bash {GlobalAI}/archive/scripts/agy-bash.sh "現在のブランチで main からの差分 (git diff main...HEAD) をレビューせよ。
 
 観点は **2 軸 50:50 の重み** で扱う:
 
