@@ -177,9 +177,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | [agent-context-init](commands/agent-context-init.md) | `global`(目印 `agy,codex`) | `/agent-context-init` | 外部 CLI 用コンテキストブリッジ初期化。 |
 | [agent-lesson](commands/agent-lesson.md) | `global` | `/agent-lesson` | 外部 CLI への指示の学びを追記 / 抽象化。 |
 | [agy-review](commands/agy-review.md) | `global`(目印 `agy`) | `/agy-review` | agy による diff レビュー（セカンドオピニオン）。 |
-| [agy-second-opinion](commands/agy-second-opinion.md) | `global`(目印 `agy`) | `/agy-second-opinion` | agy に設計判断のセカンドオピニオンを求める。 |
 | [agy](commands/agy.md) | `global`(目印 `agy`) | `/agy` | Antigravity CLI (agy) への汎用委譲。 |
-| [codex-second-opinion](commands/codex-second-opinion.md) | `global`(目印 `codex`) | `/codex-second-opinion` | Codex に設計判断のセカンドオピニオンを求める。 |
 | [education](commands/education.md) | `global` | `/education` | 教育資料を読んで理解する。 |
 | [mcp-setup](commands/mcp-setup.md) | `global` | `/mcp-setup` | vscode-lsp-mcp の MCP 設定をプロジェクトに追加するスキル。 |
 | [rule](commands/rule.md) | `global` | `/rule` | ルールを全部目視してからタスクに入る。 |
@@ -192,7 +190,6 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | [品質ループ](commands/品質ループ.md) | `global` | `/品質ループ` | 品質改善ループ。 |
 | [観点](commands/観点.md) | `global` | `/観点` | 観点スキル。 |
 | [長期観点](commands/長期観点.md) | `global` | `/長期観点` | 長期観点スキル。 |
-| [開発スレッド](commands/開発スレッド.md) | `global` | `/開発スレッド` | 開発スレッドの生成。 |
 
 ## そのほかのフォルダ
 
