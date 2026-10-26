@@ -127,7 +127,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 
 ## 機能の目印(feature)
 
-特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は `codex`(Codexに関わるもの全部)である。
+特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は、`codex`(Codexに関わるもの全部)と `agy`(agy = Antigravity CLI に関わるもの全部)の2つである。`GlobalClaudeSetting` から agy に関わる文書(コマンド・スクリプト・スキル・規約)を移すときは、`agy` の目印を付ける。
 
 目印の付け方は3つある。
 
