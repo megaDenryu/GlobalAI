@@ -27,6 +27,8 @@ NOT_READ_PREFIXES = ("~/.claude/agents/", "~/.claude/scripts/")
 BODY_PATH_PATTERN = re.compile(r"(?:~/\.claude/|\{GlobalAI\}/)[^\s`'\"()（）「」、。,;]*?\.(?:md|csv|sh|py|json)")
 # CLAUDE.md の @ 取り込みはパスが英数字だけのファイルしか読めないため、目次の名前は英数字にする
 READING_TABLE_FILE = "reading-table.md"
+# このPCの設定フォルダに生成しない文書の名前を、1行に1つ書くファイル(設定フォルダの直下に置く)
+EXCLUDE_FILE = "globalai-exclude.txt"
 
 
 @dataclass(frozen=True)
@@ -254,6 +256,18 @@ def render_reads_table(item: Skill | Agent | Rule, registry: dict[str, Skill | R
     return "\n".join(["## 読むファイルの表", "", intro, "", *render_reads_rows(rows)]) + "\n\n"
 
 
+def read_excluded_names(claude_dir: Path, known: set[str]) -> set[str]:
+    """Read the names that this PC does not generate. A name that no document has is a typo, so fail."""
+    path = claude_dir / EXCLUDE_FILE
+    if not path.exists():
+        return set()
+    names = {line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip() and not line.lstrip().startswith("#")}
+    unknown = sorted(names - known)
+    if unknown:
+        raise ValueError(f"{path}: no skill, agent, or rule has these names: {', '.join(unknown)}")
+    return names
+
+
 def render_skill_entrypoint(skill: Skill, registry: dict[str, Skill | Rule]) -> str:
     description = json.dumps(skill.when_to_use, ensure_ascii=False)
     table = render_reads_table(skill, registry)
@@ -358,7 +372,14 @@ def main() -> int:
         rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
+        excluded = read_excluded_names(claude_dir, {item.name for item in [*skills, *agents, *rules]})
+        all_files = planned_files(skills, agents, rules, args.agent, home, claude_dir, global_root)
+        skills = [item for item in skills if item.name not in excluded]
+        agents = [item for item in agents if item.name not in excluded]
+        rules = [item for item in rules if item.name not in excluded]
         files = planned_files(skills, agents, rules, args.agent, home, claude_dir, global_root)
+        kept = {path for path, _ in files}
+        stale = [path for path, _ in all_files if path not in kept and path.exists() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig")]
         for message in unresolved_reads([*skills, *agents, *rules], files, claude_dir, global_root):
             print(f"warning: file in a reading table does not exist yet: {message}", file=sys.stderr)
         changes: list[tuple[Path, str]] = []
@@ -380,9 +401,11 @@ def main() -> int:
         if args.check:
             for path, _ in changes:
                 print(f"OUTDATED {path}")
-            if not changes:
-                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s)")
-            return 1 if changes else 0
+            for path in stale:
+                print(f"STALE (excluded on this PC) {path}")
+            if not changes and not stale:
+                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s); excluded: {len(excluded)}")
+            return 1 if changes or stale else 0
 
         for target, generated in changes:
             target.parent.mkdir(parents=True, exist_ok=True)
@@ -390,7 +413,10 @@ def main() -> int:
             temporary.write_text(generated, encoding="utf-8", newline="\n")
             temporary.replace(target)
             print(f"Wrote {target}")
-        if not changes:
+        for path in stale:
+            path.unlink()
+            print(f"Removed {path} (excluded on this PC)")
+        if not changes and not stale:
             print("All generated files are already up to date")
         return 0
     except (OSError, ValueError) as error:
