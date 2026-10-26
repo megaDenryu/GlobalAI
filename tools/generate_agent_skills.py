@@ -37,6 +37,15 @@ FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-
 CODEX_FEATURE = "codex"
 
 
+def split_features(value: str) -> tuple[str, ...]:
+    """A feature attribute may name several features, separated by commas. The item exists only when all of them are on."""
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
+def is_off(value: str, off: set[str]) -> bool:
+    return any(name in off for name in split_features(value))
+
+
 @dataclass(frozen=True)
 class ReadEntry:
     path: str
@@ -76,6 +85,7 @@ class Rule:
     body: str
     source: Path
     feature: str = ""
+    directory: str = ""
 
 
 def read_document(path: Path, root_tag: str) -> tuple[ET.Element, list[str]]:
@@ -140,7 +150,7 @@ def read_reads(path: Path, root: ET.Element) -> tuple[ReadEntry, ...]:
         if element.tag != "read" or set(element.attrib) - {"feature"}:
             raise ValueError(f"{path}: <reads> must contain only <read> elements, which may have only a feature attribute")
         feature = element.attrib.get("feature", "")
-        if feature and not FEATURE_NAME_PATTERN.fullmatch(feature):
+        if any(not FEATURE_NAME_PATTERN.fullmatch(name) for name in split_features(feature)):
             raise ValueError(f"{path}: invalid feature name {feature!r}")
         values = read_text_elements(path, element, {"path", "when"}, set(), set())
         if not values["path"].startswith(READ_PREFIXES) or any(c.isspace() for c in values["path"]):
@@ -171,7 +181,7 @@ def check_body_reads(path: Path, body: str, reads: tuple[ReadEntry, ...]) -> Non
 
 def read_feature(path: Path, values: dict[str, str]) -> str:
     feature = values.get("feature", "")
-    if feature and not FEATURE_NAME_PATTERN.fullmatch(feature):
+    if any(not FEATURE_NAME_PATTERN.fullmatch(name) for name in split_features(feature)):
         raise ValueError(f"{path}: invalid <feature> name {feature!r}")
     return feature
 
@@ -216,7 +226,7 @@ def read_agent(path: Path) -> Agent:
 
 def read_rule(path: Path) -> Rule:
     root, content = read_document(path, "rule")
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature"}, {"reads"})
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature", "directory"}, {"reads"})
     check_common(path, "rule", SUPPORTED_RULE_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
@@ -224,7 +234,10 @@ def read_rule(path: Path) -> Rule:
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, body, reads)
-    return Rule(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values))
+    directory = values.get("directory", "")
+    if directory and not AGENT_NAME_PATTERN.fullmatch(directory):
+        raise ValueError(f"{path}: <directory> must not contain whitespace or path characters")
+    return Rule(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory)
 
 
 def load_documents(root: Path, reader, kind: str, required: bool):
@@ -243,7 +256,7 @@ def document_path(item: Skill | Agent | Rule) -> str:
         return f"{HOME_PREFIX}skills/{item.name}/SKILL.md"
     if isinstance(item, Agent):
         return f"{HOME_PREFIX}agents/{item.name}.md"
-    return f"{HOME_PREFIX}規約/{item.name}.md"
+    return f"{HOME_PREFIX}規約/{item.directory + '/' if item.directory else ''}{item.name}.md"
 
 
 def expand_reads(item: Skill | Agent | Rule, registry: dict[str, Skill | Rule]) -> list[tuple[ReadEntry, str]]:
@@ -282,10 +295,12 @@ def render_reads_table(item: Skill | Agent | Rule, registry: dict[str, Skill | R
 
 def features_in(item: Skill | Agent | Rule) -> set[str]:
     """Collect the feature names that a document uses: its own, its <read> entries', and its body blocks'."""
-    names = {item.feature, *(entry.feature for entry in item.reads)}
+    names = set(split_features(item.feature))
+    for entry in item.reads:
+        names |= set(split_features(entry.feature))
     body = getattr(item, "body", "")
     names |= {match.group(1) for match in FEATURE_INLINE_PATTERN.finditer(body)}
-    return {name for name in names if name}
+    return names
 
 
 def read_feature_switches(claude_dir: Path, known: set[str]) -> set[str]:
@@ -319,9 +334,9 @@ def select_by_features(items: list, off: set[str]) -> list:
     """Drop the documents of the features that are off, and apply the switches to the bodies and the reading tables of the rest."""
     selected = []
     for item in items:
-        if item.feature in off:
+        if is_off(item.feature, off):
             continue
-        reads = tuple(entry for entry in item.reads if entry.feature not in off)
+        reads = tuple(entry for entry in item.reads if not is_off(entry.feature, off))
         if hasattr(item, "body"):
             body = apply_features(item.body, off, str(item.source)).rstrip("\n") + "\n"
             selected.append(replace(item, reads=reads, body=body))
@@ -400,7 +415,7 @@ def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], a
             files += [(skill_root / skill.name / "SKILL.md", localize(render_skill_entrypoint(skill, registry))) for skill in skills]
     if agent in ("both", "claude"):
         files += [(claude_dir / "agents" / f"{item.name}.md", localize(render_claude_agent(item, registry))) for item in agents]
-        files += [(claude_dir / "規約" / f"{item.name}.md", localize(render_claude_rule(item, registry))) for item in rules]
+        files += [(claude_dir / "規約" / item.directory / f"{item.name}.md", localize(render_claude_rule(item, registry))) for item in rules]
         if any(rule.reads for rule in rules):
             files.append((claude_dir / READING_TABLE_FILE, localize(render_reading_table_index(rules, registry))))
     return files
