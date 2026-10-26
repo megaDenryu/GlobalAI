@@ -2,6 +2,7 @@
 <agent>
   <type>global</type>
   <name>codex救助員</name>
+  <feature>codex</feature>
   <when_to_use>行き詰まった調査・修正・まとまった実装・画像生成を Codex(gpt-6.1-sol のみ)へ委譲する専任の窓口(Haiku 5.5・effort medium)。依頼の難しさから Codex の effort を low / medium / high の3段階で選び、既定はバックグラウンドで投入し、進捗を確認して結果を返す。プラグイン既定の codex:codex-rescue の代わりに、Codex へ委譲するときは常にこちらを使う。</when_to_use>
   <claude>
     <model>claude-haiku-5-5</model>

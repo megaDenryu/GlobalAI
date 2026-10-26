@@ -7,7 +7,7 @@ import json
 import re
 import sys
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from pathlib import Path
 
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
@@ -23,18 +23,25 @@ HOME_PREFIX = "~/.claude/"
 GLOBALAI_PREFIX = "{GlobalAI}/"
 READ_PREFIXES = (HOME_PREFIX, GLOBALAI_PREFIX)
 # 起動する型の名前と実行するコマンドは、読む対象ではないため、読むファイルの表に入れない
-NOT_READ_PREFIXES = ("~/.claude/agents/", "~/.claude/scripts/")
+NOT_READ_PREFIXES = ("~/.claude/agents/", "~/.claude/scripts/", "{GlobalAI}/scripts/")
 BODY_PATH_PATTERN = re.compile(r"(?:~/\.claude/|\{GlobalAI\}/)[^\s`'\"()（）「」、。,;]*?\.(?:md|csv|sh|py|json)")
 # CLAUDE.md の @ 取り込みはパスが英数字だけのファイルしか読めないため、目次の名前は英数字にする
 READING_TABLE_FILE = "reading-table.md"
-# このPCの設定フォルダに生成しない文書の名前を、1行に1つ書くファイル(設定フォルダの直下に置く)
-EXCLUDE_FILE = "globalai-exclude.txt"
+# 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
+FEATURES_FILE = "globalai-features.txt"
+FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
+# 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
+FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
+FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-- /feature -->", re.DOTALL)
+# Codex 用の出力(~/.agents/skills)は、この目印がオフのとき生成しない
+CODEX_FEATURE = "codex"
 
 
 @dataclass(frozen=True)
 class ReadEntry:
     path: str
     when: str
+    feature: str = ""
 
 
 @dataclass(frozen=True)
@@ -44,6 +51,7 @@ class Skill:
     when_to_use: str
     reads: tuple[ReadEntry, ...]
     source: Path
+    feature: str = ""
 
 
 @dataclass(frozen=True)
@@ -56,6 +64,7 @@ class Agent:
     claude_experimental: dict[str, str]
     body: str
     source: Path
+    feature: str = ""
 
 
 @dataclass(frozen=True)
@@ -66,6 +75,7 @@ class Rule:
     reads: tuple[ReadEntry, ...]
     body: str
     source: Path
+    feature: str = ""
 
 
 def read_document(path: Path, root_tag: str) -> tuple[ET.Element, list[str]]:
@@ -127,8 +137,11 @@ def read_reads(path: Path, root: ET.Element) -> tuple[ReadEntry, ...]:
         return ()
     entries: list[ReadEntry] = []
     for element in reads:
-        if element.tag != "read" or element.attrib:
-            raise ValueError(f"{path}: <reads> must contain only <read> elements")
+        if element.tag != "read" or set(element.attrib) - {"feature"}:
+            raise ValueError(f"{path}: <reads> must contain only <read> elements, which may have only a feature attribute")
+        feature = element.attrib.get("feature", "")
+        if feature and not FEATURE_NAME_PATTERN.fullmatch(feature):
+            raise ValueError(f"{path}: invalid feature name {feature!r}")
         values = read_text_elements(path, element, {"path", "when"}, set(), set())
         if not values["path"].startswith(READ_PREFIXES) or any(c.isspace() for c in values["path"]):
             raise ValueError(f"{path}: <read><path> must start with {' or '.join(READ_PREFIXES)} and have no whitespace: {values['path']!r}")
@@ -136,7 +149,7 @@ def read_reads(path: Path, root: ET.Element) -> tuple[ReadEntry, ...]:
             raise ValueError(f"{path}: <read><path> must not be an agent or a script (they are launched, not read): {values['path']}")
         if not values["when"] or "\n" in values["when"] or "|" in values["when"]:
             raise ValueError(f"{path}: <read><when> must be non-empty, use one line, and not contain '|': {values['path']}")
-        entries.append(ReadEntry(values["path"], values["when"]))
+        entries.append(ReadEntry(values["path"], values["when"], feature))
     paths = [entry.path for entry in entries]
     if len(paths) != len(set(paths)):
         raise ValueError(f"{path}: duplicate <read><path> in <reads>")
@@ -154,21 +167,30 @@ def check_body_reads(path: Path, body: str, reads: tuple[ReadEntry, ...]) -> Non
         raise ValueError(f"{path}: <reads> and the body disagree:\n" + "\n".join(details))
 
 
+def read_feature(path: Path, values: dict[str, str]) -> str:
+    feature = values.get("feature", "")
+    if feature and not FEATURE_NAME_PATTERN.fullmatch(feature):
+        raise ValueError(f"{path}: invalid <feature> name {feature!r}")
+    return feature
+
+
 def read_skill(path: Path) -> Skill:
     root, content = read_document(path, "skill")
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads"}, {"reads"})
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature"}, {"reads"})
     check_common(path, "skill", SUPPORTED_SKILL_TYPES, values)
     if not SKILL_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must use lowercase English letters, digits, and hyphens")
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, "\n".join(content), reads)
-    return Skill(values["type"], values["name"], values["when_to_use"], reads, path.resolve())
+    if "<!-- feature:" in "\n".join(content):
+        raise ValueError(f"{path}: feature blocks are not supported in skills (the entrypoint points to this file, which is read as is)")
+    return Skill(values["type"], values["name"], values["when_to_use"], reads, path.resolve(), read_feature(path, values))
 
 
 def read_agent(path: Path) -> Agent:
     root, content = read_document(path, "agent")
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"claude", "reads"}, {"claude", "reads"})
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"claude", "reads", "feature"}, {"claude", "reads"})
     check_common(path, "agent", SUPPORTED_AGENT_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
@@ -187,12 +209,12 @@ def read_agent(path: Path) -> Agent:
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, body, reads)
-    return Agent(values["type"], values["name"], values["when_to_use"], reads, fields, experimental, body, path.resolve())
+    return Agent(values["type"], values["name"], values["when_to_use"], reads, fields, experimental, body, path.resolve(), read_feature(path, values))
 
 
 def read_rule(path: Path) -> Rule:
     root, content = read_document(path, "rule")
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads"}, {"reads"})
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature"}, {"reads"})
     check_common(path, "rule", SUPPORTED_RULE_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
@@ -200,7 +222,7 @@ def read_rule(path: Path) -> Rule:
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, body, reads)
-    return Rule(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve())
+    return Rule(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values))
 
 
 def load_documents(root: Path, reader, kind: str, required: bool):
@@ -256,16 +278,54 @@ def render_reads_table(item: Skill | Agent | Rule, registry: dict[str, Skill | R
     return "\n".join(["## 読むファイルの表", "", intro, "", *render_reads_rows(rows)]) + "\n\n"
 
 
-def read_excluded_names(claude_dir: Path, known: set[str]) -> set[str]:
-    """Read the names that this PC does not generate. A name that no document has is a typo, so fail."""
-    path = claude_dir / EXCLUDE_FILE
+def features_in(item: Skill | Agent | Rule) -> set[str]:
+    """Collect the feature names that a document uses: its own, its <read> entries', and its body blocks'."""
+    names = {item.feature, *(entry.feature for entry in item.reads)}
+    body = getattr(item, "body", "")
+    names |= {match.group(1) for match in FEATURE_INLINE_PATTERN.finditer(body)}
+    return {name for name in names if name}
+
+
+def read_feature_switches(claude_dir: Path, known: set[str]) -> set[str]:
+    """Read `name = on|off` lines from the config directory. Return the names that are off. A name that nothing uses is a typo, so fail."""
+    path = claude_dir / FEATURES_FILE
     if not path.exists():
         return set()
-    names = {line.strip() for line in path.read_text(encoding="utf-8-sig").splitlines() if line.strip() and not line.lstrip().startswith("#")}
-    unknown = sorted(names - known)
-    if unknown:
-        raise ValueError(f"{path}: no skill, agent, or rule has these names: {', '.join(unknown)}")
-    return names
+    off: set[str] = set()
+    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
+        text = line.strip()
+        if not text or text.startswith("#"):
+            continue
+        name, separator, value = (part.strip() for part in text.partition("="))
+        if not separator or value not in ("on", "off") or name not in known:
+            raise ValueError(f"{path}:{number}: write `name = on` or `name = off` with one of the known features: {', '.join(sorted(known))}")
+        if value == "off":
+            off.add(name)
+    return off
+
+
+def apply_features(text: str, off: set[str], label: str) -> str:
+    """Drop the ranges of the features that are off and the markers of the features that are on."""
+    text = FEATURE_BLOCK_PATTERN.sub(lambda match: "" if match.group(1) in off else match.group(2), text)
+    text = FEATURE_INLINE_PATTERN.sub(lambda match: "" if match.group(1) in off else match.group(2), text)
+    if "<!-- feature:" in text or "<!-- /feature -->" in text:
+        raise ValueError(f"{label}: unbalanced or nested feature markers")
+    return text
+
+
+def select_by_features(items: list, off: set[str]) -> list:
+    """Drop the documents of the features that are off, and apply the switches to the bodies and the reading tables of the rest."""
+    selected = []
+    for item in items:
+        if item.feature in off:
+            continue
+        reads = tuple(entry for entry in item.reads if entry.feature not in off)
+        if hasattr(item, "body"):
+            body = apply_features(item.body, off, str(item.source)).rstrip("\n") + "\n"
+            selected.append(replace(item, reads=reads, body=body))
+        else:
+            selected.append(replace(item, reads=reads))
+    return selected
 
 
 def render_skill_entrypoint(skill: Skill, registry: dict[str, Skill | Rule]) -> str:
@@ -323,7 +383,7 @@ def display_prefix(home: Path, claude_dir: Path) -> str:
         return claude_dir.as_posix() + "/"
 
 
-def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], agent: str, home: Path, claude_dir: Path, global_root: Path) -> list[tuple[Path, str]]:
+def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], agent: str, home: Path, claude_dir: Path, global_root: Path, off: set[str]) -> list[tuple[Path, str]]:
     """Plan the files to write. The documents name their files as ~/.claude/... and {GlobalAI}/..., so rewrite those prefixes to the real directories."""
     prefix = display_prefix(home, claude_dir)
 
@@ -334,7 +394,7 @@ def planned_files(skills: list[Skill], agents: list[Agent], rules: list[Rule], a
     registry: dict[str, Skill | Rule] = {document_path(item): item for item in [*skills, *rules]}
     skill_roots = {"claude": claude_dir / "skills", "codex": home / ".agents" / "skills"}
     for name, skill_root in skill_roots.items():
-        if agent in ("both", name):
+        if agent in ("both", name) and not (name == "codex" and CODEX_FEATURE in off):
             files += [(skill_root / skill.name / "SKILL.md", localize(render_skill_entrypoint(skill, registry))) for skill in skills]
     if agent in ("both", "claude"):
         files += [(claude_dir / "agents" / f"{item.name}.md", localize(render_claude_agent(item, registry))) for item in agents]
@@ -372,12 +432,12 @@ def main() -> int:
         rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
-        excluded = read_excluded_names(claude_dir, {item.name for item in [*skills, *agents, *rules]})
-        all_files = planned_files(skills, agents, rules, args.agent, home, claude_dir, global_root)
-        skills = [item for item in skills if item.name not in excluded]
-        agents = [item for item in agents if item.name not in excluded]
-        rules = [item for item in rules if item.name not in excluded]
-        files = planned_files(skills, agents, rules, args.agent, home, claude_dir, global_root)
+        known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules]))
+        off = read_feature_switches(claude_dir, known)
+        everything = (select_by_features(skills, set()), select_by_features(agents, set()), select_by_features(rules, set()))
+        all_files = planned_files(*everything, args.agent, home, claude_dir, global_root, set())
+        skills, agents, rules = (select_by_features(items, off) for items in (skills, agents, rules))
+        files = planned_files(skills, agents, rules, args.agent, home, claude_dir, global_root, off)
         kept = {path for path, _ in files}
         stale = [path for path, _ in all_files if path not in kept and path.exists() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig")]
         for message in unresolved_reads([*skills, *agents, *rules], files, claude_dir, global_root):
@@ -402,9 +462,9 @@ def main() -> int:
             for path, _ in changes:
                 print(f"OUTDATED {path}")
             for path in stale:
-                print(f"STALE (excluded on this PC) {path}")
+                print(f"STALE (feature off) {path}")
             if not changes and not stale:
-                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s); excluded: {len(excluded)}")
+                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s); features off: {', '.join(sorted(off)) or 'none'}")
             return 1 if changes or stale else 0
 
         for target, generated in changes:
@@ -415,7 +475,7 @@ def main() -> int:
             print(f"Wrote {target}")
         for path in stale:
             path.unlink()
-            print(f"Removed {path} (excluded on this PC)")
+            print(f"Removed {path} (feature off)")
         if not changes and not stale:
             print("All generated files are already up to date")
         return 0
