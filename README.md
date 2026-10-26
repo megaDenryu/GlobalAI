@@ -168,28 +168,18 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 
 設定フォルダを変えると、認証情報も別になる。フォルダごとに1回、`claude auth login` でログインする。
 
-## コマンドの正本
+## アーカイブ
 
-コマンドの正本は `commands/` に日本語名または英語名のMarkdownファイルで置く。書式は規約と同じで、ルートの要素は `<command>` であり、子要素は `type`・`name`・`when_to_use` である(任意で `feature` と `reads`)。生成先は `.claude\commands\<name>.md` であり、`when_to_use` が `description` になる。
+`archive/` には、今は使わないが、今後のハーネス改善の資料として残すものを置く。**生成器は `archive/` から何も生成しない。** 文書から指すときは、`{GlobalAI}/archive/...` で書いてよい。
 
-| 日本語の正本ファイル | 種別 | コマンド | いつ使うか |
-|---|---|---|---|
-| [agent-context-init](commands/agent-context-init.md) | `global`(目印 `agy,codex`) | `/agent-context-init` | 外部 CLI 用コンテキストブリッジ初期化。 |
-| [agent-lesson](commands/agent-lesson.md) | `global` | `/agent-lesson` | 外部 CLI への指示の学びを追記 / 抽象化。 |
-| [agy-review](commands/agy-review.md) | `global`(目印 `agy`) | `/agy-review` | agy による diff レビュー（セカンドオピニオン）。 |
-| [agy](commands/agy.md) | `global`(目印 `agy`) | `/agy` | Antigravity CLI (agy) への汎用委譲。 |
-| [education](commands/education.md) | `global` | `/education` | 教育資料を読んで理解する。 |
-| [mcp-setup](commands/mcp-setup.md) | `global` | `/mcp-setup` | vscode-lsp-mcp の MCP 設定をプロジェクトに追加するスキル。 |
-| [rule](commands/rule.md) | `global` | `/rule` | ルールを全部目視してからタスクに入る。 |
-| [submodule-setup](commands/submodule-setup.md) | `global` | `/submodule-setup` | megaDenryu共通 Git Submodule セットアップ。 |
-| [workspace-add](commands/workspace-add.md) | `global` | `/workspace-add` | ワークスペース登録 (workspace-add)。 |
-| [チーム召喚](commands/チーム召喚.md) | `global` | `/チーム召喚` | チーム召喚スキル。 |
-| [ハーネス自己改善](commands/ハーネス自己改善.md) | `global` | `/ハーネス自己改善` | ハーネス自己改善スキル。 |
-| [フィーちゃん](commands/フィーちゃん.md) | `global` | `/フィーちゃん` | フィーちゃん会話ワークフロー。 |
-| [協働ループ](commands/協働ループ.md) | `global`(目印 `codex`) | `/協働ループ` | Claude-Codex 協働ループ。 |
-| [品質ループ](commands/品質ループ.md) | `global` | `/品質ループ` | 品質改善ループ。 |
-| [観点](commands/観点.md) | `global` | `/観点` | 観点スキル。 |
-| [長期観点](commands/長期観点.md) | `global` | `/長期観点` | 長期観点スキル。 |
+| フォルダ | 内容 |
+|---|---|
+| `archive/commands/` | 使わなくなったコマンド16個(`/agy`・`/協働ループ`・`/品質ループ`・`/観点`・`/チーム召喚` など) |
+| `archive/personas/` | アーカイブしたコマンド `/チーム召喚` と `/フィーちゃん` が読んだ、キャラクターの定義 |
+
+削除したコマンド `agy-second-opinion`・`codex-second-opinion`・`開発スレッド` は、アーカイブではなく、gitの履歴に残っている(`git show 8eeb653:commands/開発スレッド.md` のように読む)。
+
+生成器は、`commands/` の正本から、コマンド(`<command>` の要素)を生成する機能を持つ。今は `commands/` に正本が無いので、コマンドは生成されない。書式は規約と同じで、子要素は `type`・`name`・`when_to_use` である(任意で `feature` と `reads`)。生成先は `.claude\commands\<name>.md` である。
 
 ## そのほかのフォルダ
 
@@ -200,7 +190,6 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
 | `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`agy-bash.sh`・`agy-print.sh`) |
 | `hooks/` | Claude Codeのフックのコード(`precompact_freeze.py`・`thread_mirror.py`・`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
-| `personas/` | コマンド `/チーム召喚` と `/フィーちゃん` が読む、キャラクターの定義 |
 | `docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
 
 ## 機能の目印(feature)

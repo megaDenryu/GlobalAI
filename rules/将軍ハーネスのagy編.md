@@ -21,4 +21,4 @@
 
 - インターネット検索・ウェブ調査は WebSearch ツールを直接使わず、**agy CLI(Antigravity)へ委譲する**。サブエージェントにも WebSearch をさせず、agy 委譲を指示する
 - 例外: 既知の単一 URL の取得(WebFetch)はそのまま行ってよい。「検索」が agy の担当
-- agy の呼び出し方は `/agy` スキル(~/.claude/skills 配下)を参照
+- agy の呼び出し方は、`{GlobalAI}/archive/commands/agy.md` を参照
