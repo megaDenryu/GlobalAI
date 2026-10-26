@@ -477,6 +477,28 @@ def unresolved_reads(items: list[Document], files: list[Output], claude_dir: Pat
     return messages
 
 
+def find_orphans(claude_dir: Path, home: Path, kept: set[Path], agent: str) -> list[Path]:
+    """List the generated files (with the marker) that no GlobalAI document produces any more, such as the output of a deleted document."""
+
+    def owned(path: Path) -> bool:
+        return path.is_file() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig", errors="ignore")
+
+    orphans: list[Path] = []
+    if agent in ("both", "claude"):
+        for pattern in ("agents/*.md", "規約/**/*.md", "commands/*.md"):
+            orphans += [path for path in claude_dir.glob(pattern) if path not in kept and owned(path)]
+    skill_roots = []
+    if agent in ("both", "claude"):
+        skill_roots.append(claude_dir / "skills")
+    if agent in ("both", "codex"):
+        skill_roots.append(home / ".agents" / "skills")
+    for skills_root in skill_roots:
+        for main in skills_root.glob("*/SKILL.md"):
+            if main not in kept and owned(main):
+                orphans += [path for path in main.parent.rglob("*") if path.is_file()]
+    return orphans
+
+
 def write_output(output: Output) -> None:
     output.path.parent.mkdir(parents=True, exist_ok=True)
     temporary = output.path.with_name(output.path.name + ".tmp")
@@ -522,6 +544,7 @@ def main() -> int:
         files = planned_files(skills, agents, rules, commands, args.agent, home, claude_dir, global_root, off)
         kept = {output.path for output in files}
         stale = [output.path for output in all_files if output.path not in kept and output.path.exists() and is_owned(output)]
+        stale += [path for path in find_orphans(claude_dir, home, kept, args.agent) if path not in stale]
         for message in unresolved_reads([*skills, *agents, *rules, *commands], files, claude_dir, global_root):
             print(f"warning: file in a reading table does not exist yet: {message}", file=sys.stderr)
         changes: list[Output] = []
@@ -545,7 +568,7 @@ def main() -> int:
             for output in changes:
                 print(f"OUTDATED {output.path}")
             for path in stale:
-                print(f"STALE (feature off) {path}")
+                print(f"STALE (no longer generated) {path}")
             if not changes and not stale:
                 print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); features off: {', '.join(sorted(off)) or 'none'}")
             return 1 if changes or stale else 0
@@ -559,7 +582,7 @@ def main() -> int:
             for stop in roots:
                 if stop in path.parents:
                     remove_empty_parents(path, stop)
-            print(f"Removed {path} (feature off)")
+            print(f"Removed {path} (no longer generated)")
         if not changes and not stale:
             print("All generated files are already up to date")
         return 0
