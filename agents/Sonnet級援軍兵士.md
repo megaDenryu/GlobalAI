@@ -18,10 +18,10 @@
 
 # 入口
 
-Codex の実行は、次のコマンドだけで行う。`<プラグイン>` は `~/.claude/plugins/cache/openai-codex/codex/` の下にある最新の版のディレクトリである(`ls` で確認する)。
+Codex の実行は、次のコマンドだけで行う。`<実行の仕組み>` は `{GlobalAI}/scripts/codex-companion` である(Claude Code のプラグインは要らない)。
 
 ```
-node "<プラグイン>/scripts/codex-companion.mjs" <task|status|result|cancel> ...
+node "<実行の仕組み>/scripts/codex-companion.mjs" <task|status|result|cancel> ...
 ```
 
 # モデル
@@ -35,7 +35,7 @@ node "<プラグイン>/scripts/codex-companion.mjs" <task|status|result|cancel>
 3. 呼び出しの形は次のとおりである。
 
 ```
-node "<プラグイン>/scripts/codex-companion.mjs" task --background --write --model gpt-6.1-sol --effort medium "<依頼文>"
+node "<実行の仕組み>/scripts/codex-companion.mjs" task --background --write --model gpt-6.1-sol --effort medium "<依頼文>"
 ```
 
 4. 依頼文は、依頼者の文を変えずに渡す。`--background` や `--resume` などの制御語は依頼文から外す。

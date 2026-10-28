@@ -193,7 +193,7 @@ python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claud
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`luna-soldier.sh`・`gemini-japanese-check.sh`)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写したもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
