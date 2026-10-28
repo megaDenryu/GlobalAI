@@ -38,9 +38,13 @@ OneOnetは、起動中のサーバーが提供するHTTP APIとMCPで外部か�
 
 HTTPのベースURLは `http://localhost:<port>`、MCPの接続先は `http://localhost:<port>/mcp` である。失敗の応答は、HTTPもMCPも同じJSONで、`種別`・`段階`・`説明`・`次にすること`・`現在の状態` を持つ。失敗したら、`段階` と `次にすること` を読んで、そのとおりに進める。MCPの道具は失敗をエラーでなく通常の結果として返すので、結果に `段階` があるかで失敗を見分ける。
 
+`include_app_state` を真にした道具は、結果の最上位に `全体の状態` を足す(TTSソフトの確かめが走り、数秒かかる)。キャラごとのAIの状態や掛け合いまで知りたいときは、`get_app_state`(HTTPは `GET /api/app-state`)を使う。通知だけなら、`get_status` で足りる。
+
+取り込みやデータリセットの後は、起動状態の `再起動待ち` が `待っている` になる。この間、セーブデータや設定を書き換える道具は、種別 `再起動待ち`・段階 `サーバー`(HTTPは409)で断られる。`speak`・召喚・音声ファイルの書き出しは、断られない。断られたときは、利用者にOneOnetを起動し直してもらう。
+
 1. 起動状態を確かめる。`get_status`(HTTPは `GET /api/status`)を呼ぶ。結果の `できること.発話` が真なら、手順4へ進む。偽なら、`足りないもの` の `次にすること` に従う。
 2. 入れ子スイッチ画面(キャラクターを表示し、音声を再生するブラウザの画面)が未接続なら、`open_browser_page`(HTTPは `POST /api/browser/open`)で開く。サーバーが動くPCのブラウザが開く。`開いたが接続を待ちきれなかった` が返ったら、`get_status` に `wait_for_browser_seconds`(0〜60)を付けて接続を待つ。
-3. 起動中のキャラクターがいなければ、利用者が召喚するか、`list_loadable_characters` と `spawn_character`(HTTPは `GET /api/characters/loadable` と `POST /api/characters/spawn`)で召喚する。どのキャラを召喚するかは利用者の希望に従う。決められないときは召喚せず、利用者へ伝える。音声合成ソフトが起動していないときも、起動の可否を利用者の希望に従って決める。
+3. 起動中のキャラクターがいなければ、利用者が召喚するか、`list_loadable_characters` と `spawn_character`(HTTPは `GET /api/characters/loadable` と `POST /api/characters/spawn`)で召喚する。どのキャラを召喚するかは利用者の希望に従う。決められないときは召喚せず、利用者へ伝える。音声合成ソフトが起動していないときも、起動の可否を利用者の希望に従って決める。立ち絵のデータ(PSDかLive2D)が1件も無いPCでは、`spawn_character` が `画面側で召喚に失敗した`(`PSD/Live2D データなし`)になる。そのときは、利用者に、入れ子スイッチOneOnetの画面でキャラを召喚してもらう。ランチャーの「クリップボード読み上げ」で起動した画像無しキャラ(`召喚の実体` が「タブを持たないキャラクター」)は、`speak` が成功しても、音が出ない(2026-10-28に実機で確かめた。ランチャーの画面が音声を再生しない)。通知には、入れ子スイッチOneOnetの画面で召喚した、タブを持つキャラを使う。
 4. 発話する。`speak`(HTTPは `POST /api/speak`、本文は `{"text": "<通知文>", "character_id": "<起動中キャラのcharacter_id>"}`)を呼ぶ。`character_id` を省くと、一覧の先頭のキャラが喋る。成功の `種別` は `発話した` である。この成功は、音声を画面へ送ったことを示し、再生の完了や音が出たことは示さない。
 
 起動中のキャラの一覧は、`get_active_characters`(HTTPは `GET /api/speak/characters`)で得る。各項目は `character_id`・`character_name`・`tts_software`・`save_id`・`立ち絵`・`召喚の実体` を持ち、0体のときは空の配列である。
