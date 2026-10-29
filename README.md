@@ -47,6 +47,7 @@
 | [エディター制作](skills/エディター制作.md) | `global` | `editor-building` | 人が目で見て値を決めるための道具（エディター・調整画面・可視化）を作るときの規範。 |
 | [スキルの書き方](skills/スキルの書き方.md) | `global` | `skill-writing` | スキル(SKILL.md)を書く・直すときの注意。 |
 | [テストの方針](skills/テストの方針.md) | `global` | `test-policy` | 確定したものを守る回帰テストと、実装の途中で確かめてマージの前に消す足場テストに分け、残すテストを少なく保つ技法。 |
+| [変更理解度クイズ](skills/変更理解度クイズ.md) | `global` | `mr-comprehension-quiz` | AI に任せた変更の内容を、依頼者自身が理解しているかを、MR・PR の提出前に記述式のクイズで確かめる。 |
 | [訳語の選び方](skills/訳語の選び方.md) | `global` | `translation-choice` | 英語を日本語の識別子・文章へ訳すときと、新しい語を足すときの注意。 |
 | [説明の組み立て](skills/説明の組み立て.md) | `global` | `explanation-structure` | ユーザーへ仕組み・問題・判断を説明するときの格言。 |
 | [GitHubのやり取り](skills/GitHubのやり取り.md) | `global` | `github-communication` | issueとPull Requestの書き方・返信・完了報告についての知識。 |
