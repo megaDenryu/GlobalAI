@@ -28,6 +28,11 @@ def git(cwd: Path, *args: str, check: bool = True) -> str:
     return run(["git", *args], cwd, check).stdout.strip()
 
 
+def generated_paths(claude_dir: Path) -> list[str]:
+    """生成物の置き場のうち、実在するか git が管理しているものだけを返す(生成物が 0 件の置き場は作られない)"""
+    return [p for p in GENERATED_PATHS if (claude_dir / p).exists() or git(claude_dir, "ls-files", "--", p)]
+
+
 def generate(claude_dir: Path, *extra: str) -> subprocess.CompletedProcess:
     return run([sys.executable, str(GENERATOR), "--agent", "claude", "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False)
 
@@ -43,7 +48,7 @@ def main() -> int:
         raise SystemExit(f"{claude_dir} は git リポジトリではない。差分を戻せないので、止める")
     if git(GLOBALAI, "status", "--porcelain", "--untracked-files=no"):
         raise SystemExit("GlobalAI にコミットしていない変更がある。先にコミットするか退避する")
-    dirty = git(claude_dir, "status", "--porcelain", "--", *GENERATED_PATHS)
+    dirty = git(claude_dir, "status", "--porcelain", "--", *generated_paths(claude_dir))
     if dirty:
         raise SystemExit(f"{claude_dir} の生成物の置き場に、コミットしていない変更がある。先にコミットするか退避する:\n{dirty}")
 
@@ -62,17 +67,18 @@ def main() -> int:
         return 0
 
     written = generate(claude_dir)
+    paths = generated_paths(claude_dir)
     after = generate(claude_dir, "--check") if written.returncode == 0 else written
     if written.returncode != 0 or after.returncode != 0 or not (claude_dir / "CLAUDE.md").stat().st_size:
-        git(claude_dir, "stash", "push", "--include-untracked", "-m", "update_claude_config の失敗", "--", *GENERATED_PATHS, check=False)
+        git(claude_dir, "stash", "push", "--include-untracked", "-m", "update_claude_config の失敗", "--", *paths, check=False)
         raise SystemExit(f"生成に失敗した。変更は stash に退避した(git stash list)\n{written.stdout}{written.stderr}{after.stdout}")
 
-    git(claude_dir, "add", "--", *GENERATED_PATHS)
-    if not git(claude_dir, "status", "--porcelain", "--", *GENERATED_PATHS):
+    git(claude_dir, "add", "--", *paths)
+    if not git(claude_dir, "status", "--porcelain", "--", *paths):
         print("生成物に差はなかった")
         return 0
     revision = git(GLOBALAI, "rev-parse", "--short", "HEAD")
-    git(claude_dir, "commit", "--quiet", "-m", f"GlobalAI {revision} から生成物を更新する", "--", *GENERATED_PATHS)
+    git(claude_dir, "commit", "--quiet", "-m", f"GlobalAI {revision} から生成物を更新する", "--", *paths)
     print(git(claude_dir, "show", "--stat", "--format=%h %s", "HEAD"))
     return 0
 
