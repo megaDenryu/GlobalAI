@@ -286,7 +286,7 @@ python .\tools\generate_agent_skills.py
 
 ## GlobalAI の更新の取り込み
 
-GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリであることが前提である。生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。
+GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリであることが前提である。生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。Codex 側の `~/.agents/skills` も同じ実行で作り直すが、git 管理ではないので、コミットは `~/.claude` の分だけである。
 
 PowerShell実行場所: GlobalAIのルート。
 

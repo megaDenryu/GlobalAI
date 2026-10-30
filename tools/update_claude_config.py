@@ -34,7 +34,7 @@ def generated_paths(claude_dir: Path) -> list[str]:
 
 
 def generate(claude_dir: Path, *extra: str) -> subprocess.CompletedProcess:
-    return run([sys.executable, str(GENERATOR), "--agent", "claude", "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False)
+    return run([sys.executable, str(GENERATOR), "--agent", "both", "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False)
 
 
 def main() -> int:
@@ -75,7 +75,7 @@ def main() -> int:
 
     git(claude_dir, "add", "--", *paths)
     if not git(claude_dir, "status", "--porcelain", "--", *paths):
-        print("生成物に差はなかった")
+        print("~/.claude の生成物に差はなかった(~/.agents は書き込み済み)")
         return 0
     revision = git(GLOBALAI, "rev-parse", "--short", "HEAD")
     git(claude_dir, "commit", "--quiet", "-m", f"GlobalAI {revision} から生成物を更新する", "--", *paths)
