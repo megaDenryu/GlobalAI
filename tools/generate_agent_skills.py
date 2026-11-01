@@ -36,7 +36,7 @@ READING_TABLE_SECTION = (
     "目次は `GlobalAI` の `tools/generate_agent_skills.py` が生成する。`@` で取り込めるのはパスが英数字だけのファイルであるため、目次の名前は `reading-table.md` に固定している。\n"
     "@~/.claude/reading-table.md\n"
 )
-# リポジトリ固有の事情の置き場。取り決めの本文は rules/作業の進め方.md の「リポジトリ固有の事情」にあり、生成器はこの置き場を指す1文を名前ごとに入れる
+# リポジトリ固有の事情の置き場。取り決めの本文は rules/ハーネスの仕組み.md の「リポジトリ固有の事情の取り決め」にあり、生成器はこの置き場を指す1文を名前ごとに入れる
 REPOSITORY_CIRCUMSTANCES_DIR = ".claude/リポジトリ固有の事情"
 # 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
 FEATURES_FILE = "globalai-features.txt"
@@ -389,7 +389,7 @@ def select_by_features(items: list, off: set[str]) -> list:
 
 
 def render_repository_circumstances(name: str, reader: str) -> str:
-    """The sentence that points the reader to the repository's own circumstances for this name (rules/作業の進め方.md「リポジトリ固有の事情」)."""
+    """The sentence that points the reader to the repository's own circumstances for this name (rules/ハーネスの仕組み.md「リポジトリ固有の事情の取り決め」)."""
     return (
         f"{reader}、作業の最初に、作業するリポジトリに `{REPOSITORY_CIRCUMSTANCES_DIR}/{name}.md` があれば読む。無ければ読まない。"
         "この本文と食い違うところは、そのファイルに従う。\n\n"
