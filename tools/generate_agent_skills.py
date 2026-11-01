@@ -36,6 +36,8 @@ READING_TABLE_SECTION = (
     "目次は `GlobalAI` の `tools/generate_agent_skills.py` が生成する。`@` で取り込めるのはパスが英数字だけのファイルであるため、目次の名前は `reading-table.md` に固定している。\n"
     "@~/.claude/reading-table.md\n"
 )
+# リポジトリ固有の事情の置き場。取り決めの本文は rules/作業の進め方.md の「リポジトリ固有の事情」にあり、生成器はこの置き場を指す1文を名前ごとに入れる
+REPOSITORY_CIRCUMSTANCES_DIR = ".claude/リポジトリ固有の事情"
 # 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
 FEATURES_FILE = "globalai-features.txt"
 FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
@@ -386,9 +388,22 @@ def select_by_features(items: list, off: set[str]) -> list:
     return selected
 
 
+def render_repository_circumstances(name: str, reader: str) -> str:
+    """The sentence that points the reader to the repository's own circumstances for this name (rules/作業の進め方.md「リポジトリ固有の事情」)."""
+    return (
+        f"{reader}、作業の最初に、作業するリポジトリに `{REPOSITORY_CIRCUMSTANCES_DIR}/{name}.md` があれば読む。無ければ読まない。"
+        "この本文と食い違うところは、そのファイルに従う。\n\n"
+    )
+
+
 def render_skill(skill: Skill, registry: dict[str, Document]) -> str:
     description = json.dumps(skill.when_to_use, ensure_ascii=False)
-    return f"---\nname: {skill.name}\ndescription: {description}\n---\n\n{GENERATED_MARKER}\n\n" + render_reads_table(skill, registry) + skill.body
+    return (
+        f"---\nname: {skill.name}\ndescription: {description}\n---\n\n{GENERATED_MARKER}\n\n"
+        + render_repository_circumstances(skill.name, "このスキルを使う者は")
+        + render_reads_table(skill, registry)
+        + skill.body
+    )
 
 
 def render_claude_agent(agent: Agent, registry: dict[str, Document]) -> str:
@@ -398,7 +413,12 @@ def render_claude_agent(agent: Agent, registry: dict[str, Document]) -> str:
     if agent.claude_experimental:
         header.append("experimental:")
         header += [f"  {field}: {value}" for field, value in agent.claude_experimental.items()]
-    return "---\n" + "\n".join(header) + "\n---\n\n" + f"{GENERATED_MARKER}\n\n" + render_reads_table(agent, registry) + agent.body
+    return (
+        "---\n" + "\n".join(header) + "\n---\n\n" + f"{GENERATED_MARKER}\n\n"
+        + render_repository_circumstances(agent.name, "あなたは")
+        + render_reads_table(agent, registry)
+        + agent.body
+    )
 
 
 def render_claude_rule(rule: Rule, registry: dict[str, Document]) -> str:
