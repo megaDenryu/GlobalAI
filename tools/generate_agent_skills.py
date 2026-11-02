@@ -44,7 +44,8 @@ FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 # 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
 FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
 FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-- /feature -->", re.DOTALL)
-# Codex 用の出力(~/.agents/skills)は、この目印がオフのとき生成しない
+# Codex 用の出力(~/.agents/skills)は、この目印がオフのとき生成しない。この置き場は設定フォルダごとではなく PC で1つであり、
+# 目印がオフの設定フォルダで生成すると、そこにある生成物は生成しないものとして消える。これは意図した動きである
 CODEX_FEATURE = "codex"
 
 
