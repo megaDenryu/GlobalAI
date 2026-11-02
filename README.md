@@ -287,7 +287,7 @@ python .\tools\generate_agent_skills.py
 
 ## GlobalAI の更新の取り込み
 
-GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリであることが前提である。生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。Codex 側の `~/.agents/skills` も同じ実行で作り直すが、git 管理ではないので、コミットは `~/.claude` の分だけである。
+GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリなら、生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。Codex 側の `~/.agents/skills` も同じ実行で作り直すが、git 管理ではないので、コミットは `~/.claude` の分だけである。
 
 PowerShell実行場所: GlobalAIのルート。
 
@@ -304,5 +304,11 @@ python .\tools\update_claude_config.py             # 取り込んで、生成し
 4. `--check` で差が無ければ「変更なし」で終わる。
 5. 生成し、もう一度 `--check` を通す。失敗したら、生成物の置き場の変更を `git stash` に退避して止まる(捨てない)。
 6. 成功したら、`GlobalAI <短いハッシュ> から生成物を更新する` というコミットを `~/.claude` に作る。戻すときは、そのコミットを `git revert` する。
+
+生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場と `~/.agents/skills` を `<生成先>/globalai-backup/` へ写す。写しは1か所だけで、写すたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、この写しから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、写しにも書き戻しにも含めない。
+
+```powershell
+python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-work" --restore
+```
 
 無人で回すには、このスクリプトをタスクスケジューラなどから定期的に呼ぶ。止まった理由は標準出力と終了コード(0 以外)に出る。
