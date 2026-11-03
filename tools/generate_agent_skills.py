@@ -10,6 +10,7 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
 from feature_markers import FEATURE_BLOCK_PATTERN, FEATURE_INLINE_PATTERN, FEATURE_NAME_PATTERN, is_off, split_features
 from feature_mentions import CheckedSource, FeatureOwner, check_feature_mentions, owner_names
 
@@ -396,6 +397,24 @@ def select_by_features(items: list, off: set[str]) -> list:
     return selected
 
 
+def short_read_name(path: str) -> str:
+    """Name a file of the reading table as the map names it: a rule by its name (with its directory), a skill as `スキル <英語名>`, a data file by its file name."""
+    if path.startswith(f"{HOME_PREFIX}規約/"):
+        return path.removeprefix(f"{HOME_PREFIX}規約/").removesuffix(".md")
+    if path.startswith(f"{HOME_PREFIX}skills/"):
+        return "スキル " + path.removeprefix(f"{HOME_PREFIX}skills/").split("/")[0]
+    return path.removeprefix(f"{GLOBALAI_PREFIX}data/")
+
+
+def agent_map_rows(agents: list[Agent], registry: dict[str, Document]) -> list[AgentMapRow]:
+    """One row per agent that this PC generates. The files to always read are the rows of the agent's reading table whose condition starts with 必ず, via rows included."""
+    rows = []
+    for agent in agents:
+        required = tuple(short_read_name(entry.path) for entry, _ in expand_reads(agent, registry) if entry.when.startswith(REQUIRED_PREFIX))
+        rows.append(AgentMapRow(agent.name, agent.claude_fields.get("tools"), required))
+    return rows
+
+
 def render_repository_circumstances(name: str, reader: str) -> str:
     """The sentence that points the reader to the repository's own circumstances for this name (rules/ハーネスの仕組み.md「リポジトリ固有の事情の取り決め」)."""
     return (
@@ -491,11 +510,13 @@ def planned_files(
     def localize(text: str) -> str:
         return text.replace(HOME_PREFIX, prefix).replace(GLOBALAI_PREFIX, global_root.as_posix() + "/")
 
-    def text_output(path: Path, text: str) -> Output:
-        return Output(path, localize(text), path)
-
     files: list[Output] = []
     registry: dict[str, Document] = {document_path(item): item for item in [*skills, *rules, *commands]}
+    insertions = {AGENT_MAP_NAME: render_agent_map(agent_map_rows(agents, registry))}
+
+    def text_output(path: Path, text: str) -> Output:
+        return Output(path, localize(fill_insertions(text, insertions, str(path))), path)
+
     skill_roots = {"claude": claude_dir / "skills", "codex": home / ".agents" / "skills"}
     for name, skill_root in skill_roots.items():
         if agent in ("both", name) and not (name == "codex" and CODEX_FEATURE in off):
@@ -594,6 +615,7 @@ def main() -> int:
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
         print(verify_feature_mentions(global_root, [*skills, *agents, *rules, *commands]))
+        check_insertions_used([item.body for item in [*skills, *agents, *rules, *commands]], {AGENT_MAP_NAME})
         known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
         off = read_feature_switches(claude_dir, known)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
