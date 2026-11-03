@@ -1,4 +1,4 @@
-"""The syntax of the feature markers (README.md「機能の目印(feature)」). The generator and the mention check read the markers through this module."""
+"""The syntax of the feature markers (README.md「機能の目印(feature)」). The generator reads the markers through this module. The mention check does not read them; it goes through the generator's cut."""
 from __future__ import annotations
 
 import re
