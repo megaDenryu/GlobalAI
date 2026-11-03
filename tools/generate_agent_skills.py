@@ -10,6 +10,9 @@ import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from pathlib import Path
 
+from feature_markers import FEATURE_BLOCK_PATTERN, FEATURE_INLINE_PATTERN, FEATURE_NAME_PATTERN, is_off, split_features
+from feature_mentions import CheckedSource, FeatureOwner, check_feature_mentions, owner_names
+
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
 SUPPORTED_SKILL_TYPES = {"global"}
@@ -40,22 +43,9 @@ READING_TABLE_SECTION = (
 REPOSITORY_CIRCUMSTANCES_DIR = ".claude/リポジトリ固有の事情"
 # 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
 FEATURES_FILE = "globalai-features.txt"
-FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
-# 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
-FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
-FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-- /feature -->", re.DOTALL)
 # Codex 用の出力(~/.agents/skills)は、この目印がオフのとき生成しない。この置き場は設定フォルダごとではなく PC で1つであり、
 # 目印がオフの設定フォルダで生成すると、そこにある生成物は生成しないものとして消える。これは意図した動きである
 CODEX_FEATURE = "codex"
-
-
-def split_features(value: str) -> tuple[str, ...]:
-    """A feature attribute may name several features, separated by commas. The item exists only when all of them are on."""
-    return tuple(part.strip() for part in value.split(",") if part.strip())
-
-
-def is_off(value: str, off: set[str]) -> bool:
-    return any(name in off for name in split_features(value))
 
 
 @dataclass(frozen=True)
@@ -350,6 +340,23 @@ def features_in(item: Document) -> set[str]:
     return names
 
 
+def verify_feature_mentions(global_root: Path, items: list[Document]) -> str:
+    """Stop when a source names a feature-marked source outside the markers that cut it with it. Return the line that reports what was checked."""
+    owners = [FeatureOwner(split_features(item.feature), owner_names(item.name, item.source), item.source) for item in items if item.feature]
+    sources = [CheckedSource(item.source, split_features(item.feature), True) for item in items]
+    common = global_root / CLAUDE_MD_SOURCE
+    if common.exists():
+        sources.append(CheckedSource(common.resolve(), (), False))
+    report = check_feature_mentions(global_root, sources, owners)
+    if report.violations:
+        details = "\n".join(f"  {violation}" for violation in report.violations)
+        raise ValueError(f"{len(report.violations)} feature-marked source(s) named outside their markers (README.md「機能の目印(feature)」):\n{details}")
+    return (
+        f"Feature mention check: {report.files} file(s), {report.names} name(s) of {len(owners)} feature-marked source(s), "
+        f"{report.covered} mention(s) all inside their markers"
+    )
+
+
 def read_feature_switches(claude_dir: Path, known: set[str]) -> set[str]:
     """Read `name = on|off` lines from the config directory. Return the names that are off. A name that nothing uses is a typo, so fail."""
     path = claude_dir / FEATURES_FILE
@@ -586,6 +593,7 @@ def main() -> int:
         commands = load_documents(global_root / "commands", read_command, "command", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
+        print(verify_feature_mentions(global_root, [*skills, *agents, *rules, *commands]))
         known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
         off = read_feature_switches(claude_dir, known)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
