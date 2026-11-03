@@ -161,7 +161,7 @@
 PowerShell実行場所: GlobalAIのルート。
 
 ```powershell
-python .	ools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claude-personal"
+python .\tools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claude-personal"
 ```
 
 `tools/claude-config-switch.ps1` は、作業フォルダに応じて `CLAUDE_CONFIG_DIR` を付けて `claude` を起動する関数を定義する。PowerShellのプロファイルで、先に `$ClaudeConfigMap`(作業フォルダから設定フォルダへの対応)を定義してから、このファイルを読み込む。書き方は、ファイルの冒頭に書いてある。対応に無いフォルダでは、環境変数を変えずに起動する。
