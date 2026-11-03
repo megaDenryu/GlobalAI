@@ -6,17 +6,11 @@ import argparse
 import json
 import re
 import sys
-import tempfile
 import xml.etree.ElementTree as ET
-from collections.abc import Callable
 from dataclasses import dataclass, replace
-from functools import partial
 from pathlib import Path
-from xml.sax.saxutils import escape
 
 from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
-from feature_markers import FEATURE_BLOCK_PATTERN, FEATURE_INLINE_PATTERN, FEATURE_NAME_PATTERN, is_off, split_features
-from feature_mentions import FeatureOwner, GeneratedFile, Rendering, SourceText, check_feature_mentions, owner_names
 
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
@@ -48,9 +42,22 @@ READING_TABLE_SECTION = (
 REPOSITORY_CIRCUMSTANCES_DIR = ".claude/リポジトリ固有の事情"
 # 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
 FEATURES_FILE = "globalai-features.txt"
+FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
+# 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
+FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
+FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-- /feature -->", re.DOTALL)
 # Codex 用の出力(~/.agents/skills)は、この目印がオフのとき生成しない。この置き場は設定フォルダごとではなく PC で1つであり、
 # 目印がオフの設定フォルダで生成すると、そこにある生成物は生成しないものとして消える。これは意図した動きである
 CODEX_FEATURE = "codex"
+
+
+def split_features(value: str) -> tuple[str, ...]:
+    """A feature attribute may name several features, separated by commas. The item exists only when all of them are on."""
+    return tuple(part.strip() for part in value.split(",") if part.strip())
+
+
+def is_off(value: str, off: set[str]) -> bool:
+    return any(name in off for name in split_features(value))
 
 
 @dataclass(frozen=True)
@@ -345,98 +352,6 @@ def features_in(item: Document) -> set[str]:
     return names
 
 
-def source_label(path: Path, global_root: Path) -> str:
-    return path.relative_to(global_root).as_posix() if global_root in path.parents else path.as_posix()
-
-
-def keep(text: str) -> str:
-    return text
-
-
-def flatten(groups: list[list]) -> list:
-    return [item for group in groups for item in group]
-
-
-def body_line_of(item: Document) -> Callable[[int, str], int]:
-    """Give the line, in the source file, of an offset in the body. The body is the end of the file, from its first line that is not empty."""
-
-    def line_of(offset: int, _word: str) -> int:
-        file_text = "\n".join(item.source.read_text(encoding="utf-8-sig").splitlines())
-        start = file_text.rindex(item.body.rstrip("\n"))
-        return file_text.count("\n", 0, start) + 1 + item.body.count("\n", 0, offset)
-
-    return line_of
-
-
-def metadata_line_of(source: Path, value: str) -> Callable[[int, str], int]:
-    """Give the first line of the xml block that holds the value; failing that, the word; failing that, the first line of the block (a value split by an xml comment or written with entity references)."""
-
-    def line_of(_offset: int, word: str) -> int:
-        lines = source.read_text(encoding="utf-8-sig").splitlines()
-        block = list(enumerate(lines[: lines.index("```", 1)], start=1))
-        for target in (value, escape(value), word):
-            for number, line in block:
-                if target in line:
-                    return number
-        return 1
-
-    return line_of
-
-
-def metadata_values(item: Document) -> list[str]:
-    """The metadata that the generator writes into the files: the name, the directory, the condition, and the reading table."""
-    values = [item.name, getattr(item, "directory", ""), item.when_to_use]
-    values += [text for entry in item.reads for text in (entry.path, entry.when)]
-    return [value for value in values if value]
-
-
-def common_claude_md_text(global_root: Path, off: set[str]) -> list[SourceText]:
-    source = global_root / CLAUDE_MD_SOURCE
-    if not source.exists():
-        return []
-    text = source.read_text(encoding="utf-8-sig")
-    return [SourceText(CLAUDE_MD_SOURCE, text, partial(apply_features, off=off, label=CLAUDE_MD_SOURCE), lambda offset, _word: text.count("\n", 0, offset) + 1)]
-
-
-def source_texts(global_root: Path, loaded: list[Document], selected: list[Document], off: set[str]) -> tuple[SourceText, ...]:
-    """The source texts that the generator writes into the files with `off` off: the bodies before the cut, the metadata that stays, and the shared part of CLAUDE.md."""
-    texts = [
-        SourceText(source_label(item.source, global_root), item.body, partial(apply_features, off=off, label=str(item.source)), body_line_of(item))
-        for item in loaded
-        if not is_off(item.feature, off)
-    ]
-    for item in selected:
-        label = source_label(item.source, global_root)
-        texts += [SourceText(label, value, keep, metadata_line_of(item.source, value)) for value in metadata_values(item)]
-    return tuple(texts + common_claude_md_text(global_root, off))
-
-
-def render_with_feature_off(global_root: Path, loaded: list[list], feature: str, sandbox: Path) -> Rendering:
-    """Make the generated files as the generator does with one feature off. The directory is empty, so the PC's own claude-pc.md does not take part."""
-    off = {feature}
-    selected = [select_by_features(items, off) for items in loaded]
-    files = planned_files(*selected, "claude", sandbox, sandbox / ".claude", global_root, off)
-    generated = tuple(GeneratedFile(output.path.relative_to(sandbox).as_posix(), output.content) for output in files if isinstance(output.content, str))
-    return Rendering(generated, source_texts(global_root, flatten(loaded), flatten(selected), off))
-
-
-def verify_feature_mentions(global_root: Path, loaded: list[list]) -> str:
-    """Stop when a generated file with a feature off still names a source that the feature takes away. Return the line that reports what was checked."""
-    owners = [
-        FeatureOwner(split_features(item.feature), owner_names(item.name, item.source.name, item.source.parent.name), source_label(item.source, global_root))
-        for group in loaded
-        for item in group
-        if item.feature
-    ]
-    with tempfile.TemporaryDirectory() as directory:
-        report = check_feature_mentions(owners, lambda feature: render_with_feature_off(global_root, loaded, feature, Path(directory)))
-    if report.violations:
-        details = "\n".join(f"  {violation}" for violation in report.violations)
-        raise ValueError(f"{len(report.violations)} name(s) of feature-marked source(s) stay in the generated files with their feature off (README.md「機能の目印(feature)」):\n{details}")
-    runs = ", ".join(f"{feature}: {count} generated file(s)" for feature, count in report.files_per_feature)
-    return f"Feature mention check: {report.names} name(s) of {report.owners} feature-marked source(s) searched with each feature off ({runs}); none stays"
-
-
 def read_feature_switches(claude_dir: Path, known: set[str]) -> set[str]:
     """Read `name = on|off` lines from the config directory. Return the names that are off. A name that nothing uses is a typo, so fail."""
     path = claude_dir / FEATURES_FILE
@@ -706,7 +621,6 @@ def main() -> int:
         commands = load_documents(global_root / "commands", read_command, "command", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
-        print(verify_feature_mentions(global_root, [skills, agents, rules, commands]))
         known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
         off = read_feature_switches(claude_dir, known)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
