@@ -65,9 +65,9 @@ def fill_insertions(text: str, values: dict[str, str], label: str) -> str:
     return INSERTION_PATTERN.sub(lambda match: values[match.group(1)], text)
 
 
-def check_insertions_used(bodies: list[str], expected: set[str]) -> None:
-    """Each insertion has to be written exactly once in the sources. Without this, deleting the line would silently drop the table."""
-    names = [name for body in bodies for name in insertion_names(body)]
+def check_insertions_used(texts: list[str], expected: set[str]) -> None:
+    """Each insertion has to be written exactly once in the texts that become the generated files, after the features are cut. Without this, deleting the line would silently drop the table."""
+    names = [name for text in texts for name in insertion_names(text)]
     wrong = sorted(name for name in expected if names.count(name) != 1)
     if wrong:
-        raise ValueError(f"the sources have to write each generated line exactly once; wrong: {', '.join(wrong)}")
+        raise ValueError(f"each generated line has to be written exactly once in the texts that become the generated files; wrong: {', '.join(wrong)}")

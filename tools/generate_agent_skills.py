@@ -564,20 +564,33 @@ def display_prefix(home: Path, claude_dir: Path) -> str:
         return claude_dir.as_posix() + "/"
 
 
-def render_claude_md(global_root: Path, claude_dir: Path, off: set[str], has_reading_table: bool) -> str | None:
-    """CLAUDE.md = the PC-specific hand-written part, then the reading-table import, then the shared part. None when GlobalAI has no shared part."""
+def read_claude_md_parts(global_root: Path, claude_dir: Path, off: set[str]) -> tuple[str | None, str] | None:
+    """The PC-specific hand-written part (None when the PC has none) and the shared part of CLAUDE.md, with the features cut. None when GlobalAI has no shared part."""
     source = global_root / CLAUDE_MD_SOURCE
     if not source.exists():
         return None
-    parts = []
     pc_file = claude_dir / CLAUDE_PC_FILE
-    if pc_file.exists():
-        parts.append(pc_file.read_text(encoding="utf-8-sig").strip())
+    pc_part = pc_file.read_text(encoding="utf-8-sig").strip() if pc_file.exists() else None
+    return pc_part, apply_features(source.read_text(encoding="utf-8-sig"), off, CLAUDE_MD_SOURCE).strip()
+
+
+def render_claude_md(global_root: Path, claude_dir: Path, off: set[str], has_reading_table: bool) -> str | None:
+    """CLAUDE.md = the PC-specific hand-written part, then the reading-table import, then the shared part. None when GlobalAI has no shared part."""
+    read = read_claude_md_parts(global_root, claude_dir, off)
+    if read is None:
+        return None
+    pc_part, shared_part = read
+    parts = [] if pc_part is None else [pc_part]
     if has_reading_table:
         parts.append(READING_TABLE_SECTION.strip())
-    parts.append("---")
-    parts.append(apply_features(source.read_text(encoding="utf-8-sig"), off, CLAUDE_MD_SOURCE).strip())
+    parts += ["---", shared_part]
     return GENERATED_MARKER + "\n\n" + "\n\n".join(parts) + "\n"
+
+
+def insertion_texts(items: list[Document], global_root: Path, claude_dir: Path, off: set[str]) -> list[str]:
+    """The texts that a generated line is written in, after the features are cut: the bodies, and the parts of CLAUDE.md (each part ends a line in CLAUDE.md, so its last line is counted)."""
+    parts = read_claude_md_parts(global_root, claude_dir, off) or ()
+    return [*(item.body for item in items), *(part + "\n" for part in parts if part)]
 
 
 def planned_files(
@@ -694,12 +707,12 @@ def main() -> int:
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
         print(verify_feature_mentions(global_root, [skills, agents, rules, commands]))
-        check_insertions_used([item.body for item in [*skills, *agents, *rules, *commands]], {AGENT_MAP_NAME})
         known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
         off = read_feature_switches(claude_dir, known)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
         all_files = planned_files(*everything, args.agent, home, claude_dir, global_root, set())
         skills, agents, rules, commands = (select_by_features(items, off) for items in (skills, agents, rules, commands))
+        check_insertions_used(insertion_texts([*skills, *agents, *rules, *commands], global_root, claude_dir, off), {AGENT_MAP_NAME})
         files = planned_files(skills, agents, rules, commands, args.agent, home, claude_dir, global_root, off)
         kept = {output.path for output in files}
         stale = [output.path for output in all_files if output.path not in kept and output.path.exists() and is_owned(output)]
