@@ -5,6 +5,7 @@
 - GlobalAI は fast-forward でしか進めない。
 - 生成が失敗したときは、生成物の置き場の変更を stash へ退避して終わる(捨てない)。
 - 成功したときは、GlobalAI のコミットを書いたコミットを作る。戻すときは `git revert` する。
+- Codex 用のスキル(~/.agents/skills)は、生成先が ~/.agents/globalai-codex.txt の組になる設定フォルダのときだけ、生成器が同じ実行で作り直す。
 - 生成先が git リポジトリでないときは、警告を出して進める。コミットの代わりに、生成の前に写しを1つ取り(毎回入れ替える)、
   失敗したらその写しから書き戻す。成功のあとに戻すときは `--restore` を付けて実行する。
 """
@@ -14,6 +15,7 @@ import sys
 from pathlib import Path
 
 import claude_config_backup
+from codex_pairing import CodexPairing
 
 GLOBALAI = Path(__file__).resolve().parent.parent
 GENERATOR = GLOBALAI / "tools" / "generate_agent_skills.py"
@@ -38,7 +40,7 @@ def generated_paths(claude_dir: Path, tracked: bool) -> list[str]:
 
 
 def generate(claude_dir: Path, *extra: str) -> subprocess.CompletedProcess:
-    return run([sys.executable, str(GENERATOR), "--agent", "both", "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False)
+    return run([sys.executable, str(GENERATOR), "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False)
 
 
 def main() -> int:
@@ -50,9 +52,14 @@ def main() -> int:
     claude_dir: Path = args.claude_dir
     tracked = (claude_dir / ".git").exists()
     paths = generated_paths(claude_dir, tracked)
+    try:
+        codex = CodexPairing.read(Path.home())
+    except ValueError as error:
+        raise SystemExit(f"失敗: {error}") from error
+    codex_paired = codex.is_paired(claude_dir)
 
     if args.restore:
-        claude_config_backup.restore(claude_dir, Path.home(), paths)
+        claude_config_backup.restore(claude_dir, Path.home(), paths, codex_paired)
         print(f"{claude_dir / claude_config_backup.BACKUP_DIR} から書き戻した")
         return 0
     if not tracked:
@@ -77,12 +84,12 @@ def main() -> int:
         print("生成物は最新。変更なし")
         return 0
 
-    backup = None if tracked else claude_config_backup.save(claude_dir, Path.home(), paths)
+    backup = None if tracked else claude_config_backup.save(claude_dir, Path.home(), paths, codex_paired)
     written = generate(claude_dir)
     paths = sorted(set(paths) | set(generated_paths(claude_dir, tracked)))
     after = generate(claude_dir, "--check") if written.returncode == 0 else written
     if written.returncode != 0 or after.returncode != 0 or not (claude_dir / "CLAUDE.md").stat().st_size:
-        undo_failure(claude_dir, paths, backup, f"{written.stdout}{written.stderr}{after.stdout}")
+        undo_failure(claude_dir, paths, backup, codex_paired, f"{written.stdout}{written.stderr}{after.stdout}")
     revision = git(GLOBALAI, "rev-parse", "--short", "HEAD")
     if backup:
         print(f"GlobalAI {revision} から生成した。更新前の写し: {backup}(戻すときは --restore を付けて実行する)")
@@ -90,9 +97,9 @@ def main() -> int:
     return commit(claude_dir, paths, revision)
 
 
-def undo_failure(claude_dir: Path, paths: list[str], backup: Path | None, failure: str) -> None:
+def undo_failure(claude_dir: Path, paths: list[str], backup: Path | None, codex_paired: bool, failure: str) -> None:
     if backup:
-        claude_config_backup.restore(claude_dir, Path.home(), paths)
+        claude_config_backup.restore(claude_dir, Path.home(), paths, codex_paired)
         raise SystemExit(f"生成に失敗した。{backup} の写しから書き戻した\n{failure}")
     git(claude_dir, "stash", "push", "--include-untracked", "-m", "update_claude_config の失敗", "--", *paths, check=False)
     raise SystemExit(f"生成に失敗した。変更は stash に退避した(git stash list)\n{failure}")
@@ -101,7 +108,7 @@ def undo_failure(claude_dir: Path, paths: list[str], backup: Path | None, failur
 def commit(claude_dir: Path, paths: list[str], revision: str) -> int:
     git(claude_dir, "add", "--", *paths)
     if not git(claude_dir, "status", "--porcelain", "--", *paths):
-        print("~/.claude の生成物に差はなかった(~/.agents は書き込み済み)")
+        print("~/.claude の生成物に差はなかった(組になる設定フォルダなら、~/.agents は書き込み済み)")
         return 0
     git(claude_dir, "commit", "--quiet", "-m", f"GlobalAI {revision} から生成物を更新する", "--", *paths)
     print(git(claude_dir, "show", "--stat", "--format=%h %s", "HEAD"))

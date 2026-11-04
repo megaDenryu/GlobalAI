@@ -38,7 +38,7 @@ GlobalAIルートで次のコマンドを実行する。
 python .	ools\generate_agent_skills.py
 ```
 
-生成器は、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` に、スキルの複製を生成する。設定フォルダを `.claude` 以外にしているときは、`--claude-dir` で指定する。生成した `SKILL.md` の先頭には、生成の印が入る。この印がないファイルは、生成器が上書きを拒む。別のPCでは、そのPCに置いたGlobalAIから、同じコマンドを実行する。
+生成器は、現在のユーザープロファイルの `.claude\skills` に、スキルの複製を生成する。設定フォルダを `.claude` 以外にしているときは、`--claude-dir` で指定する。<!-- feature:codex -->`--claude-dir` の設定フォルダが、`.agents\globalai-codex.txt` に書いた Codex と組になる設定フォルダなら、生成器は `.agents\skills` にも同じ複製を生成する。<!-- /feature -->生成した `SKILL.md` の先頭には、生成の印が入る。この印がないファイルは、生成器が上書きを拒む。別のPCでは、そのPCに置いたGlobalAIから、同じコマンドを実行する。
 
 `type` は正本の分類と生成方法を決める項目である。新しい種別を追加するときは、READMEへ定義を追加し、生成器にその種別の入力検査と配置方法を実装してから正本で使う。未対応の種別を既存の `global` と同じものとして扱わない。
 

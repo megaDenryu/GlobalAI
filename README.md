@@ -2,7 +2,7 @@
 
 このフォルダは、Claude CodeとCodexが共通で参照する作業手順・規約・エージェント・コマンドを管理する。スキル正本は `skills/` に置く。1つのファイルで足りるスキルは日本語名のMarkdownファイル、スクリプトなどの複数のファイルを持つスキルは `skills/<フォルダ名>/SKILL.md` と同じフォルダのほかのファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude\skills` と `.agents\skills` を既定の出力先に使う。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
@@ -161,12 +161,27 @@
 PowerShell実行場所: GlobalAIのルート。
 
 ```powershell
-python .\tools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.claude-personal"
+python .\tools\generate_agent_skills.py --claude-dir "$HOME\.claude-personal"
 ```
 
 `tools/claude-config-switch.ps1` は、作業フォルダに応じて `CLAUDE_CONFIG_DIR` を付けて `claude` を起動する関数を定義する。PowerShellのプロファイルで、先に `$ClaudeConfigMap`(作業フォルダから設定フォルダへの対応)を定義してから、このファイルを読み込む。書き方は、ファイルの冒頭に書いてある。対応に無いフォルダでは、環境変数を変えずに起動する。
 
 設定フォルダを変えると、認証情報も別になる。フォルダごとに1回、`claude auth login` でログインする。
+
+## Codex用のスキルと組になる設定フォルダ
+
+Codex用のスキルの置き場 `~/.agents/skills` はPCに1か所しかないが、Claudeの設定フォルダはPCに複数ありうる。そこで、Codexと組になる設定フォルダを、PCごとに1つ、`~/.agents/globalai-codex.txt` に書く。
+
+```
+claude-dir = ~/.claude-personal
+```
+
+- 値は `~/` で始めるか、絶対パスで書く。`#` で始まる行は注釈である。ほかの形の行があると、生成器は失敗する
+- 生成器は、組になる設定フォルダを生成するときだけ、`~/.agents/skills` も作り直す。Codex用のスキルは、組になる設定フォルダのClaude用のスキルと同じ中身になる。機能の目印の切り替えと `~/.claude/` の書き換え先が同じであるため、Codex用のスキルの中のパスと読むファイルの表は、組になる設定フォルダで生成したファイルを指す
+- ほかの設定フォルダの生成と `--check` は、`~/.agents` に触らず、そこにある生成物を `STALE` として報告しない
+- このファイルが無いPCは、Codexを使わないものとして扱い、`~/.agents` に何も作らない。このとき、生成の印のあるCodex用のスキルが `~/.agents/skills` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す。このファイルを書くか、残ったスキルを消すと、警告は止まる
+
+実装は `tools/codex_pairing.py` にある。
 
 ## アーカイブ
 
@@ -219,11 +234,12 @@ python .\tools\generate_agent_skills.py --agent claude --claude-dir "$HOME\.clau
 codex = off
 ```
 
-`codex` がオフのときは、次の3つが起きる。
+`codex` がオフのときは、次の2つが起きる。
 
 - `codex` の目印が付いた文書と本文の範囲を生成しない。
-- Codex用のスキルの入口(`~/.agents/skills`)を生成しない。
 - 前に生成した出力(生成の印のあるもの)が、オフになった文書のものなら、削除する。`--check` は、削除されていないものを `STALE` として報告する。
+
+Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく、`~/.agents/globalai-codex.txt` が決める(「Codex用のスキルと組になる設定フォルダ」)。
 
 `codex` をオフにしたときに、本文の側で必要になる分岐(「Codexが使えないときは…」)は、書かなくてよい。範囲ごと消えるためである。
 
@@ -276,7 +292,7 @@ codex = off
 
 ## CLAUDE.md
 
-生成器は、設定フォルダの `CLAUDE.md` も生成する。`--agent` が `claude` か `both` のときだけである。次の3つをこの順につなぐ。
+生成器は、設定フォルダの `CLAUDE.md` も生成する。次の3つをこの順につなぐ。
 
 | 部分 | 置き場 | 内容 |
 |---|---|---|
@@ -296,12 +312,12 @@ PowerShell実行場所: GlobalAIのルート。
 python .\tools\generate_agent_skills.py
 ```
 
-`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--claude-dir` は、Claude Codeの設定フォルダを `<home>\.claude` 以外にする。環境変数 `CLAUDE_CONFIG_DIR` でフォルダごとに設定フォルダを分けるときに使い、`.claude-personal` のようなフォルダへ生成する。正本は規約・エージェント・スキルのパスを `~/.claude/` で書くため、生成器は、生成した文書の中の `~/.claude/` を、指定したフォルダ(ホームの下なら `~/.claude-personal/` のような形)へ書き換える。`--agent claude` または `--agent codex` は生成先を一方に絞る(エージェント定義と規約は `claude` だけに出る)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。生成器は、GlobalAIに正本が無くなった文書(消した・アーカイブした文書)の出力も、設定フォルダから削除する。削除するのは、生成の印があるファイルだけであり、印の無い手書きのファイルは消さない。`--check` は、削除されていない出力を `STALE` として報告する。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
+`--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--claude-dir` は、Claude Codeの設定フォルダを `<home>\.claude` 以外にする。環境変数 `CLAUDE_CONFIG_DIR` でフォルダごとに設定フォルダを分けるときに使い、`.claude-personal` のようなフォルダへ生成する。正本は規約・エージェント・スキルのパスを `~/.claude/` で書くため、生成器は、生成した文書の中の `~/.claude/` を、指定したフォルダ(ホームの下なら `~/.claude-personal/` のような形)へ書き換える。Codex用のスキル(`<home>\.agents\skills`)は、`--claude-dir` が `<home>\.agents\globalai-codex.txt` の組になる設定フォルダのときだけ、同じ実行で作る(「Codex用のスキルと組になる設定フォルダ」)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。生成器は、GlobalAIに正本が無くなった文書(消した・アーカイブした文書)の出力も、設定フォルダから削除する。削除するのは、生成の印があるファイルだけであり、印の無い手書きのファイルは消さない。`--check` は、削除されていない出力を `STALE` として報告する。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
 
 
 ## GlobalAI の更新の取り込み
 
-GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリなら、生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。Codex 側の `~/.agents/skills` も同じ実行で作り直すが、git 管理ではないので、コミットは `~/.claude` の分だけである。
+GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリなら、生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。生成先がCodexと組になる設定フォルダなら、Codex 側の `~/.agents/skills` も同じ実行で作り直す。`~/.agents` は git 管理ではないので、コミットは `~/.claude` の分だけである。
 
 PowerShell実行場所: GlobalAIのルート。
 
@@ -319,7 +335,7 @@ python .\tools\update_claude_config.py             # 取り込んで、生成し
 5. 生成し、もう一度 `--check` を通す。失敗したら、生成物の置き場の変更を `git stash` に退避して止まる(捨てない)。
 6. 成功したら、`GlobalAI <短いハッシュ> から生成物を更新する` というコミットを `~/.claude` に作る。戻すときは、そのコミットを `git revert` する。
 
-生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場と `~/.agents/skills` を `<生成先>/globalai-backup/` へ写す。写しは1か所だけで、写すたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、この写しから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、写しにも書き戻しにも含めない。
+生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場を `<生成先>/globalai-backup/` へ写す。生成先がCodexと組になる設定フォルダなら、`~/.agents/skills` も写す。組にならない設定フォルダの写しに `~/.agents/skills` を含めると、書き戻したときに、組になる設定フォルダの生成が後から書いたCodex用のスキルを、古い写しで上書きするためである。写しは1か所だけで、写すたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、この写しから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、写しにも書き戻しにも含めない。
 
 ```powershell
 python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-work" --restore

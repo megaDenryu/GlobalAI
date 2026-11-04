@@ -11,6 +11,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
+from codex_pairing import CodexPairing
 
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
@@ -46,9 +47,6 @@ FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 # 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
 FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
 FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-- /feature -->", re.DOTALL)
-# Codex 用の出力(~/.agents/skills)は、この目印がオフのとき生成しない。この置き場は設定フォルダごとではなく PC で1つであり、
-# 目印がオフの設定フォルダで生成すると、そこにある生成物は生成しないものとして消える。これは意図した動きである
-CODEX_FEATURE = "codex"
 
 
 def split_features(value: str) -> tuple[str, ...]:
@@ -509,9 +507,10 @@ def insertion_texts(items: list[Document], global_root: Path, claude_dir: Path, 
 
 
 def planned_files(
-    skills: list[Skill], agents: list[Agent], rules: list[Rule], commands: list[Command], agent: str, home: Path, claude_dir: Path, global_root: Path, off: set[str]
+    skills: list[Skill], agents: list[Agent], rules: list[Rule], commands: list[Command], skill_roots: list[Path], home: Path, claude_dir: Path, global_root: Path, off: set[str]
 ) -> list[Output]:
-    """Plan the files to write. The documents name their files as ~/.claude/... and {GlobalAI}/..., so rewrite those prefixes to the real directories."""
+    """Plan the files to write. The documents name their files as ~/.claude/... and {GlobalAI}/..., so rewrite those prefixes to the real directories.
+    Every skill root gets the same skills with the same rewriting, so the Codex skills name the files of the paired config directory."""
     prefix = display_prefix(home, claude_dir)
 
     def localize(text: str) -> str:
@@ -524,24 +523,21 @@ def planned_files(
     def text_output(path: Path, text: str) -> Output:
         return Output(path, localize(fill_insertions(text, insertions, str(path))), path)
 
-    skill_roots = {"claude": claude_dir / "skills", "codex": home / ".agents" / "skills"}
-    for name, skill_root in skill_roots.items():
-        if agent in ("both", name) and not (name == "codex" and CODEX_FEATURE in off):
-            for skill in skills:
-                main = skill_root / skill.name / "SKILL.md"
-                files.append(text_output(main, render_skill(skill, registry)))
-                base = skill.source.parent
-                files += [Output(skill_root / skill.name / extra.relative_to(base), extra.read_bytes(), main) for extra in skill.extras]
-    if agent in ("both", "claude"):
-        files += [text_output(claude_dir / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
-        files += [text_output(claude_dir / "規約" / item.directory / f"{item.name}.md", render_claude_rule(item, registry)) for item in rules]
-        files += [text_output(claude_dir / "commands" / f"{item.name}.md", render_claude_command(item, registry)) for item in commands]
-        has_reading_table = any(rule.reads for rule in rules)
-        if has_reading_table:
-            files.append(text_output(claude_dir / READING_TABLE_FILE, render_reading_table_index(rules, registry)))
-        claude_md = render_claude_md(global_root, claude_dir, off, has_reading_table)
-        if claude_md is not None:
-            files.append(text_output(claude_dir / "CLAUDE.md", claude_md))
+    for skill_root in skill_roots:
+        for skill in skills:
+            main = skill_root / skill.name / "SKILL.md"
+            files.append(text_output(main, render_skill(skill, registry)))
+            base = skill.source.parent
+            files += [Output(skill_root / skill.name / extra.relative_to(base), extra.read_bytes(), main) for extra in skill.extras]
+    files += [text_output(claude_dir / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
+    files += [text_output(claude_dir / "規約" / item.directory / f"{item.name}.md", render_claude_rule(item, registry)) for item in rules]
+    files += [text_output(claude_dir / "commands" / f"{item.name}.md", render_claude_command(item, registry)) for item in commands]
+    has_reading_table = any(rule.reads for rule in rules)
+    if has_reading_table:
+        files.append(text_output(claude_dir / READING_TABLE_FILE, render_reading_table_index(rules, registry)))
+    claude_md = render_claude_md(global_root, claude_dir, off, has_reading_table)
+    if claude_md is not None:
+        files.append(text_output(claude_dir / "CLAUDE.md", claude_md))
     return files
 
 
@@ -562,26 +558,30 @@ def unresolved_reads(items: list[Document], files: list[Output], claude_dir: Pat
     return messages
 
 
-def find_orphans(claude_dir: Path, home: Path, kept: set[Path], agent: str) -> list[Path]:
+def is_generated(path: Path) -> bool:
+    return path.is_file() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig", errors="ignore")
+
+
+def find_orphans(claude_dir: Path, skill_roots: list[Path], kept: set[Path]) -> list[Path]:
     """List the generated files (with the marker) that no GlobalAI document produces any more, such as the output of a deleted document."""
-
-    def owned(path: Path) -> bool:
-        return path.is_file() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig", errors="ignore")
-
     orphans: list[Path] = []
-    if agent in ("both", "claude"):
-        for pattern in ("agents/*.md", "規約/**/*.md", "commands/*.md"):
-            orphans += [path for path in claude_dir.glob(pattern) if path not in kept and owned(path)]
-    skill_roots = []
-    if agent in ("both", "claude"):
-        skill_roots.append(claude_dir / "skills")
-    if agent in ("both", "codex"):
-        skill_roots.append(home / ".agents" / "skills")
+    for pattern in ("agents/*.md", "規約/**/*.md", "commands/*.md"):
+        orphans += [path for path in claude_dir.glob(pattern) if path not in kept and is_generated(path)]
     for skills_root in skill_roots:
         for main in skills_root.glob("*/SKILL.md"):
-            if main not in kept and owned(main):
+            if main not in kept and is_generated(main):
                 orphans += [path for path in main.parent.rglob("*") if path.is_file()]
     return orphans
+
+
+def warn_unpaired_codex_skills(pairing: CodexPairing) -> None:
+    """Codex skills generated before the pairing file existed are updated by no run, so say so on every run until the PC is set up."""
+    if pairing.paired_dir is None and any(is_generated(main) for main in pairing.skills_root.glob("*/SKILL.md")):
+        print(
+            f"warning: {pairing.skills_root} has generated skills, but {pairing.file} does not exist, so no run updates them. "
+            "Write `claude-dir = ~/.claude-personal` (the config directory paired with Codex) there, or delete the generated Codex skills",
+            file=sys.stderr,
+        )
 
 
 def write_output(output: Output) -> None:
@@ -607,8 +607,11 @@ def remove_empty_parents(path: Path, stop: Path) -> None:
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--home", type=Path, default=Path.home(), help="User profile that contains .claude and .agents")
-    parser.add_argument("--claude-dir", type=Path, help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set")
-    parser.add_argument("--agent", choices=("both", "claude", "codex"), default="both", help="Targets to generate (agents, rules, and commands are Claude Code only)")
+    parser.add_argument(
+        "--claude-dir", type=Path,
+        help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set. "
+        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.txt",
+    )
     parser.add_argument("--check", action="store_true", help="Report missing or outdated files without writing")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files without the generated marker")
     args = parser.parse_args()
@@ -621,16 +624,19 @@ def main() -> int:
         commands = load_documents(global_root / "commands", read_command, "command", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
-        known = {CODEX_FEATURE}.union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
+        known = set().union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
         off = read_feature_switches(claude_dir, known)
+        pairing = CodexPairing.read(home)
+        skill_roots = [claude_dir / "skills"] + ([pairing.skills_root] if pairing.is_paired(claude_dir) else [])
+        warn_unpaired_codex_skills(pairing)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
-        all_files = planned_files(*everything, args.agent, home, claude_dir, global_root, set())
+        all_files = planned_files(*everything, skill_roots, home, claude_dir, global_root, set())
         skills, agents, rules, commands = (select_by_features(items, off) for items in (skills, agents, rules, commands))
         check_insertions_used(insertion_texts([*skills, *agents, *rules, *commands], global_root, claude_dir, off), {AGENT_MAP_NAME})
-        files = planned_files(skills, agents, rules, commands, args.agent, home, claude_dir, global_root, off)
+        files = planned_files(skills, agents, rules, commands, skill_roots, home, claude_dir, global_root, off)
         kept = {output.path for output in files}
         stale = [output.path for output in all_files if output.path not in kept and output.path.exists() and is_owned(output)]
-        stale += [path for path in find_orphans(claude_dir, home, kept, args.agent) if path not in stale]
+        stale += [path for path in find_orphans(claude_dir, skill_roots, kept) if path not in stale]
         for message in unresolved_reads([*skills, *agents, *rules, *commands], files, claude_dir, global_root):
             print(f"warning: file in a reading table does not exist yet: {message}", file=sys.stderr)
         changes: list[Output] = []
@@ -656,13 +662,14 @@ def main() -> int:
             for path in stale:
                 print(f"STALE (no longer generated) {path}")
             if not changes and not stale:
-                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); features off: {', '.join(sorted(off)) or 'none'}")
+                codex = "included" if pairing.is_paired(claude_dir) else "left untouched (not paired with this directory)"
+                print(f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); features off: {', '.join(sorted(off)) or 'none'}; Codex skills: {codex}")
             return 1 if changes or stale else 0
 
         for output in changes:
             write_output(output)
             print(f"Wrote {output.path}")
-        roots = {claude_dir, home / ".agents"}
+        roots = {claude_dir, pairing.codex_dir}
         for path in stale:
             path.unlink()
             for stop in roots:
