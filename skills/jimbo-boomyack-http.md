@@ -56,7 +56,7 @@ Accept: application/json, text/event-stream
 - Windows の Python で応答を読むとき、`.decode("utf-8")` を明示する。端末(コンソール)に日本語を出すと、
   文字コードの設定によって文字化けする。ファイルの中身は壊れていない。
 
-実装の例は、MaxBlender リポジトリの `maxstyle/cheatsheet_to_board.py` の `MCPを呼ぶ` である(標準ライブラリだけ、約15行)。
+実装の例は、MaxBlender リポジトリの `maxstyle/cheatsheet/cheatsheet_to_board.py`(`maxstyle/cheatsheet/` は MaxBlender の中の独立した git リポジトリ) の `MCPを呼ぶ` である(標準ライブラリだけ、約15行)。
 
 ## MCP クライアントの道具一覧に出ない道具
 
