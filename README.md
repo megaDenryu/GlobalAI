@@ -59,6 +59,7 @@
 | [graphite](skills/graphite.md) | `global` | `graphite` | Graphite(Rust の型システムに乗るグラフDSL)を他リポジトリへ導入する・schema を書く・生成を運用するときに必ず参照する。 |
 | [jevの使いどころ](skills/jevの使いどころ.md) | `global` | `jev-usage` | 道具・hook・検査器・自動化・エージェントの流れを設計するときに読む。 |
 | [jev開発](skills/jev開発.md) | `global` | `jev-development` | Jev(TypeSafe AI の判定専用モデル)を呼ぶ道具や hook を作る・直すときに参照する。 |
+| [jimbo-boomyack-http](skills/jimbo-boomyack-http.md) | `global` | `jimbo-boomyack-http` | JimboのMCPの道具(BoomYackの付箋ボードなど)をMCPクライアントを介さずHTTPで直接呼ぶ方法。 |
 | [jimbo-update](skills/jimbo-update.md) | `global` | `jimbo-update` | Jimboの更新運用。 |
 | [jimbo-watch](skills/jimbo-watch.md) | `global` | `jimbo-watch` | エージェント間の新着待機。 |
 | [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
