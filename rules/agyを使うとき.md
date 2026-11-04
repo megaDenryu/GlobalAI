@@ -1,7 +1,7 @@
 ```xml
 <rule>
   <type>global</type>
-  <name>将軍ハーネスのagy編</name>
+  <name>agyを使うとき</name>
   <feature>agy</feature>
   <when_to_use>agy(Antigravity CLI)へ委譲するときに従う。単純・機械的な大量作業の委譲と、ウェブ調査の委譲を定める。</when_to_use>
 </rule>
@@ -9,9 +9,9 @@
 
 ## 内容
 
-# 将軍ハーネスのagy編
+# agyを使うとき
 
-この規約は、`~/.claude/規約/将軍ハーネス.md` に書いてあった、agy に関わる定めを1つにまとめたものである。agy を使わない PC では、この規約は生成されない。
+この規約は、`~/.claude/規約/チームの決まり.md` に書いてあった、agy に関わる定めを1つにまとめたものである。agy を使わない PC では、この規約は生成されない。
 
 ## 単純・機械的な大量作業を agy へ委譲する
 

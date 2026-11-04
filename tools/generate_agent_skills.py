@@ -89,6 +89,7 @@ class Agent:
     body: str
     source: Path
     feature: str = ""
+    body_rule: str = ""  # 本文を借りる規約の名前。規約の本文と読むファイルの表を、定義の本文の前につなぐ
 
 
 @dataclass(frozen=True)
@@ -241,7 +242,7 @@ def read_skill(path: Path) -> Skill:
 
 def read_agent(path: Path) -> Agent:
     root, content = read_document(path, "agent")
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"claude", "reads", "feature"}, {"claude", "reads"})
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"claude", "reads", "feature", "body_rule"}, {"claude", "reads"})
     check_common(path, "agent", SUPPORTED_AGENT_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
@@ -260,7 +261,26 @@ def read_agent(path: Path) -> Agent:
     reads = read_reads(path, root)
     if reads:
         check_body_reads(path, body, reads)
-    return Agent(values["type"], values["name"], values["when_to_use"], reads, fields, experimental, body, path.resolve(), read_feature(path, values))
+    agent = Agent(values["type"], values["name"], values["when_to_use"], reads, fields, experimental, body, path.resolve(), read_feature(path, values))
+    return replace(agent, body_rule=values.get("body_rule", ""))
+
+
+def attach_rule_bodies(agents: list[Agent], rules: list[Rule]) -> list[Agent]:
+    """An agent with <body_rule> shares the body of a rule, so that a sub-agent and the main session in the same role read one text.
+    The agent gets the rule's body before its own and the rule's reading-table rows after its own; it reads no extra file for that."""
+    by_name = {rule.name: rule for rule in rules}
+    attached = []
+    for agent in agents:
+        if not agent.body_rule:
+            attached.append(agent)
+            continue
+        rule = by_name.get(agent.body_rule)
+        if rule is None:
+            raise ValueError(f"{agent.source}: <body_rule> names no rule: {agent.body_rule}")
+        own = {entry.path for entry in agent.reads}
+        reads = agent.reads + tuple(entry for entry in rule.reads if entry.path not in own)
+        attached.append(replace(agent, body=rule.body.rstrip("\n") + "\n\n" + agent.body, reads=reads))
+    return attached
 
 
 def read_rule(path: Path, root_tag: str = "rule", kind: type[Rule] = Rule) -> Rule:
@@ -614,6 +634,7 @@ def main() -> int:
         skills = load_documents(global_root / "skills", read_skill, "skill", required=True, folder_file="SKILL.md")
         agents = load_documents(global_root / "agents", read_agent, "agent", required=False)
         rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
+        agents = attach_rule_bodies(agents, rules)
         commands = load_documents(global_root / "commands", read_command, "command", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
