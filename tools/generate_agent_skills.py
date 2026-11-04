@@ -12,6 +12,7 @@ from pathlib import Path
 
 from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
 from codex_pairing import CodexPairing
+from toml_settings import read_toml_settings
 
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
@@ -41,8 +42,8 @@ READING_TABLE_SECTION = (
 )
 # リポジトリ固有の事情の置き場。取り決めの本文は rules/ハーネスの仕組み.md の「リポジトリ固有の事情の取り決め」にあり、生成器はこの置き場を指す1文を名前ごとに入れる
 REPOSITORY_CIRCUMSTANCES_DIR = ".claude/リポジトリ固有の事情"
-# 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = off」と書くと、その目印が付いたものを生成しない
-FEATURES_FILE = "globalai-features.txt"
+# 機能の目印(feature)。設定フォルダの直下のこのファイルに「名前 = false」と書くと、その目印が付いたものを生成しない
+FEATURES_FILE = "globalai-features.toml"
 FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 # 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
 FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
@@ -351,21 +352,13 @@ def features_in(item: Document) -> set[str]:
 
 
 def read_feature_switches(claude_dir: Path, known: set[str]) -> set[str]:
-    """Read `name = on|off` lines from the config directory. Return the names that are off. A name that nothing uses is a typo, so fail."""
+    """Read `name = true|false` from the config directory. Return the names that are off. A name that nothing uses is a typo, so fail."""
     path = claude_dir / FEATURES_FILE
-    if not path.exists():
-        return set()
-    off: set[str] = set()
-    for number, line in enumerate(path.read_text(encoding="utf-8-sig").splitlines(), start=1):
-        text = line.strip()
-        if not text or text.startswith("#"):
-            continue
-        name, separator, value = (part.strip() for part in text.partition("="))
-        if not separator or value not in ("on", "off") or name not in known:
-            raise ValueError(f"{path}:{number}: write `name = on` or `name = off` with one of the known features: {', '.join(sorted(known))}")
-        if value == "off":
-            off.add(name)
-    return off
+    table = read_toml_settings(path)
+    wrong = sorted(name for name, value in table.items() if name not in known or not isinstance(value, bool))
+    if wrong:
+        raise ValueError(f"{path}: {', '.join(wrong)}: write `name = true` or `name = false` with one of the known features: {', '.join(sorted(known))}")
+    return {name for name, value in table.items() if not value}
 
 
 def apply_features(text: str, off: set[str], label: str) -> str:
@@ -579,7 +572,7 @@ def warn_unpaired_codex_skills(pairing: CodexPairing) -> None:
     if pairing.paired_dir is None and any(is_generated(main) for main in pairing.skills_root.glob("*/SKILL.md")):
         print(
             f"warning: {pairing.skills_root} has generated skills, but {pairing.file} does not exist, so no run updates them. "
-            "Write `claude-dir = ~/.claude-personal` (the config directory paired with Codex) there, or delete the generated Codex skills",
+            "Write `claude-dir = \"~/.claude-personal\"` (the config directory paired with Codex) there, or delete the generated Codex skills",
             file=sys.stderr,
         )
 
@@ -610,7 +603,7 @@ def main() -> int:
     parser.add_argument(
         "--claude-dir", type=Path,
         help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set. "
-        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.txt",
+        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.toml",
     )
     parser.add_argument("--check", action="store_true", help="Report missing or outdated files without writing")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files without the generated marker")
