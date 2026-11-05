@@ -23,7 +23,7 @@ graphite = { git = "https://github.com/megaDenryu/Graphite" }
 # ローカルに clone があるなら: graphite = { path = "../Graphite/crates/graphite" }
 ```
 
-graphite-macros(マクロ)と graphite-codegen(検証・指紋)は cargo が推移的に解決するので書かない。
+graphite-macros(マクロ)と graphite-codegen(検査・指紋)は cargo が推移的に解決するので書かない。
 
 ```powershell
 # 生成器のインストール (任意の作業ディレクトリで1回)
@@ -64,7 +64,7 @@ cargo install --git https://github.com/megaDenryu/Graphite graphite-cli
 
 - **公開 API は Graph 中心**: 個体の取得は `graph.person_by_id(&id)`(種別APIは `{accessor}_{by_id|value_mut|payload_mut|ids|iter|len}` の機械的連結)。`Type::get(&graph, &id)` の形は存在しない
 - **取得後の探索は Ref が主語**: `person.boss_as_subordinate()`・`purchase.buyer()`・`a.boss_between(b)` のように、Graph 束縛の参照(`NodeRef<'graph>`/`EdgeRef<'graph>`)自身から関係を辿る。親 Graph を再注入する API は無い。探索は内部位置の直接参照で、確保も公開 ID 検索もしない
-- **完成済み Graph は構造が不変**: 検証(多重度・端点)は builder の凍結時に一括で行われ、通った Graph だけが得られる。値の書き換えだけ `&mut Graph` の `_value_mut`/`_payload_mut` でできる
+- **完成済み Graph は構造が不変**: 検査(多重度・端点)は builder の凍結時に一括で行われ、通った Graph だけが得られる。値の書き換えだけ `&mut Graph` の `_value_mut`/`_payload_mut` でできる
 - **graph! の左辺名は静的アクセサになる**: `alice = Person {...}` と書くと呼び出し箇所ローカルの名前付きラッパーに `g.alice()` が生える。実行時データの一括投入はスプライス項 `..式`(`IntoIterator<Item = (K, T)>`)で行い、こちらは名前を持たない
 - **どの機能を選ぶか**: ドメインの図式(種別・役割・制約)を型にし、個体集合を実行時に構築したい → `dynamic_graph_schema!` / 個体集合・トポロジーがコンパイル時に確定している(全個体が宣言時点で分かっている)→ `static_graph_schema!` / 型は1種でよく構造の解析だけしたい → 汎用 `Graph<N, E, K>` / セル間の再計算 → `ComputeGraph<V>` / 関数適用の連鎖に名前を与えるだけ → `flow!`(消去可能な純粋脱糖)。`dynamic`/`static` はグラフの個体集合・トポロジーが実行時に構築できるか宣言時に確定するかを表す名前であり、Rust の `static`/`'static` とは無関係。選択ガイドの正本は README の表
 - モデリングの判断(何をノード・辺にするか、ID 設計、役割名)は Graphite リポジトリの `docs/modeling_guide.md`・`docs/node_id_v4_2.md`・`docs/edge_endpoints_v4_1.md` を参照する
@@ -73,4 +73,4 @@ cargo install --git https://github.com/megaDenryu/Graphite graphite-cli
 
 - 入口: リポジトリの `CLAUDE.md`(4+1クレート構成・開発コマンド)→ `docs/README.md`(文書索引)。文書参照の実在は `cargo xtask check-docs` が機械検査する
 - 5クレートの依存の向き: graphite-codegen(純粋層)← graphite-cli(生成の中核+CLI)← xtask(リポジトリ入口)。graphite(ランタイム)← graphite-macros(proc-macro)。設計判断の正本は `docs/development/design_principles.md` と `docs/desugaring_reference.md`
-- 検証セット: `cargo build 2> build_errors.txt` 警告0 / `cargo test --workspace` / 各 examples ディレクトリで個別 `cargo test`(examples はワークスペース非メンバーで --workspace では回らない) / `cargo xtask generate --check` / `cargo xtask check-docs` / `cargo xtask check-external`
+- コード健康診断の組: `cargo build 2> build_errors.txt` 警告0 / `cargo test --workspace` / 各 examples ディレクトリで個別 `cargo test`(examples はワークスペース非メンバーで --workspace では回らない) / `cargo xtask generate --check` / `cargo xtask check-docs` / `cargo xtask check-external`
