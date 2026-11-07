@@ -198,7 +198,7 @@ claude-dir = "~/.claude-personal"
 | フォルダ | 内容 |
 |---|---|
 | `archive/commands/` | 使わなくなったコマンド16個(`/agy`・`/協働ループ`・`/品質ループ`・`/観点`・`/チーム召喚` など) |
-| `archive/docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md` |
+| `archive/docs/` | 委譲の失敗の記録 `agent-delegation-lessons.md`。仮の案 `案_参謀長へ見せる設計の案と作戦の案.md`(大佐と将軍が参謀長に見せる書類の中身と、飛ばせない作りの案。オーナーが採るまで規約にしない) |
 | `archive/agents/` | 軍曹(兵士が自分で分けて Haiku に任せる形にしたため) |
 | `archive/skills/` | 開発スレッドに関わるスキル3つ(`dev-thread-gen`・`スレッド終了`・`スレッド引き継ぎ`)と、agy へ実装を委譲するスキル `agy-implement-loop` |
 | `archive/scripts/` | agy を呼ぶスクリプト2つ(`agy-bash.sh`・`agy-print.sh`)。スキル `agy-implement-loop` と一緒に移した |
