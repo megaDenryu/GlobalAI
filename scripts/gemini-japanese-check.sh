@@ -31,7 +31,7 @@ fi
 ROOT="$(git rev-parse --show-toplevel)" || { echo "[gemini-japanese-check] git のリポジトリの中から起動する" >&2; exit 2; }
 GLOBALAI="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 OUT="$1"; shift
-case "$OUT" in /*|[A-Za-z]:*) OUT_PATH="$OUT" ;; *) OUT_PATH="$OUT_PATH" ;; esac
+case "$OUT" in /*|[A-Za-z]:*) OUT_PATH="$OUT" ;; *) OUT_PATH="$ROOT/$OUT" ;; esac
 MODEL="${GEMINI_MODEL:-gemini-3.8-flash-high}"
 TIMEOUT="${GEMINI_TIMEOUT:-7200}"
 
