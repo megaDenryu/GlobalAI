@@ -31,6 +31,7 @@ fi
 ROOT="$(git rev-parse --show-toplevel)" || { echo "[gemini-japanese-check] git のリポジトリの中から起動する" >&2; exit 2; }
 GLOBALAI="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 OUT="$1"; shift
+case "$OUT" in /*|[A-Za-z]:*) OUT_PATH="$OUT" ;; *) OUT_PATH="$OUT_PATH" ;; esac
 MODEL="${GEMINI_MODEL:-gemini-3.8-flash-high}"
 TIMEOUT="${GEMINI_TIMEOUT:-7200}"
 
@@ -99,7 +100,7 @@ find_conversation() {
 }
 
 run_new() {
-  rm -f "$ROOT/$OUT"
+  rm -f "$OUT_PATH"
   (cd "$ROOT" && agy -p "$TAGGED" --print-timeout "${TIMEOUT}s" --model "$MODEL" 2>&1)
 }
 
@@ -110,7 +111,7 @@ run_continue() {
 needs_retry() {
   local output="$1"
   [[ "$output" == *"This request was blocked by Gemini's filters"* ]] && { echo "フィルタ"; return 0; }
-  [ -f "$ROOT/$OUT" ] && return 1
+  [ -f "$OUT_PATH" ] && return 1
   [[ "$output" == *timeout* ]] && { echo "時間切れ"; return 0; }
   echo "結果のファイルが無い"; return 0
 }
