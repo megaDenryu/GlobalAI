@@ -64,7 +64,7 @@
 | [jimbo-watch](skills/jimbo-watch.md) | `global` | `jimbo-watch` | エージェント間の新着待機。 |
 | [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
 | [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。 |
-| [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りない口（関数・設定項目）を足すときに必ず参照する。 |
+| [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りないAPI（関数・設定項目）を足すときに必ず参照する。 |
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
 | [ローラー検査](skills/ローラー検査.md) | `global` | `roller-inspection` | リポジトリ全域を区画へ分け、観点別の検査員で既存コードを調べ、報告と検査済みの範囲を台帳へ残す周回の手順。 |
 | [内面駆動ループ](skills/内面駆動ループ.md) | `global` | `inner-drive-loop` | 内面状態機構でOneOnetのキャラクターを自律駆動する運用手順。 |
