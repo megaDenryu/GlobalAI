@@ -54,3 +54,7 @@ HTTPのベースURLは `http://localhost:<port>`、MCPの接続先は `http://lo
 利用者は作業完了時の音声通知を希望している。実質的な作業を完了して返答するときは、「呼び出し方」の手順で `できること.発話` が真と分かった場合に限り、結果を短く知らせる。OneOnetが起動していない、画面が開けない、発話が失敗したなどで発話できない場合は、音声が出たふりをせず、通常のテキストで完了を伝える。
 
 スキルの説明は自動選択の候補を示すが、Claude Code<!-- feature:codex -->とCodex<!-- /feature -->の設定はタスク終了時の呼び出しを保証しない。毎回の自動通知が必要な場合は、アプリの設定を別途調べる。
+
+## ネイティブ版(ONE.O.NET)のとき
+
+この文書の経路とポートの調べ方は、旧版(Python と TypeScript の OneOnet)のものである。ネイティブ版の ONE.O.NET は、ポートが 7601 に固定で、経路も違う。`GET http://localhost:7601/api/health` で `アプリ` が `ONE.O.NET` であることを確かめ、`GET /api/characters`(MCP は `get_active_characters`)で召喚中の1体のキャラプリセットIDを得て、`POST /api/speak` に `{"character":"<キャラプリセットID>","text":"<通知文>"}` を送る。`speak` は読み終わるまで待って結果を返す。`/api/launcher/health`・`/api/speak/characters`・召喚の道具は、ネイティブ版に無い。正本は、ONE.O.NET のリポジトリの `_doc/設計/AIから操作する入口.md` である。
