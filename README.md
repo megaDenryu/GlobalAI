@@ -70,6 +70,7 @@
 | [内面駆動ループ](skills/内面駆動ループ.md) | `global` | `inner-drive-loop` | 内面状態機構でOneOnetのキャラクターを自律駆動する運用手順。 |
 | [大容量資産保管の導入](skills/大容量資産保管の導入.md) | `global` | `large-asset-storage-setup` | gitlfs-tools を対象のGitリポジトリへ導入する手順。 |
 | [Google DriveからMovieMaker素材を取り込む](skills/GoogleDriveからMovieMaker素材を取り込む.md) | `global` | `moviemaker-drive-assets` | DriveのMovieMaker連携フォルダから素材を取り込み |
+| [全体WIPからの順次切り出し](skills/全体WIPからの順次切り出し.md) | `global` | `wip-carve-out` | 大量の変更を1つの WIP の MR(PR)で作業してオーナーに確かめてもらい、そこから小さな MR を1つずつ切り出してマージしていくとき |
 
 ## エージェントの正本
 
