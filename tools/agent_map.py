@@ -14,8 +14,10 @@ from dataclasses import dataclass
 INSERTION_PREFIX = "<!-- generated:"
 INSERTION_PATTERN = re.compile(r"^<!-- generated:([a-z][a-z0-9-]*) -->\n", re.MULTILINE)
 AGENT_MAP_NAME = "agent-map"
-# 生成器は、カスタムエージェントの定義の先頭に omitClaudeMd と skills の欄を出せない(rules/ハーネスの仕組み.md「カスタムエージェント」)。そのため、どの行も同じ値になる
-CLAUDE_MD_CELL = "自動"
+# CLAUDE.md の列は、定義の omitClaudeMd の欄が true なら「入らない」、それ以外は「自動」になる
+CLAUDE_MD_AUTOMATIC_CELL = "自動"
+CLAUDE_MD_OMITTED_CELL = "入らない"
+# 生成器は、カスタムエージェントの定義の先頭に skills の欄を出せない(rules/ハーネスの仕組み.md「カスタムエージェント」)。そのため、どの行も同じ値になる
 SKILLS_CELL = "無し"
 NONE_CELL = "無し"
 ALL_TOOLS_CELL = "全部"
@@ -32,6 +34,7 @@ AGENT_MAP_HEADER = (
 @dataclass(frozen=True)
 class AgentMapRow:
     name: str
+    omits_claude_md: bool  # 定義の omitClaudeMd の欄が true のとき True
     tools: str | None  # 定義の tools の欄。欄が無いとき None
     required: tuple[str, ...]  # 「いつ読むか」が「必ず」で始まる行のファイルの短い名前
 
@@ -46,7 +49,8 @@ def tools_cell(tools: str | None) -> str:
 
 def render_agent_map_row(row: AgentMapRow) -> str:
     required = REQUIRED_SEPARATOR.join(row.required) or NONE_CELL
-    return f"| {row.name} | {CLAUDE_MD_CELL} | {SKILLS_CELL} | {tools_cell(row.tools)} | {required} | `{row.name}.md` |"
+    claude_md = CLAUDE_MD_OMITTED_CELL if row.omits_claude_md else CLAUDE_MD_AUTOMATIC_CELL
+    return f"| {row.name} | {claude_md} | {SKILLS_CELL} | {tools_cell(row.tools)} | {required} | `{row.name}.md` |"
 
 
 def render_agent_map(rows: list[AgentMapRow]) -> str:
