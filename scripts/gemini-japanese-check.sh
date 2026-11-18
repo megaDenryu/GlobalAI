@@ -9,7 +9,7 @@
 # 前の回が時間切れで終わったときは、表示された会話の ID を GEMINI_CONVERSATION に入れて走らせると、その会話の続きから始める。
 #
 # 環境変数(どれも省略可):
-#   GEMINI_MODEL                    既定 gemini-3.8-flash-high
+#   GEMINI_MODEL                    既定 gemini-4-hydrogen-high
 #   GEMINI_TIMEOUT                  1回の呼び出しで応答を待つ秒数。既定 7200
 #   GEMINI_CONVERSATION             前の回の会話の ID(続きから始めるとき)
 #   JAPANESE_CHECK_RULES_TEXT       Gemini に読ませる規約の場所と節の説明。既定は GlobalAI の規約 命名・文章と語
@@ -32,7 +32,7 @@ ROOT="$(git rev-parse --show-toplevel)" || { echo "[gemini-japanese-check] git �
 GLOBALAI="$(cd "$(dirname "$0")/.." && { pwd -W 2>/dev/null || pwd; })"
 OUT="$1"; shift
 case "$OUT" in /*|[A-Za-z]:*) OUT_PATH="$OUT" ;; *) OUT_PATH="$ROOT/$OUT" ;; esac
-MODEL="${GEMINI_MODEL:-gemini-3.8-flash-high}"
+MODEL="${GEMINI_MODEL:-gemini-4-hydrogen-high}"
 TIMEOUT="${GEMINI_TIMEOUT:-7200}"
 
 RULES_TEXT="${JAPANESE_CHECK_RULES_TEXT:-${GLOBALAI}/rules/命名.md の「日本語プログラミングの目的」「操作の言葉と役割の言葉」「日本語命名の質」「日本語の名前のよくある失敗の要因」、${GLOBALAI}/rules/文章と語.md の「呼称と語の選択」「文章規範」}"
