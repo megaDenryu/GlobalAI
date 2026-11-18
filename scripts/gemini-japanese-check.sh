@@ -15,6 +15,12 @@
 #   JAPANESE_CHECK_RULES_TEXT       Gemini に読ませる規約の場所と節の説明。既定は GlobalAI の規約 命名・文章と語
 #   JAPANESE_CHECK_DEPRECATED_TEXT  非推奨語の一覧の場所。既定は GlobalAI の data/deprecated_words.csv。リポジトリ固有の一覧があれば、足して渡す
 #   JAPANESE_CHECK_GLOSSARY_TEXT    リポジトリの用語集の場所と読み方。既定は無し
+#   JAPANESE_CHECK_PROMPT_FILE      依頼文をこのファイルから読む(既定は下の検査の依頼文)。ファイルの中の ${OUT}・${READABLE}・${DOCS_TEXT} を置き換え、
+#                                   対象の並びを後ろに足す。キモい日本語チェック修正員は scripts/gemini-japanese-rewrite.md を渡す
+#   JAPANESE_CHECK_DOCS_TEXT        書き換えの依頼で、名前を追随させる Markdown と変えない履歴の Markdown の説明。既定は下の DOCS_TEXT
+#   JAPANESE_CHECK_NO_NEW_CONVERSATION=1  結果のファイルが得られないとき、新しい会話でやり直さずに終了コード 1 で返す
+#                                   (時間切れの続きは同じ会話でする)。書き換えの依頼で使う。書き換え済みの木の上で新しい会話をやり直すと、
+#                                   名前が二重に変わるため
 # 規約と一覧は、既定ではリポジトリの外(GlobalAI の中)の絶対パスで渡す。agy がリポジトリの外のファイルを読めないときは、
 # 規約と一覧のコピーをリポジトリの中に置き、そのパスを上の環境変数で渡す。
 #
@@ -87,6 +93,21 @@ ${READABLE}
   \"不自然なものが無かったか\": true または false
 }"
 
+DOCS_TEXT="${JAPANESE_CHECK_DOCS_TEXT:-リポジトリの Markdown のうち、今の形を書いているドキュメント(設計書・説明書・用語集・README)。過去の出来事の記録(作業の命令・報告・ログ・日付を付けた記録の節・仕事の候補や実績の表)は変えない}"
+
+# 依頼文をファイルから読む指定(キモい日本語チェック修正員の書き換えの依頼など)。
+if [ -n "${JAPANESE_CHECK_PROMPT_FILE:-}" ]; then
+  [ -f "$JAPANESE_CHECK_PROMPT_FILE" ] || { echo "[gemini-japanese-check] 依頼文のファイルが無い: $JAPANESE_CHECK_PROMPT_FILE" >&2; exit 2; }
+  PROMPT="$(cat "$JAPANESE_CHECK_PROMPT_FILE")"
+  PROMPT="${PROMPT//'${OUT}'/$OUT}"
+  PROMPT="${PROMPT//'${READABLE}'/$READABLE}"
+  PROMPT="${PROMPT//'${DOCS_TEXT}'/$DOCS_TEXT}"
+  PROMPT="${PROMPT}
+
+対象(ディレクトリなら、その下の全部のソースファイル):
+${TARGETS}"
+fi
+
 BRAIN="$HOME/.gemini/antigravity-cli/brain"
 NONCE="GEMINI-JAPANESE-CHECK-$(date +%s%N)-$$-$RANDOM"
 TAGGED="<<${NONCE}>>
@@ -130,6 +151,11 @@ if reason="$(needs_retry "$output")"; then
   if [ "$reason" = "時間切れ" ] && [ -n "$conversation" ]; then
     echo "[gemini-japanese-check] 時間切れで、結果のファイルも無い。同じ会話 ${conversation} で続けさせる"
     output="$(run_continue "$conversation")"
+  elif [ "${JAPANESE_CHECK_NO_NEW_CONVERSATION:-}" = "1" ]; then
+    echo "[gemini-japanese-check] ${reason}。新しい会話でのやり直しはしない指定なので、ここで止める" >&2
+    [ -n "$conversation" ] && echo "[gemini-japanese-check] 続きから始めるには: GEMINI_CONVERSATION=${conversation} を付けて走らせ直す" >&2
+    echo "$output" | tail -30 >&2
+    exit 1
   else
     echo "[gemini-japanese-check] ${reason}。同じ依頼文で、新しい会話で1回やり直す"
     output="$(run_new)"

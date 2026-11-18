@@ -112,6 +112,7 @@
 | [回帰テストのチェック員](agents/回帰テストのチェック員.md) | `global` | `回帰テストのチェック員` | リポジトリが定める回帰テストと、そのテストが参照する仕様の変更について、確定した約束・反証性・境界・保守費用を検査する読み取り専任の役 |
 | [大佐](agents/大佐.md) | `global` | `大佐` | 1つの任務(段階)を受け持つ大佐(Opus 5.5・effort high) |
 | [観点外のキモイ日本語チェック員](agents/観点外のキモイ日本語チェック員.md) | `global`(目印 `agy`) | `観点外のキモイ日本語チェック員` | 識別子とコメントの不自然な日本語を、Gemini(agy)に検査させるスクリプトを走らせ、結果の JSON のパスを返す実行役(Haiku 5.5) |
+| [キモい日本語チェック修正員](agents/キモい日本語チェック修正員.md) | `global`(目印 `agy`) | `キモい日本語チェック修正員` | 識別子・コメント・ファイル名の不自然な日本語を、Gemini(agy)に直接書き換えさせ、作業ツリーの前後の比べを返す実行役(Haiku 5.5) |
 | [孤立実装チェック員](agents/孤立実装チェック員.md) | `global` | `孤立実装チェック員` | 定義しただけで製品の呼び出し側やコード健康診断の入口へ接続されていない型・関数・コマンドの選択肢・検査を探す読み取り専任の検査員 |
 | [性能チェック員](agents/性能チェック員.md) | `global` | `性能チェック員` | 変更された処理の呼び出し元と呼び出し先をたどり、頻度と1回の費用から、対象の予算や想定頻度に合わない処理を探す読み取り専任の検査員 |
 | [文書実装員](agents/文書実装員.md) | `global` | `文書実装員` | リポジトリが指定する計画・設計・語彙の文書と索引の新設や追随を担当する実装員(sonnet・effort medium) |
@@ -220,7 +221,7 @@ claude-dir = "~/.claude-personal"
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルの窓で agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写したもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルの窓で agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写したもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
