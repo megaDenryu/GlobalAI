@@ -31,6 +31,10 @@ MODE="${4:-}"
 MODEL="${5:-}"
 CONTINUE="${6:-}"
 
+# この PC で同時に動かす agy は1台だけにする(オーナーの決定。scripts/agy-one-at-a-time.sh)。
+source "$(dirname "$0")/../../scripts/agy-one-at-a-time.sh"
+agy_lock_acquire "agy-bash ${WORKSPACE}"
+
 EXTRA_ARGS=()
 case "$MODE" in
   yolo) EXTRA_ARGS+=(--dangerously-skip-permissions) ;;

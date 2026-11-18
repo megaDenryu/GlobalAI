@@ -34,6 +34,9 @@ OUT="$1"; shift
 case "$OUT" in /*|[A-Za-z]:*) OUT_PATH="$OUT" ;; *) OUT_PATH="$ROOT/$OUT" ;; esac
 MODEL="${GEMINI_MODEL:-gemini-4-hydrogen-high}"
 TIMEOUT="${GEMINI_TIMEOUT:-7200}"
+# この PC で同時に動かす agy は1台だけにする(オーナーの決定。scripts/agy-one-at-a-time.sh)。
+source "$(dirname "$0")/agy-one-at-a-time.sh"
+agy_lock_acquire "gemini-japanese-check ${ROOT}"
 
 RULES_TEXT="${JAPANESE_CHECK_RULES_TEXT:-${GLOBALAI}/rules/命名.md の「日本語プログラミングの目的」「操作の言葉と役割の言葉」「日本語命名の質」「日本語の名前のよくある失敗の要因」、${GLOBALAI}/rules/文章と語.md の「呼称と語の選択」「文章規範」}"
 DEPRECATED_TEXT="${JAPANESE_CHECK_DEPRECATED_TEXT:-${GLOBALAI}/data/deprecated_words.csv}"
