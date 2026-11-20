@@ -3,7 +3,7 @@
 #
 # luna は費用がほぼかからないので、窓口の Haiku を立てず、呼びたい役が Bash から直接呼ぶ。
 # 窓口を立てると、luna より高い Haiku を luna のために動かすことになるためである。
-# gpt-6.1-sol へ委譲するときは、Opus級援軍兵士か Sonnet級援軍兵士を使う。ファイルを書き換える luna(Haiku 級の援軍兵士)は、luna-soldier.sh から呼ぶ。
+# gpt-6.2-sol か gpt-6.2-astra へ委譲するときは、援軍兵士を使う。ファイルを書き換える luna(luna の援軍兵士)は、luna-soldier.sh から呼ぶ。
 #
 # 使い方:
 #   新しく聞く:   bash <GlobalAI のフォルダ>/scripts/luna.sh <出力ファイル> [作業ディレクトリ] [effort] < 依頼文
