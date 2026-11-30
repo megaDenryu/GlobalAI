@@ -11,11 +11,10 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from toml_settings import read_toml_settings
+from pairing_file import read_paired_dir
 
 CODEX_DIR = Path(".agents")
 PAIRING_FILE = "globalai-codex.toml"
-PAIRING_KEY = "claude-dir"
 
 
 @dataclass(frozen=True)
@@ -27,22 +26,7 @@ class CodexPairing:
 
     @classmethod
     def read(cls, home: Path) -> CodexPairing:
-        path = home / CODEX_DIR / PAIRING_FILE
-        table = read_toml_settings(path)
-        if not path.exists():
-            return cls(home, None)
-        value = table.get(PAIRING_KEY)
-        if set(table) != {PAIRING_KEY} or not isinstance(value, str) or not value:
-            raise ValueError(f"{path}: write only `{PAIRING_KEY} = \"~/.claude-personal\"`, the Claude Code config directory paired with Codex")
-        return cls(home, cls.resolve_dir(home, value))
-
-    @staticmethod
-    def resolve_dir(home: Path, value: str) -> Path:
-        if value.startswith("~/"):
-            return (home / value.removeprefix("~/")).resolve()
-        if not Path(value).is_absolute():
-            raise ValueError(f"{PAIRING_FILE}: `{PAIRING_KEY}` must start with ~/ or be absolute: {value}")
-        return Path(value).resolve()
+        return cls(home, read_paired_dir(home / CODEX_DIR / PAIRING_FILE, home, "Codex"))
 
     @property
     def codex_dir(self) -> Path:

@@ -6,6 +6,8 @@
 - 生成が失敗したときは、生成物の置き場の変更を stash へ退避して終わる(捨てない)。
 - 成功したときは、GlobalAI のコミットを書いたコミットを作る。戻すときは `git revert` する。
 - Codex 用のスキル(~/.agents/skills)は、生成先が ~/.agents/globalai-codex.toml の組になる設定フォルダのときだけ、生成器が同じ実行で作り直す。
+- opencode のエージェント(~/.config/opencode/agents)も、生成先が ~/.config/opencode/globalai-opencode.toml の組になる設定フォルダのときだけ、同じ実行で作り直す。
+  手書きの定義も入る場所なので、git でない生成先のコピーには含めない。
 - 生成先が git リポジトリでないときは、警告を出して進める。コミットの代わりに、生成の前に写しを1つ取り(毎回入れ替える)、
   失敗したらその写しから書き戻す。成功のあとに戻すときは `--restore` を付けて実行する。
 """
@@ -108,7 +110,7 @@ def undo_failure(claude_dir: Path, paths: list[str], backup: Path | None, codex_
 def commit(claude_dir: Path, paths: list[str], revision: str) -> int:
     git(claude_dir, "add", "--", *paths)
     if not git(claude_dir, "status", "--porcelain", "--", *paths):
-        print("~/.claude の生成物に差はなかった(組になる設定フォルダなら、~/.agents は書き込み済み)")
+        print("~/.claude の生成物に差はなかった(組になる設定フォルダなら、~/.agents と ~/.config/opencode は書き込み済み)")
         return 0
     git(claude_dir, "commit", "--quiet", "-m", f"GlobalAI {revision} から生成物を更新する", "--", *paths)
     print(git(claude_dir, "show", "--stat", "--format=%h %s", "HEAD"))
