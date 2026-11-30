@@ -2,6 +2,7 @@
 <skill>
   <type>global</type>
   <name>opencode2-usage</name>
+  <feature>opencode</feature>
   <when_to_use>opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼んで仕事を任せるときの使い方。インストール・更新、API キーの登録、モデルの選び方、セッションを保って再質問する対話実行の呼び方と出力の読み方、権限が既定で全許可であることへの備え、Claude モデルで使うときの注意まで。opencode2 を呼ぶとき、更新するとき、認証や起動で失敗したときに使う。</when_to_use>
 </skill>
 ```
