@@ -2,7 +2,7 @@
 
 このフォルダは、Claude CodeとCodexが共通で参照する作業手順・規約・エージェント・コマンドを管理する。スキル正本は `skills/` に置く。1つのファイルで足りるスキルは日本語名のMarkdownファイル、スクリプトなどの複数のファイルを持つスキルは `skills/<フォルダ名>/SKILL.md` と同じフォルダのほかのファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。opencodeのエージェント(`.config\opencodegents`)は、opencodeと組になる設定フォルダを生成するときだけ作る(「opencodeのエージェントと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
@@ -63,7 +63,7 @@
 | [jimbo-update](skills/jimbo-update.md) | `global` | `jimbo-update` | Jimboの更新運用。 |
 | [jimbo-watch](skills/jimbo-watch.md) | `global` | `jimbo-watch` | エージェント間の新着待機。 |
 | [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
-| [opencode2の使い方](skills/opencode2の使い方.md) | `global` | `opencode2-usage` | opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼ぶときの使い方。 |
+| [opencode2の使い方](skills/opencode2の使い方.md) | `global`(目印 `opencode`) | `opencode2-usage` | opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼ぶときの使い方。 |
 | [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。 |
 | [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りないAPI（関数・設定項目）を足すときに必ず参照する。 |
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
@@ -75,11 +75,11 @@
 
 ## エージェントの正本
 
-エージェントの正本は `agents/` に日本語名のMarkdownファイルで置く。スキルと違い、エージェント定義の本文はサブエージェントのシステムプロンプトそのものであり、定義に書かれていないファイルをサブエージェントは読まない。そのため、生成器は入口ではなく本体を生成する。生成先は `.claude\agents\<name>.md` であり、本文は正本の `## 内容` 以下を一字も変えずに出力する。ただし、正本が `<reads>` を持つときは、本文の前に「読むファイルの表」を足す(「読むファイルの表」の節)。Codexのエージェント定義は生成しない。
+エージェントの正本は `agents/` に日本語名のMarkdownファイルで置く。スキルと違い、エージェント定義の本文はサブエージェントのシステムプロンプトそのものであり、定義に書かれていないファイルをサブエージェントは読まない。そのため、生成器は入口ではなく本体を生成する。生成先は `.claude\agents\<name>.md` であり、本文は正本の `## 内容` 以下を一字も変えずに出力する。ただし、正本が `<reads>` を持つときは、本文の前に「読むファイルの表」を足す(「読むファイルの表」の節)。また、本文の中の実行先ごとの範囲(「opencodeのエージェント」の節)は、Claude Code用の出力ではClaude Code用の範囲だけを残す。Codexのエージェント定義は生成しない。
 
 正本に任意の `<body_rule>規約の名前</body_rule>` を書くと、生成器は、その規約の本文を定義の本文の前につなぎ、規約の `<reads>` を定義の読むファイルの表に足す。この仕組みの目的は、サブエージェントと、同じ役を選んだメインセッションが、同じ1つの本文を読めるようにすることである。定義の本文は、起動のときにそのままサブエージェントのシステムプロンプトに入る。そのため、サブエージェントは規約のファイルを別に開かずに済み、開くファイルの数は増えない。メインセッションは規約のファイルを1回読む。例: `agents/大佐.md` は `<body_rule>大佐</body_rule>` で `rules/大佐.md` の本文を借り、サブエージェントのときだけの決まり(子の結果の待ち方・交代の目安)だけを自分の本文に持つ。
 
-正本の `type` は `global` であり、意味はスキルと同じである。`name` は、サブエージェントを起動するときの名前そのものであるため、日本語でよい(空白とパス文字は使えない)。Claude Code固有の項目だけを `<claude>` 要素に分けて書き、生成器がそのままfrontmatterへ出力する。`<claude>` の子要素は `model`・`effort`・`omitClaudeMd`・`tools`・`experimental` であり、どれも省略できる。`omitClaudeMd` は `true` か `false` だけを書け、`true` のとき、そのエージェントの起動のときにユーザーとリポジトリの `CLAUDE.md` が読み込まれない。`experimental` は入れ子の項目(今は `cacheTtl` だけ)を持つ。
+正本の `type` は `global` であり、意味はスキルと同じである。`name` は、サブエージェントを起動するときの名前そのものであるため、日本語でよい(空白とパス文字は使えない)。Claude Code固有の項目だけを `<claude>` 要素に分けて書き、生成器がそのままfrontmatterへ出力する。`<claude>` の子要素は `model`・`effort`・`omitClaudeMd`・`tools`・`experimental` であり、どれも省略できる。`omitClaudeMd` は `true` か `false` だけを書け、`true` のとき、そのエージェントの起動のときにユーザーとリポジトリの `CLAUDE.md` が読み込まれない。`experimental` は入れ子の項目(今は `cacheTtl` だけ)を持つ。opencodeのエージェントも作るエージェントには、空の `<opencode />` 要素を足す(「opencodeのエージェント」の節)。
 
 ````markdown
 ```xml
@@ -126,6 +126,20 @@
 | [総合レビュー員](agents/総合レビュー員.md) | `global` | `総合レビュー員` | 観点ごとの検査員と並べて1体起動し、差分の外への変更影響、依頼の解釈、目的適合、観点をまたぐ整合、設計と工程、マージの見立てを調べる読み取り専任の検査員 |
 | [行数と分割の質チェック員](agents/行数と分割の質チェック員.md) | `global` | `行数と分割の質チェック員` | 1ファイル100行の原則と、分けたファイルが責務を所有するかを検査する読み取り専任の役 |
 | [設計正本整合チェック員](agents/設計正本整合チェック員.md) | `global` | `設計正本整合チェック員` | 親が指定した設計正本の判断・既定値・方法・不変条件と、実装の対応を調べる読み取り専任の検査員 |
+
+### opencodeのエージェント
+
+正本のエージェントに空の `<opencode />` 要素を書くと、生成器は、同じ正本から opencode2 のエージェントの定義も作り、`opencode2 run --agent <name>` で同じ役を呼べるようにする。今は `兵士` と `兵士Haiku` が持つ。生成先は、opencodeと組になる設定フォルダ(次の節)を生成するときの `~/.config/opencode/agents/<name>.md` である。
+
+- 本文は、Claude Code用の定義と同じ正本から作る。正本を2つに分けない。生成の印と読むファイルの表も、Claude Code用の定義と同じである。
+- 先頭の欄は、opencode2 v2 の欄(`description`・`mode`・`model`・`permissions`)であり、`<claude>` の欄から次のように作る。
+  - `description`: `<when_to_use>` をそのまま使う
+  - `mode`: `<opencode>` の中に `<mode>` を書き、`primary`・`subagent`・`all` のどれかにする。書かなければ `all` である(`--agent` で選べ、ほかのエージェントからも起動できる)
+  - `model`: `<claude><model>` が `claude-` で始まるとき `anthropic/<model>` にし、`<effort>` があれば変種として `#<effort>` を付ける。`<model>` が無いときは欄を出さず、呼ぶ者が `-m` で渡す(`兵士` がこれに当たる)。`<model>` が無く `<effort>` だけがあるときは、effort を写さない
+  - `permissions`: `<claude><tools>` があるとき、全部を拒否し、道具に当たる action だけを許す並びにする。`tools` が無ければ欄を出さない(opencode の既定は全許可であり、Claude Code の全部のツールに当たる)。写せない道具(`Monitor`・`SendMessage`・`TaskStop`)は出さない。道具と action の対応は `tools/opencode_agent.py` の `TOOL_ACTIONS` にある
+  - `omitClaudeMd`・`experimental`: 対応する欄が無いので出さない
+- 本文の中の、実行先が決まっている範囲は、目印だけの行で挟む。`<!-- target:claude-code -->` から `<!-- /target -->` までは Claude Code 用の出力にだけ、`<!-- target:opencode -->` から `<!-- /target -->` までは opencode 用の出力にだけ入る。行をまるごと囲む形だけで、入れ子にはできない。機能の目印とは別の仕組みであり、エージェント以外の文書に書くと、生成器は生成を止める。Claude Code にだけある道具(`Agent`)の手順を opencode の手順(`subagent` の道具)へ差し替える所と、`CLAUDE.md` が読み込まれない前提(`omitClaudeMd`)が opencode では成り立たない所に使う(例: `agents/兵士.md`・`agents/兵士Haiku.md`)
+- `opencode` の目印がオフのPCは、opencodeのエージェントを作らない(「機能の目印(feature)」の節)。
 
 ## 規約の正本
 
@@ -194,6 +208,23 @@ claude-dir = "~/.claude-personal"
 
 実装は `tools/codex_pairing.py` にある。
 
+## opencodeのエージェントと組になる設定フォルダ
+
+opencodeと組になる設定フォルダとは、opencodeのエージェントの中身の元にするClaudeの設定フォルダのことである。opencodeのグローバルの設定フォルダ(この生成器は `~/.config/opencode` を使う)はPCに1か所しかないが、Claudeの設定フォルダはPCに複数ありうる。そこで、opencodeと組になる設定フォルダを、PCごとに1つ、`~/.config/opencode/globalai-opencode.toml` に書く。
+
+```toml
+# opencodeのエージェントと組になる設定フォルダ
+claude-dir = "~/.claude-personal"
+```
+
+- 書式と値の書き方は、Codexの `globalai-codex.toml` と同じである(読むのは `tools/pairing_file.py`)
+- 生成器は、組になる設定フォルダを生成するときだけ、`~/.config/opencode/agents` のエージェントを作り直す。生成した本文のパスは、その設定フォルダのファイルを指す。ほかの設定フォルダの生成と `--check` は、`~/.config/opencode` に触らない
+- 生成の印の無い手書きの定義が同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無い定義は、`STALE` の対象にもならず、削除されない
+- このファイルが無いPCは、opencodeを使わないものとして扱い、`~/.config/opencode` に何も作らない。このとき、生成の印のある定義が `agents` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
+- `update_claude_config.py` が、gitでない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.config/opencode/agents` を含めない。手書きの定義も入る場所であり、コピーから書き戻すと手書きの定義まで消えるためである。生成し直せば、opencodeのエージェントは作り直せる
+
+実装は `tools/opencode_pairing.py`(組)・`tools/opencode_agent.py`(定義の先頭の欄)・`tools/target_markers.py`(本文の実行先ごとの範囲)にある。
+
 ## アーカイブ
 
 `archive/` には、今は使わないが、今後のハーネス改善の資料として残すものを置く。**生成器は `archive/` から何も生成しない。** 文書から指すときは、`{GlobalAI}/archive/...` で書いてよい。
@@ -226,7 +257,7 @@ claude-dir = "~/.claude-personal"
 
 ## 機能の目印(feature)
 
-特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は、`codex`(Codexに関わるもの全部)と `agy`(agy = Antigravity CLI に関わるもの全部)の2つである。`GlobalClaudeSetting` から agy に関わる文書(コマンド・スクリプト・スキル・規約)を移すときは、`agy` の目印を付ける。
+特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は、`codex`(Codexに関わるもの全部)と `agy`(agy = Antigravity CLI に関わるもの全部)と `opencode`(opencode2 に関わるもの全部。スキル `opencode2の使い方` と、opencodeのエージェント)の3つである。`GlobalClaudeSetting` から agy に関わる文書(コマンド・スクリプト・スキル・規約)を移すときは、`agy` の目印を付ける。
 
 目印は、`agy,codex` のように、カンマで区切って複数書ける。複数書いたときは、全部がオンのときだけ生成する(例: `外部CLIによるレビュー`)。
 
@@ -253,6 +284,8 @@ codex = false
 - 前に生成した出力(生成の印のあるもの)が、オフになった文書のものなら、削除する。`--check` は、削除されていないものを `STALE` として報告する。
 
 Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく、`~/.agents/globalai-codex.toml` が決める(「Codex用のスキルと組になる設定フォルダ」)。
+
+`opencode` がオフのときは、`opencode` の目印が付いた文書(スキル `opencode2の使い方`)を生成しない。`<opencode />` を持つエージェントのopencode用の定義(組になる設定フォルダだけ)も生成せず、前に生成したものを削除する。`--check` は、削除されていないものを `STALE` として報告する。
 
 `codex` をオフにしたときに、本文の側で必要になる分岐(「Codexが使えないときは…」)は、書かなくてよい。範囲ごと消えるためである。
 

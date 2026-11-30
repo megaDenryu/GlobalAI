@@ -3,7 +3,7 @@
   <type>global</type>
   <name>opencode2-usage</name>
   <feature>opencode</feature>
-  <when_to_use>opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼んで仕事を任せるときの使い方。インストール・更新、API キーの登録、モデルの選び方、セッションを保って再質問する対話実行の呼び方と出力の読み方、権限が既定で全許可であることへの備え、Claude モデルで使うときの注意まで。opencode2 を呼ぶとき、更新するとき、認証や起動で失敗したときに使う。</when_to_use>
+  <when_to_use>opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼んで仕事を任せるときの使い方。インストール・更新、API キーの登録、モデルの選び方、セッションを保って再質問する対話実行の呼び方と出力の読み方、Claude Code の兵士と同じ役で呼ぶ `--agent`、権限が既定で全許可であることへの備え、Claude モデルで使うときの注意まで。opencode2 を呼ぶとき、更新するとき、認証や起動で失敗したときに使う。</when_to_use>
 </skill>
 ```
 
@@ -51,7 +51,7 @@ opencode2 auth login anthropic --method key
   - 判断が残る単位は、仕事の分野で選ぶ。よくあるプログラミング(ふつうの画面・典型的なバックエンド・定型の道具)は Sonnet 5.5 にし、書く人の少ない難しいプログラミング(ゲームエンジン・描画・物理・3D の道具など)は Opus 5.5 にする。
   - effort は、選んだモデルの中でその仕事が難しい側かで選ぶ。既定は medium で、見たことの少ない形の仕事・考慮が多い仕事・原因を調べる仕事は high にする。xhigh と max は使わない。命令に解釈の余地があるときは、effort を上げずに、命令を詰める。
   - モデルと effort は、呼ぶ者が、仕事を規約の例と比べて決める。オーナーには聞かない。
-  - opencode2 での effort の渡し方は確かめていない。`provider/model#variant` の `#variant` が対応するかも、確かめていない。決める前に `opencode2 models` の出力と `opencode2 run --help` で確かめる。
+  - opencode2 での effort は、モデルの変種(variant)として、`-m provider/model#variant` で渡す(確かめた)。Claude のモデルの変種は `low`・`medium`・`high`・`xhigh`・`max` で、Claude Code の effort の値と同じである。変種の一覧は、モデルのカタログ `~/.cache/opencode/models.json` の `reasoning_options` にある(`opencode2 models` の出力には出ない)。無い変種を渡すと、モデルを呼ぶ前に `Variant unavailable` で失敗する(確かめた)。
 
 ## 対話実行で呼ぶ(サブエージェントの使い方)
 
@@ -84,7 +84,7 @@ cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claud
 | `--fork` | 続ける前にセッションを分岐する |
 | `-w [名前]` | 新しい git worktree でセッションを始める |
 | `-f <ファイル>` | ファイルを添付する。長い依頼文はこれで渡す |
-| `--agent <名前>` | エージェントを選ぶ。一覧は `opencode2 debug agents` |
+| `--agent <名前>` | エージェントを選ぶ。一覧は `opencode2 debug agents`。Claude Code の兵士と同じ役は「兵士と同じ役で呼ぶ」の節 |
 | `--auto` | 明示的に拒否していない権限を自動で承認する |
 | `--thinking` | 思考のブロックを出す |
 
@@ -97,6 +97,25 @@ cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claud
 ### 文脈の持ち方
 
 `-c` と `-s` を付けない `run` は、毎回新しいセッションで始まり、前の実行の記憶を持たない。続きの言葉は、必ず `-s <sessionID>` を付けて同じセッションへ出す。セッションをまたいで残したい決まりは、作業フォルダのファイル(`AGENTS.md` など)に置く。
+
+## 兵士と同じ役で呼ぶ(`--agent`)
+
+`--agent` を付けない `run` は、opencode の既定のエージェント `build`(全操作を許す)で動き、Claude Code の兵士の定義(システムプロンプト)は渡らない。兵士と同じ役の定義で動かすには、GlobalAI の正本のエージェントから生成した定義を、`--agent` で選ぶ。
+
+- 出ている役は `兵士` と `兵士Haiku` である(正本の `<opencode />`)。生成された定義は、`~/.config/opencode/agents` に置かれ、`opencode2 debug agents` に出る。
+- 生成は、PC ごとに、`~/.config/opencode/globalai-opencode.toml` に組になる設定フォルダ(`claude-dir = "~/.claude"` など)を書き、その設定フォルダ向けに生成器(`tools/update_claude_config.py`)を走らせる(README の「opencodeのエージェントと組になる設定フォルダ」)。生成されていないときは、`--agent` の名前が見つからない。
+- モデルは、`兵士Haiku` が定義で `anthropic/claude-haiku-5-5#medium` に決まっている。`兵士` は決まっていないので、`-m` で渡す。effort は、`-m anthropic/claude-sonnet-5-5#medium` のように変種で渡す。選び方は「モデルを選ぶ」の節のとおりである。モデルを持つ `兵士Haiku` に `-m` を付けたとき、どちらが使われるかは、確かめていない。
+- 呼び方は、対話実行と同じである(確かめた)。続きの呼び出しにも、最初と同じ `--agent` を付ける(`兵士Haiku` で続けて聞けた)。`兵士` の続きに `-m` を付けなくてよいかは、確かめていない。
+
+  ```bash
+  cd <作業するフォルダ> && opencode2 run --agent 兵士 -m anthropic/claude-sonnet-5-5#medium --format json --title "<題>" "<依頼>"
+  cd <同じ作業フォルダ> && opencode2 run -s <sessionID> --agent 兵士 -m anthropic/claude-sonnet-5-5#medium --format json "<続きの言葉>"
+  ```
+
+- 権限は、定義が決める。`兵士Haiku` は、道具が `read`・`edit`(`write` を含む)・`glob`・`grep`・`shell`・`skill` に絞られ、MCP の道具は出ない(確かめた)。ただし、道具の一覧に `opencode_worktree_remove` が出た。拒否が呼び出しに効くかは、確かめていない。`兵士` は絞らず、`build` と同じく全操作を許す。
+- `兵士` は、`subagent` の道具で `兵士Haiku` を起動できた(確かめた)。起動された側は、自分の定義のモデルと effort で動く。起動する側は、effort を渡せない。
+- 定義と一緒に、グローバルの `~/.claude/CLAUDE.md` が文脈に入る(確かめた)。Claude Code の `omitClaudeMd: true` に当たる、エージェントごとに切る欄は無いので、`兵士Haiku` にも入る。`兵士Haiku` の最初の呼び出しで、キャッシュの書き込みが約 24,800 トークンだった。
+- 兵士の本文のうち、Claude Code にだけある手順(`Agent` の道具での起動・ハーネスの知らせ)は、opencode 用の出力では差し替えてある。正本の `agents/兵士.md` にある、実行先ごとの範囲である(README の「opencodeのエージェント」)。
 
 ## 費用と残高を調べる
 
@@ -132,7 +151,7 @@ python -I {GlobalAI}/scripts/opencode2_credit.py set --bucket "<口の名前>=<w
 - 設定フォルダは `opencode2 debug paths` の `config`、設定の読み込み元は `opencode2 debug config` で見る。
 - 設定に `mcp` のサーバーを書くと、そのツールの定義が、使っていなくても毎回の文脈に載る(資料)。この PC で、MCP を3つ設定した状態の最小の依頼でも、キャッシュの読みが約 29,000 トークンあった(確かめた)。軽い仕事に呼ぶなら、使わない MCP は外す。
 - 旧版(v1)と v2 は、設定のスキーマが違う。ネットの設定例は、公開の日付と版を確かめてから使う(資料)。
-- opencode は、プロジェクトの `AGENTS.md` を読み、無ければ `CLAUDE.md` を読む(資料)。このため、Claude Code 用の `CLAUDE.md` が、opencode にも効く可能性がある。`@` での読み込みは効かない(資料)。
+- opencode は、プロジェクトの `AGENTS.md` を読み、無ければ `CLAUDE.md` を読む(資料)。グローバルでは、`~/.config/opencode/AGENTS.md` が無ければ `~/.claude/CLAUDE.md` を読む(資料。この PC で、`~/.claude/CLAUDE.md` の中身が文脈に入ることは確かめた)。環境変数 `OPENCODE_DISABLE_CLAUDE_CODE_PROMPT=1` で、全部の `CLAUDE.md` の読み込みを切れる(資料)。`@` での読み込みが展開されるかは、確かめていない。
 
 ## Claude モデルで使うときの注意
 
