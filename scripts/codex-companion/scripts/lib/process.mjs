@@ -50,6 +50,21 @@ export function binaryAvailable(command, versionArgs = ["--version"], options = 
   return { available: true, detail: result.stdout.trim() || result.stderr.trim() || "ok" };
 }
 
+// 前提: process.kill の第2引数 0 は、信号を送らずにプロセスの有無だけを調べる。権限が無い(EPERM)ときは、プロセスはある。
+export function isProcessAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) {
+    return false;
+  }
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (error) {
+    return error?.code === "EPERM";
+  }
+}
+
+const TASKKILL_EXIT_PROCESS_NOT_FOUND = 128;
+
 function looksLikeMissingProcessMessage(text) {
   return /not found|no running instance|cannot find|does not exist|no such process/i.test(text);
 }
@@ -64,13 +79,19 @@ export function terminateProcessTree(pid, options = {}) {
   const killImpl = options.killImpl ?? process.kill.bind(process);
 
   if (platform === "win32") {
+    // 注意: シェルを介さずに呼ぶ。Git Bash 経由だと /PID がパスへ変換され、taskkill が引数を読めずに失敗する。
     const result = runCommandImpl("taskkill", ["/PID", String(pid), "/T", "/F"], {
       cwd: options.cwd,
-      env: options.env
+      env: options.env,
+      shell: false
     });
 
     if (!result.error && result.status === 0) {
       return { attempted: true, delivered: true, method: "taskkill", result };
+    }
+
+    if (!result.error && result.status === TASKKILL_EXIT_PROCESS_NOT_FOUND) {
+      return { attempted: true, delivered: false, method: "taskkill", result };
     }
 
     const combinedOutput = `${result.stderr}\n${result.stdout}`.trim();

@@ -1,3 +1,5 @@
+import { companionCommand, renderTaskGuide } from "./task-guide.mjs";
+
 function severityRank(severity) {
   switch (severity) {
     case "critical":
@@ -99,21 +101,14 @@ function escapeMarkdownCell(value) {
     .trim();
 }
 
-function formatCodexResumeCommand(job) {
-  if (!job?.threadId) {
-    return null;
-  }
-  return `codex resume ${job.threadId}`;
-}
-
 function appendActiveJobsTable(lines, jobs) {
   lines.push("Active jobs:");
   lines.push("| Job | Kind | Status | Phase | Elapsed | Codex Session ID | Summary | Actions |");
   lines.push("| --- | --- | --- | --- | --- | --- | --- | --- |");
   for (const job of jobs) {
-    const actions = [`/codex:status ${job.id}`];
+    const actions = [companionCommand(`status ${job.id}`)];
     if (job.status === "queued" || job.status === "running") {
-      actions.push(`/codex:cancel ${job.id}`);
+      actions.push(companionCommand(`cancel ${job.id}`));
     }
     lines.push(
       `| ${escapeMarkdownCell(job.id)} | ${escapeMarkdownCell(job.kindLabel)} | ${escapeMarkdownCell(job.status)} | ${escapeMarkdownCell(job.phase ?? "")} | ${escapeMarkdownCell(job.elapsed ?? "")} | ${escapeMarkdownCell(job.threadId ?? "")} | ${escapeMarkdownCell(job.summary ?? "")} | ${actions.map((action) => `\`${action}\``).join("<br>")} |`
@@ -136,24 +131,19 @@ function pushJobDetails(lines, job, options = {}) {
     lines.push(`  Duration: ${job.duration}`);
   }
   if (job.threadId) {
-    lines.push(`  Codex session ID: ${job.threadId}`);
+    lines.push(`  会話の番号: ${job.threadId}`);
   }
-  const resumeCommand = formatCodexResumeCommand(job);
-  if (resumeCommand) {
-    lines.push(`  Resume in Codex: ${resumeCommand}`);
+  if (job.errorMessage) {
+    lines.push(`  Error: ${job.errorMessage}`);
   }
   if (job.logFile && options.showLog) {
     lines.push(`  Log: ${job.logFile}`);
   }
   if ((job.status === "queued" || job.status === "running") && options.showCancelHint) {
-    lines.push(`  Cancel: /codex:cancel ${job.id}`);
+    lines.push(`  Cancel: ${companionCommand(`cancel ${job.id}`)}`);
   }
   if (job.status !== "queued" && job.status !== "running" && options.showResultHint) {
-    lines.push(`  Result: /codex:result ${job.id}`);
-  }
-  if (job.status !== "queued" && job.status !== "running" && job.jobClass === "task" && job.write && options.showReviewHint) {
-    lines.push("  Review changes: /codex:review --wait");
-    lines.push("  Stricter review: /codex:adversarial-review --wait");
+    lines.push(`  Result: ${companionCommand(`result ${job.id}`)}`);
   }
   if (job.progressPreview?.length) {
     lines.push("  Progress:");
@@ -387,15 +377,26 @@ export function renderJobStatusReport(job) {
   return `${lines.join("\n").trimEnd()}\n`;
 }
 
+// 結果の最後に付ける、会話の番号と続け方。タスクのジョブは、続けるコマンドの例まで付ける。
+function renderResultTrailer(job, threadId) {
+  if (job.jobClass === "task") {
+    return renderTaskGuide({ ...job, threadId });
+  }
+  if (!threadId) {
+    return "";
+  }
+  return `\n会話の番号: ${threadId}\n`;
+}
+
+function appendTrailer(output, job, threadId) {
+  return `${output}${renderResultTrailer(job, threadId)}`;
+}
+
 export function renderStoredJobResult(job, storedJob) {
   const threadId = storedJob?.threadId ?? job.threadId ?? null;
-  const resumeCommand = threadId ? `codex resume ${threadId}` : null;
   if (isStructuredReviewStoredResult(storedJob) && storedJob?.rendered) {
     const output = storedJob.rendered.endsWith("\n") ? storedJob.rendered : `${storedJob.rendered}\n`;
-    if (!threadId) {
-      return output;
-    }
-    return `${output}\nCodex session ID: ${threadId}\nResume in Codex: ${resumeCommand}\n`;
+    return appendTrailer(output, job, threadId);
   }
 
   const rawOutput =
@@ -404,31 +405,15 @@ export function renderStoredJobResult(job, storedJob) {
     "";
   if (rawOutput) {
     const output = rawOutput.endsWith("\n") ? rawOutput : `${rawOutput}\n`;
-    if (!threadId) {
-      return output;
-    }
-    return `${output}\nCodex session ID: ${threadId}\nResume in Codex: ${resumeCommand}\n`;
+    return appendTrailer(output, job, threadId);
   }
 
   if (storedJob?.rendered) {
     const output = storedJob.rendered.endsWith("\n") ? storedJob.rendered : `${storedJob.rendered}\n`;
-    if (!threadId) {
-      return output;
-    }
-    return `${output}\nCodex session ID: ${threadId}\nResume in Codex: ${resumeCommand}\n`;
+    return appendTrailer(output, job, threadId);
   }
 
-  const lines = [
-    `# ${job.title ?? "Codex Result"}`,
-    "",
-    `Job: ${job.id}`,
-    `Status: ${job.status}`
-  ];
-
-  if (threadId) {
-    lines.push(`Codex session ID: ${threadId}`);
-    lines.push(`Resume in Codex: ${resumeCommand}`);
-  }
+  const lines = [`# ${job.title ?? "Codex Result"}`, "", `Job: ${job.id}`, `Status: ${job.status}`];
 
   if (job.summary) {
     lines.push(`Summary: ${job.summary}`);
@@ -442,16 +427,11 @@ export function renderStoredJobResult(job, storedJob) {
     lines.push("", "No captured result payload was stored for this job.");
   }
 
-  return `${lines.join("\n").trimEnd()}\n`;
+  return appendTrailer(`${lines.join("\n").trimEnd()}\n`, job, threadId);
 }
 
-export function renderCancelReport(job) {
-  const lines = [
-    "# Codex Cancel",
-    "",
-    `Cancelled ${job.id}.`,
-    ""
-  ];
+export function renderCancelReport(job, note = "") {
+  const lines = ["# Codex Cancel", "", note || `Cancelled ${job.id}.`, ""];
 
   if (job.title) {
     lines.push(`- Title: ${job.title}`);
@@ -459,7 +439,7 @@ export function renderCancelReport(job) {
   if (job.summary) {
     lines.push(`- Summary: ${job.summary}`);
   }
-  lines.push("- Check `/codex:status` for the updated queue.");
+  lines.push(`- 状態の確認: ${companionCommand("status")}`);
 
   return `${lines.join("\n").trimEnd()}\n`;
 }
