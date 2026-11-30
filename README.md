@@ -221,7 +221,7 @@ claude-dir = "~/.claude-personal"
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルの窓で agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写したもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`opencode2_credit.py`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルの窓で agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写したもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
@@ -276,6 +276,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 | ファイル | 内容 | 呼ぶ者 |
 |---|---|---|
 | `scripts/luna.sh` | Codexの `gpt-6-luna` を、読み取り専用で呼ぶ。会話を保存し、同じ会話に続けて聞ける | 参謀長・総合レビュー員・文章チェック員(`codex` の目印の中) |
+| `scripts/opencode2_credit.py` | opencode2 に登録した Anthropic の API の残高を、web で見た残高を基準にした台帳から概算する(`set` と `status`) | スキル `opencode2-usage` を使う者 |
 
 ## 読むファイルの表
 

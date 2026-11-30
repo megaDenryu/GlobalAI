@@ -97,6 +97,23 @@ cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claud
 
 `-c` と `-s` を付けない `run` は、毎回新しいセッションで始まり、前の実行の記憶を持たない。続きの言葉は、必ず `-s <sessionID>` を付けて同じセッションへ出す。セッションをまたいで残したい決まりは、作業フォルダのファイル(`AGENTS.md` など)に置く。
 
+## 費用と残高を調べる
+
+Anthropic に、残高を読む公式の API は見つからなかった(資料)。残高が見られるのは、Console の Billing ページだけである。そこで、web の画面で見た残高を台帳に基準として書き、opencode2 が使った費用を引いて、概算する。仕組みは `{GlobalAI}/scripts/opencode2_credit.py` である(確かめた)。
+
+```bash
+python -I {GlobalAI}/scripts/opencode2_credit.py status          # 概算の残高を見る
+python -I {GlobalAI}/scripts/opencode2_credit.py status --json   # 機械で読む
+python -I {GlobalAI}/scripts/opencode2_credit.py set --bucket "<口の名前>=<web の残高>[@<期限>]" ...   # 基準を書き直す
+```
+
+- 費用は、`opencode2 stats` の値(opencode がトークン数と単価から出した推定)で、請求額そのものではない。opencode2 を通さない Anthropic の使い方は数えられない。
+- 台帳は `~/.local/share/opencode/credit-ledger.json` にある。アカウントの金額なので、リポジトリには置かない。
+- プロモーションのクレジットのように口が複数あるときは、`--bucket` を口の数だけ書く。期限は時差付きの ISO 形式(例: `2026-12-01T09:00+09:00`)で書く。期限の早い口から減るものとして概算する(この順は確かめていない)。
+- 期限が切れた口があると、`status` が注意を出す。その口の使い切れなかった分は消える。web の残高を見て、`set` し直す。
+- 数字がずれてきたときも、web の残高で `set` し直す。
+- 1回の仕事の費用は、`run --format json` の出力の `step_finish` の `part.cost` を足して取れる。通算は `opencode2 stats --days 0 --cost --json`(`--days 0` は今日)である。
+
 ## 権限は既定で全許可である(最重要)
 
 `--auto` を付けなくても、既定の `build` エージェントは、ファイルの作成とシェルの実行を、確認なしでできた(確かめた。`opencode2 debug agents` の `build` は、全操作を allow している)。Windows では、シェルは PowerShell で動いた。
