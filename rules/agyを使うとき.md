@@ -3,7 +3,7 @@
   <type>global</type>
   <name>agyを使うとき</name>
   <feature>agy</feature>
-  <when_to_use>agy(Antigravity CLI)へ委譲するときに従う。単純・機械的な大量作業の委譲と、同時に動かす agy の数を定める。</when_to_use>
+  <when_to_use>agy(Antigravity CLI)へ委譲するときに従う。単純・機械的な大量作業の委譲と、同時に動かしてよい agy の数を定める。</when_to_use>
 </rule>
 ```
 
