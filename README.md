@@ -63,6 +63,7 @@
 | [jimbo-update](skills/jimbo-update.md) | `global` | `jimbo-update` | Jimboの更新運用。 |
 | [jimbo-watch](skills/jimbo-watch.md) | `global` | `jimbo-watch` | エージェント間の新着待機。 |
 | [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
+| [opencode2の使い方](skills/opencode2の使い方.md) | `global` | `opencode2-usage` | opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼ぶときの使い方。 |
 | [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。 |
 | [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りないAPI（関数・設定項目）を足すときに必ず参照する。 |
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |

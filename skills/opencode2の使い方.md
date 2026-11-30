@@ -1,0 +1,134 @@
+```xml
+<skill>
+  <type>global</type>
+  <name>opencode2-usage</name>
+  <when_to_use>opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼んで仕事を任せるときの使い方。インストール・更新、API キーの登録、モデルの選び方、セッションを保って再質問する対話実行の呼び方と出力の読み方、権限が既定で全許可であることへの備え、Claude モデルで使うときの注意まで。opencode2 を呼ぶとき、更新するとき、認証や起動で失敗したときに使う。</when_to_use>
+</skill>
+```
+
+## 内容
+
+# opencode2 の使い方
+
+この文書の「確かめた」は、v2.4.3 を実機で動かして確かめたことを指す。「資料」は、ネットの資料から書いたもので、実機では確かめていない。
+
+opencode2 とは、OpenCode v2 のコマンドである。`opencode` と `opencode2` は同じ実体(npm パッケージ `@opencode/cli`)を指す。モデルへ依頼を出し、ファイルの読み書きとシェルの実行をさせる。呼ぶ側が Claude Code のサブエージェントなら、Bash から `opencode2 run` を呼ぶ。
+
+## 入れる・更新する
+
+- 版は `opencode2 --version` で見る。最新は `npm view @opencode/cli version` で見る。
+- 更新は、入っている場所を指定して入れ直す。入れ場所は、`opencode2` の実体のラッパー(`Get-Command opencode2` の `Source`)と同じフォルダにする。この PC では `C:\Program Files\nodejs` だった。
+
+  ```powershell
+  npm install -g @opencode/cli@latest --prefix "C:\Program Files\nodejs"
+  ```
+
+- `--prefix` を付けずに `-g` だけで入れると、`npm config get prefix` の指す別のフォルダへ入り、古い版が優先されたままになる(確かめた)。
+- `opencode2 upgrade` という自己更新のサブコマンドもある。npm で入れた版に効くかは確かめていない。
+
+## API キーを登録する
+
+キーは、チャットに貼らない。人間が自分のターミナルで入力する(Claude Code のセッションでは、プロンプトに `! ` を付けて打つ)。
+
+```
+opencode2 auth login anthropic --method key
+```
+
+- `opencode2 auth list` で登録を見る。`stored` は保存済み、`environment` は環境変数での接続である。環境変数の接続は `auth logout` で消せない。変数を unset する。
+- 保存済みと環境変数の両方があれば、保存済みが優先される(資料)。
+- やり直すときは `opencode2 auth logout` の後で、もう一度 `login` する。`invalid x-api-key` が出たら、貼り付けの失敗(前後の空白や欠け)をまず疑う。この PC では、登録し直しで直った(確かめた)。
+- 保存先は SQLite(`opencode2 debug paths` の `db`)である。直接は触らない。
+- 環境変数 `ANTHROPIC_API_KEY` で渡すなら、バックグラウンドのサーバーが読む必要があるので、`opencode2 service set env` を使う(資料)。`auth login` のほうが簡単である。
+- 資格情報は、AI の画面に出さない。`opencode2 auth export` は秘密を含む JSON を出すので、AI は実行しない。
+
+## モデルを選ぶ
+
+- 一覧は `opencode2 models` である。形式は `provider/model` で、変種を付けるなら `provider/model#variant` である。Anthropic は `anthropic/claude-opus-5-5`、`anthropic/claude-sonnet-5-5`、`anthropic/claude-haiku-5-5` などが並ぶ(確かめた)。`-fast` の付く名前もある。
+- 1回ごとの指定は `-m` である。既定のモデルは設定ファイルの `model` で決める(資料)。
+- 使い分けの目安は、疎通の確認と軽い仕事に Haiku、ふつうの実装に Sonnet、深い推論が要る仕事に Opus である(資料の一般論。この PC での実測ではない)。
+
+## 対話実行で呼ぶ(サブエージェントの使い方)
+
+対話実行とは、返ってきた出力に疑問があったとき、同じ相手へ、文脈を保ったまま再質問できる使い方のことである(オーナーの決定)。1回聞いて終わりで文脈が切れる一発勝負の使い方を、この文書は勧めない。呼ぶ側は、最初の呼び出しで、セッションの ID を必ず控え、疑問があれば同じセッションへ再質問する。
+
+最初の呼び出し(セッションができる):
+
+```bash
+cd <作業するフォルダ> && opencode2 run -m anthropic/claude-sonnet-5-5 --format json --title "<題>" "<依頼>"
+```
+
+出力の各行にある `sessionID`(`ses_...`)を控える。再質問は、同じ ID を `-s` で指定する(確かめた。前の質問と自分の答えを覚えていた):
+
+```bash
+cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claude-sonnet-5-5 --format json "<再質問>"
+```
+
+- セッションは作業フォルダ(プロジェクト)ごとに持つ。再質問は、最初と同じフォルダから呼ぶ。`opencode2 session list` で、そのフォルダのセッションを新しい順に見られる。
+- 直前のセッションを続けるだけなら `-c` でもよい。並列に複数を動かすときは、取り違えないよう `-s` で ID を指定する。
+- 分岐して試したいときは `--fork` を付ける。元の文脈を壊さずに、別の質問ができる。
+- `--archived` は付けない。一覧から隠れ、再質問の相手を探しにくくなる。使い捨てと決めた実行だけに付ける。
+
+| フラグ | 意味 |
+|---|---|
+| `-m provider/model` | モデル。付けないと設定の既定になる |
+| `--format json` | 出力を JSON の行にする。機械で読むなら必ず付ける |
+| `--archived` | セッションを一覧から隠す。使い捨ての実行用で、対話実行では付けない |
+| `--title` | セッションの題。あとで探しやすい名を付ける |
+| `-c` / `-s <id>` | 直前のセッション / 指定したセッションを続ける。再質問に使う |
+| `--fork` | 続ける前にセッションを分岐する |
+| `-w [名前]` | 新しい git worktree でセッションを始める |
+| `-f <ファイル>` | ファイルを添付する。長い依頼文はこれで渡す |
+| `--agent <名前>` | エージェントを選ぶ。一覧は `opencode2 debug agents` |
+| `--auto` | 明示的に拒否していない権限を自動で承認する |
+| `--thinking` | 思考のブロックを出す |
+
+### 出力の読み方(確かめた)
+
+- 既定の出力は、人間向けで、色の制御文字が混じる。機械で読むなら `--format json` を使う。
+- JSON は1行1イベントである。`type` が `text` の行の `part.text` が返答の本文で、`step_finish` の行の `part.cost` と `part.tokens`(入力・出力・キャッシュの読み書き)が費用になる。
+- 終了コードは、成功で 0 だった。認証の失敗(`invalid x-api-key`)などのエラーは、標準出力に `Error:` で出る。終了コードで判定せず、出力の `Error:` も見る。失敗のときの終了コードは確かめていない。
+
+### 文脈の持ち方
+
+`-c` と `-s` を付けない `run` は、毎回新しいセッションで始まり、前の実行の記憶を持たない。続きの質問は、必ず `-s <sessionID>` を付けて同じセッションへ出す。セッションをまたいで残したい決まりは、作業フォルダのファイル(`AGENTS.md` など)に置く。
+
+## 権限は既定で全許可である(最重要)
+
+`--auto` を付けなくても、既定の `build` エージェントは、ファイルの作成とシェルの実行を、確認なしでできた(確かめた。`opencode2 debug agents` の `build` は、全操作を allow している)。Windows では、シェルは PowerShell で動いた。
+
+つまり、`run` を呼ぶことは、そのフォルダで任意のコマンドを許すことと同じである。次を守る。
+
+- 作業用のフォルダか git worktree(`-w`)で走らせる。大事なものがあるフォルダの直下では走らせない。
+- 依頼文に「読み取り専用で」と書いても、道具は制限されない。制限は、権限の設定か、読み取り専用のエージェントで行う(資料)。
+- 走らせる前に作業ツリーをきれいにし、走らせた後に `git status` と `git diff --stat` で、何が変わったかを自分で確かめる。モデルの「やりました」の報告を信じない。
+- 権限は、OS の隔離ではない。機密のあるリポジトリや無人の実行は、コンテナか VM で隔離する(資料)。
+- 権限の設定は `permission` に `allow` / `ask` / `deny` で書く(資料の例)。`bash` はコマンドごとに決められる。`ask` にした操作は、`run` の中では人間が答えにくい。`ask` のときの `run` の動きは確かめていない。
+
+## 設定の場所と、気付いた点
+
+- 設定フォルダは `opencode2 debug paths` の `config`、設定の読み込み元は `opencode2 debug config` で見る。
+- 設定に `mcp` のサーバーを書くと、そのツールの定義が、使っていなくても毎回の文脈に載る(資料)。この PC で、MCP を3つ設定した状態の最小の依頼でも、キャッシュの読みが約 29,000 トークンあった(確かめた)。軽い仕事に呼ぶなら、使わない MCP は外す。
+- 旧版(v1)と v2 は、設定のスキーマが違う。ネットの設定例は、公開の日付と版を確かめてから使う(資料)。
+- opencode は、プロジェクトの `AGENTS.md` を読み、無ければ `CLAUDE.md` を読む(資料)。このため、Claude Code 用の `CLAUDE.md` が、opencode にも効く可能性がある。`@` での読み込みは効かない(資料)。
+
+## Claude モデルで使うときの注意
+
+- 同じ依頼でも、モデルで結果が大きく変わる。うまくいかないときは、設定より先にモデルを替えて比べる(資料)。
+- 長い依頼や大きな文脈では、キャッシュが効くよう、同じ前置きを同じ順で渡す。`input` が小さく `cache.read` が大きいのは、キャッシュが効いている印である(確かめた)。
+- 返ってきた結果は、型検査・テスト・lint などの決まったコマンドで確かめる。モデルの報告より、端末の成功表示を証拠にする(資料)。
+- 実装の依頼には、範囲を限る文を入れる(例: 「関係のないコードは直さない」)。
+- 並列に走らせるときは、会話は別でもファイルは共有される。同じファイルを同時に編集させない。worktree を分ける(資料)。
+
+## 起動テストの手順
+
+1. `opencode2 --version`
+2. `opencode2 auth list` で `Anthropic ... stored` を確かめる
+3. `opencode2 run -m anthropic/claude-haiku-5-5 "「疎通OK」とだけ返して"` で返答を確かめる
+
+`invalid x-api-key` なら、キーを登録し直す。
+
+## 参考
+
+- [OpenCode のプロバイダー(v2)](https://opencode.ai/v2/docs/cli/providers)
+- [OpenCode CLI in Practice](https://www.glukhov.org/ai-devtools/opencode/opencode-cli-in-practice/)
+- [How I Use opencode](https://ridakaddir.com/blog/post/opencode-best-practices-switching-from-claude-code/)
