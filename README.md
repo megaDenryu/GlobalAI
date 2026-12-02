@@ -64,7 +64,7 @@
 | [jimbo-watch](skills/jimbo-watch.md) | `global` | `jimbo-watch` | エージェント間の新着待機。 |
 | [mcp-server-design](skills/mcp-server-design.md) | `global` | `mcp-server-design` | MCPサーバー設計。 |
 | [opencode2の使い方](skills/opencode2の使い方.md) | `global`(目印 `opencode`) | `opencode2-usage` | opencode2(OpenCode v2 の CLI)を、サブエージェントや Bash から呼ぶときの使い方。 |
-| [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。 |
+| [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。画面の製品評価のラウンドを含む。 |
 | [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りないAPI（関数・設定項目）を足すときに必ず参照する。 |
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
 | [ローラー検査](skills/ローラー検査.md) | `global` | `roller-inspection` | リポジトリ全域を区画へ分け、観点別の検査員で既存コードを調べ、報告と検査済みの範囲を台帳へ残す周回の手順。 |
@@ -126,6 +126,7 @@
 | [総合レビュー員](agents/総合レビュー員.md) | `global` | `総合レビュー員` | 観点ごとの検査員と並べて1体起動し、差分の外への変更影響、依頼の解釈、目的適合、観点をまたぐ整合、設計と工程、マージの見立てを調べる読み取り専任の検査員 |
 | [行数と分割の質チェック員](agents/行数と分割の質チェック員.md) | `global` | `行数と分割の質チェック員` | 1ファイル100行の原則と、分けたファイルが責務を所有するかを検査する読み取り専任の役 |
 | [設計正本整合チェック員](agents/設計正本整合チェック員.md) | `global` | `設計正本整合チェック員` | 親が指定した設計正本の判断・既定値・方法・不変条件と、実装の対応を調べる読み取り専任の検査員 |
+| [製品評価員](agents/製品評価員.md) | `global` | `製品評価員` | 画面を場面ごとに撮った画像を読み、与えられた1つの立場からデザイン・UI・UX の製品評価を書く読み取り専任の役(Opus 5.5・effort medium)。流れはスキル `product-audit` の「画面の製品評価のラウンド」にある |
 
 ### opencodeのエージェント
 
