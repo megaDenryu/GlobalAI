@@ -51,6 +51,7 @@
 | [訳語の選び方](skills/訳語の選び方.md) | `global` | `translation-choice` | 英語を日本語の識別子・文章へ訳すときと、新しい語を足すときの注意。 |
 | [説明の組み立て](skills/説明の組み立て.md) | `global` | `explanation-structure` | ユーザーへ仕組み・問題・判断を説明するときの格言。 |
 | [GitHubのやり取り](skills/GitHubのやり取り.md) | `global` | `github-communication` | issueとPull Requestの書き方・返信・完了報告についての知識。 |
+| [議論と資料の表現手段](skills/議論と資料の表現手段.md) | `global` | `discussion-materials` | オーナーと設計を議論するとき、議論の資料や画面の仕様書を作るとき、外部の AI(Gemini)と議論するとき |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
 | [日本語のリネームの流れ](skills/日本語のリネームの流れ.md) | `global`(目印 `agy`) | `japanese-rename-flow` | 既存のコードの日本語の識別子とコメントを、ファイルごとに検査して付け替える流れ。 |
 | [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
