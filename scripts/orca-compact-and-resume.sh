@@ -7,6 +7,8 @@
 #
 # まだ実機で確かめていない(スキル orca-self-compact の「試して分かったこと」を参照)。
 set -u
+# Git Bash(MSYS)は、Windows のプログラムへ渡す引数の `/compact` をパスと見なして `C:/Program Files/Git/compact` に書き換える(2026-12-03 に起きた)。書き換えを止める
+export MSYS_NO_PATHCONV=1 MSYS2_ARG_CONV_EXCL="*"
 
 resume_file="${1:-}"
 pane="${ORCA_TERMINAL_HANDLE:-}"
