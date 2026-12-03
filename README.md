@@ -39,6 +39,7 @@
 | [確かめ方を選ぶ](skills/確かめ方を選ぶ.md) | `global` | `verification-method-selection` | 委譲先に確かめを指示するとき、確かめ方(テスト・型検査・ブラウザ操作・スクリーンショット)を選ぶときと、Windows でコマンドを走らせる指示を書くときに使う |
 | [差分を検収する](skills/差分を検収する.md) | `global` | `diff-review` | サブエージェントの成果物の差分を検収するとき、実装の途中から検査を並走させるとき、観点ごとの検査員を選ぶときに使う |
 | [止まったサブエージェントを扱う](skills/止まったサブエージェントを扱う.md) | `global` | `agent-recovery` | サブエージェントが無言で止まったとき、モデルを変えたいとき、同じサブエージェントを長く使い続けたくないときに使う |
+| [Orcaで自分をコンパクトする](skills/Orcaで自分をコンパクトする.md) | `global` | `orca-self-compact` | メインセッションが、作業の区切りで自分の文脈を小さくしたいとき、Orca のペインで動いている場合だけ使う |
 | [AI開発の教育と知識継承](skills/AI開発の教育と知識継承.md) | `global` | `ai-dev-education` | 不完全な要求に向き合う開発AIの知的態度と、学びを別セッション・別エージェントへ伝える考え方。 |
 | [文章規範の全文](skills/文章規範の全文.md) | `global` | `doc-writing` | 文章規範の全文。 |
 | [層の役割語彙](skills/層の役割語彙.md) | `global` | `layer-roles` | レイヤー役割規約。 |
@@ -312,6 +313,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 |---|---|---|
 | `scripts/luna.sh` | Codexの `gpt-6-luna` を、読み取り専用で呼ぶ。会話を保存し、同じ会話に続けて聞ける | 参謀長・総合レビュー員・文章チェック員(`codex` の目印の中) |
 | `scripts/opencode2_credit.py` | opencode2 に登録した Anthropic の API の残高を、web で見た残高を基準にした台帳から概算する(`set` と `status`) | スキル `opencode2-usage` を使う者 |
+| `scripts/orca-compact-and-resume.sh` | 自分の Orca のペインへ、応答の終わりを待って `/compact` を送り、続けて再開の指示を送る | スキル `orca-self-compact` を使う者 |
 
 ## 読むファイルの表
 
