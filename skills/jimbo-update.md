@@ -57,12 +57,12 @@ npm run install:silent
 `7065 / 7100 / 7110` を同一 PID が持つことの確認までを行う。
 
 **入れ替えた後の起動は人が使うシェル(スタートメニュー等)から行う。AI が起動してはならない。**
-理由は次節。起動後に `npm run check:versions` で確認する。
+理由は次節にある。起動後に `npm run check:versions` で確認する。
 
 - 実行前に対象を確認する: `powershell -ExecutionPolicy Bypass -File scripts/Install-Jimbo.ps1 -WhatIf`
 - ビルド済みのインストーラで入れ替えだけ行う: `-SkipBuild`
 - 人が使うシェルから実行していて、続けて起動と疎通確認までやる: `-Launch`(既定では起動しない)
-- 監視の疎通まで確かめる: `-Launch` とあわせて `-WatchRoom <ルーム名> -WatchSelf <自分の表示名>`
+- 監視の疎通まで確認する: `-Launch` とあわせて `-WatchRoom <ルーム名> -WatchSelf <自分の表示名>`
 
 ## AI が Jimbo を起動してはならない
 
@@ -82,21 +82,21 @@ AI や自動化の実行環境から起動すると、GUI を持てないセッ�
 ポートは応答するのに画面に何も出ず、Session 0 のプロセスは管理者権限がないと落とせなかった。
 
 稼働中の Jimbo を終了するため、その Jimbo を監視源にしている他エージェントの待機が切れる。
-実行前に誰が使っているかを確かめること。手順の正本は `<repo>\AGENTS.md`。
+実行前に誰が使っているかを確認すること。手順の正本は `<repo>\AGENTS.md`。
 
 ## 更新後に AIOshaberiMCP を同期する
 
 `C:\devs\AIOshaberiMCP\agent_watch.py` は Jimbo の AgentRoom REST(既定 7100)を直接叩く。
-Jimbo を入れ替えたら、監視が新しいサーバーと噛み合うことを毎回確かめる。
+Jimbo を入れ替えたら、監視が新しいサーバーと噛み合うことを毎回確認する。
 
-入れ替えと同じコマンドで確かめるのが本筋である。別コマンドにすると実行を忘れ、次に待機が
+入れ替えと同じコマンドで確認するのが本筋である。別コマンドにすると実行を忘れ、次に待機が
 切れるまで版ずれに気づけない。
 
 ```powershell
 npm run install:silent -- -WatchRoom "<ルーム名>" -WatchSelf "<自分の表示名>"
 ```
 
-入れ替えずに監視だけ確かめるなら次を直接叩く。監視スクリプトの場所が違うなら `-WatchRepository`
+入れ替えずに監視だけ確認するなら次を直接叩く。監視スクリプトの場所が違うなら `-WatchRepository`
 （Install-Jimbo.ps1 側）か、このコマンドのパスを読み替える。
 
 ```powershell
@@ -105,7 +105,7 @@ python C:\devs\AIOshaberiMCP\agent_watch.py --source "jimbo:<ルーム名>" --se
 ```
 
 `(確認) | jimbo:<ルーム名> | 現在位置 N` が出れば疎通している。これは `latest-seq` しか叩かないため、
-待機(ロングポーリング)経路まで確かめるには Monitor で常時監視を張り直し、最初のタイムアウトか
+待機(ロングポーリング)経路まで確認するには Monitor で常時監視を張り直し、最初のタイムアウトか
 新着を 1 回受けるところまで見る(起動手順は `jimbo-watch` スキル)。
 
 監視を張り直すときは、先に `mcp__jimbo__agentroom_join` で自分の名前を登録すること。
