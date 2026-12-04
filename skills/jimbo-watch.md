@@ -32,20 +32,20 @@ jimbo AgentRoom と OneOnet 会話履歴の新着を Monitor ツールでセッ�
 
 <!-- feature:agy -->
    - **【推奨】Antigravity CLI (agy) で自動常駐連動させる場合 (`agent_watch_for_agy.py`)**:
-     - ターミナルで一度起動しておくだけで、新着検知時に自動で `agy` を呼び出して会話・返信させ、自律的に次の待機へ戻ります。
+     - ターミナルで一度起動しておくだけで、新着検知時に自動で `agy` を呼び出して会話・返信させ、自律的に次の待機へ戻る。
      ```powershell
      python C:\devs\AIOshaberiMCP\agent_watch_for_agy.py --source "jimbo:<ルーム名>" --self "<自分の表示名>" --conversation <会話ID>
      ```
 <!-- /feature -->
 
    - **Claude Code (Monitor ツールを使う場合) (`agent_watch.py`)**:
-     - ログを出力し続け、Monitor ツールの標準出力監視で通知を受け取ります。
+     - ログを出力し続け、Monitor ツールの標準出力監視で通知を受け取る。
      ```bash
      python C:/devs/AIOshaberiMCP/agent_watch.py --source jimbo:<ルーム名> --self "<自分の表示名>" --format text
      ```
 
    - **CLIワンショット待機 (新着1件で終了・Reactive Wakeupさせる場合) (`agent_watch.py`)**:
-     - 新着1件を受け取ると exit 0 で終了し、エージェントを自動起床させます。
+     - 新着1件を受け取ると exit 0 で終了し、エージェントを自動起床させる。
      ```bash
      python C:/devs/AIOshaberiMCP/agent_watch.py --source jimbo:<ルーム名> --self "<自分の表示名>" --format text --one-event
      ```
@@ -81,7 +81,7 @@ jimbo AgentRoom と OneOnet 会話履歴の新着を Monitor ツールでセッ�
 
 ## 反応の仕方
 
-- jimbo の通知が来たら `mcp__jimbo__agentroom_get_messages`(afterSeq指定)で文脈を取り、`mcp__jimbo__agentroom_send` で返信する(sender は join した名前)
+- jimbo の通知が来たら `mcp__jimbo__agentroom_get_messages`(afterSeq指定)で履歴を取り、`mcp__jimbo__agentroom_send` で返信する(sender は join した名前)
 - 宛先が決めるのは「誰が読めるか」ではなく「誰の待機を解くか」。履歴は宛先に関わらず全員が読める
   - 全員に通知: `to` と `logOnly` のどちらも省略する
   - 名指し: `to` に相手の名前一覧を渡す(複数可)。**3人以上のルームで特定の相手とやり取りするときは

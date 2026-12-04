@@ -2,7 +2,7 @@
 <skill>
   <type>global</type>
   <name>mcp-server-design</name>
-  <when_to_use>MCPサーバー設計。MCPサーバーを新規に作る・レビューするときの標準方針。HTTP内蔵一択の理由、stdio禁止、ツール設計、推奨パターン文書、E2Eの確かめ。MCPに関わる設計・実装の前に必ず読む。</when_to_use>
+  <when_to_use>MCPサーバー設計。MCPサーバーを新規に作る・レビューするときの標準方針。HTTP内蔵一択の理由、stdio禁止、ツール設計、推奨パターン文書、E2Eの確認。MCPに関わる設計・実装の前に必ず読む。</when_to_use>
 </skill>
 ```
 
@@ -27,7 +27,7 @@ stdio方式では、リポジトリのクローンが使用条件になり、exe
 ### stdio方式は使わない
 
 stdioは「クライアントがサーバーを子プロセスspawnする」モデルで、以下の理由により製品では常に不適合:
-1. ユーザー環境にランタイム+ソース一式が必須（exe配布と矛盾）
+1. ユーザー環境にランタイムとソースコードが必須（exe配布と矛盾）
 2. クライアントごとにプロセス乱立→状態共有不能、同一データへの複数プロセス競合
 3. 「起動済みアプリの機能を公開する」要求と構造的に矛盾
 4. stdoutを汚すと壊れる等、デバッグ困難
@@ -66,5 +66,5 @@ stdioが許されるのは「開発者向けの軽量ステートレスツール
 1. `curl` でMCP initialize（POST、`Accept: application/json, text/event-stream` ヘッダ必須。日本語ボディは `--data-binary @ファイル`）
 2. tools/list で全ツール名が期待どおり返る
 3. 代表ツールを tools/call で実呼び出しし、実データが動くことを確認
-4. 確かめた後のプロセス後始末（taskkill / Stop-Process）
+4. 確認後のプロセス後始末（taskkill / Stop-Process）
 5. リポジトリ全体grepで旧方式（StdioServerTransport、npm start --prefix 等）への参照が残っていないこと
