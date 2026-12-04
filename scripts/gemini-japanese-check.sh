@@ -44,7 +44,7 @@ TIMEOUT="${GEMINI_TIMEOUT:-7200}"
 source "$(dirname "$0")/agy-one-at-a-time.sh"
 agy_lock_acquire "gemini-japanese-check ${ROOT}"
 
-RULES_TEXT="${JAPANESE_CHECK_RULES_TEXT:-${GLOBALAI}/rules/命名.md の「日本語プログラミングの目的」「操作の言葉と役割の言葉」「日本語命名の質」「日本語の名前のよくある失敗の要因」、${GLOBALAI}/rules/文章と語.md の「呼称と語の選択」「文章規範」}"
+RULES_TEXT="${JAPANESE_CHECK_RULES_TEXT:-${GLOBALAI}/rules/命名.md の「日本語プログラミングの目的」「操作の言葉と役割の言葉」「日本語命名の受理条件」「日本語命名の質」「日本語の名前のよくある失敗の要因」、${GLOBALAI}/rules/文章と語.md の「呼称と語の選択」「文章規範」}"
 DEPRECATED_TEXT="${JAPANESE_CHECK_DEPRECATED_TEXT:-${GLOBALAI}/data/deprecated_words.csv}"
 GLOSSARY_TEXT="${JAPANESE_CHECK_GLOSSARY_TEXT:-}"
 
