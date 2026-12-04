@@ -6,6 +6,9 @@
 指摘を受けて続いている応答(stop_hook_active が真)は検査しない。指摘を1回で終わらせるためである。
 失敗したときは Claude を止めずに通し、記録へ書く。判定役が壊れているあいだ Claude が
 止まれなくなるのを防ぐためである。
+ただし、共通の一覧が無いときだけは、終了コード 2 で Claude に知らせ、一覧を自分で読ませる。
+知らせずに通すと、共通の語を1つも見ない検査が通ったように見えるためである。2回目の停止は
+stop_hook_active で検査しないので、知らせは1回で終わる。
 """
 import json
 import sys
@@ -18,7 +21,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 
 from jevの判定 import apiキーを読む, 判定する, 判定Result  # noqa: E402
 from 応答の取り出し import 直前の応答を読む  # noqa: E402
-from 語の照合 import 一覧をそろえる, 出現を拾う  # noqa: E402
+from 語の照合 import 一覧をそろえる, 共通の一覧が無いError, 出現を拾う  # noqa: E402
 
 記録置き場 = Path.home() / ".claude" / "非推奨語の検査の記録"
 一度に判定する上限 = 16
@@ -86,6 +89,11 @@ def main() -> None:
     try:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
         指示 = 検査する(hookの入力)
+    except 共通の一覧が無いError as 誤り:
+        記録へ書く("失敗.jsonl", {"例外": str(誤り)})
+        sys.stderr.reconfigure(encoding="utf-8")
+        print(f"非推奨語の検査を行えなかった: {誤り}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
+        sys.exit(2)
     except Exception:
         記録へ書く("失敗.jsonl", {"例外": traceback.format_exc()})
         return

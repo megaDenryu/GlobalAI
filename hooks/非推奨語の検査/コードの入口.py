@@ -3,6 +3,7 @@
 流れは応答の検査(入口.py)と同じで、1段目で一覧の語を機械的に拾い、拾えたときだけ2段目で Jev に判定させる。
 書き足した行だけを見るため、直した後の書き込みで同じ指摘が繰り返されることは無い。
 失敗したときは Claude を止めずに通し、記録へ書く。
+ただし、共通の一覧が無いときだけは、終了コード 2 で Claude に知らせ、一覧を自分で読ませる。
 """
 import json
 import sys
@@ -16,7 +17,7 @@ sys.path.insert(0, str(Path(__file__).parent))
 from jevの判定 import apiキーを読む, 判定する, 判定Result  # noqa: E402
 from 入口 import 記録へ書く, 一度に判定する上限  # noqa: E402
 from 書き足した行の取り出し import 書き足した行, 書き足した行を読む  # noqa: E402
-from 語の照合 import 一覧をそろえる, 出現を拾う  # noqa: E402
+from 語の照合 import 一覧をそろえる, 共通の一覧が無いError, 出現を拾う  # noqa: E402
 
 
 def 直しの指示を作る(書いた: 書き足した行, 直す判定: list[判定Result]) -> str:
@@ -65,6 +66,11 @@ def main() -> None:
     try:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
         指示 = 検査する(hookの入力)
+    except 共通の一覧が無いError as 誤り:
+        記録へ書く("失敗.jsonl", {"hook": "コード", "例外": str(誤り)})
+        sys.stderr.reconfigure(encoding="utf-8")
+        print(f"非推奨語の検査を行えなかった: {誤り}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
+        sys.exit(2)
     except Exception:
         記録へ書く("失敗.jsonl", {"hook": "コード", "例外": traceback.format_exc()})
         return
