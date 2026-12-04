@@ -5,6 +5,8 @@
   python <GlobalAI のフォルダ>/scripts/gemini-japanese-ledger.py targets --ledger <CSV> [--ext rs,ts,tsx,slang,py] [<パス>...]
   python <GlobalAI のフォルダ>/scripts/gemini-japanese-ledger.py record  --ledger <CSV> <ファイル>...
   python <GlobalAI のフォルダ>/scripts/gemini-japanese-ledger.py prune   --ledger <CSV>
+  python <GlobalAI のフォルダ>/scripts/gemini-japanese-ledger.py skip    --ledger <CSV> --reason <理由> <ファイル>...
+  python <GlobalAI のフォルダ>/scripts/gemini-japanese-ledger.py skipped --ledger <CSV>
 
 何のための記録か:
   Gemini にリポジトリ全域の日本語を書き換えさせる作業(ローラー)は長く、途中で止まると、どのファイルまで済んだか分からなくなる。
@@ -13,6 +15,11 @@
 
 CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリポジトリのルートからの相対パス(/ 区切り)、日付は YYYY-MM-DD。パスで並べる。
 指紋はコミット済みの内容(git ls-files -s の値)であり、作業ツリーの未コミットの変更は見ない。記録はコミットの後に行う。
+
+飛ばした一覧:
+  Gemini を使えない環境で書き換えを飛ばしたファイルを、台帳と同じフォルダの `<台帳の名前>の飛ばしたもの.csv` に残す(skip)。
+  見出しは `パス,日付,理由`。record でファイルを記録すると、そのファイルは飛ばした一覧から消える(対処済みの消し込み)。
+  まだ対処していないものは skipped で出す。一覧が空なら、飛ばしたものは全部対処済みである。
 """
 
 import argparse
@@ -23,6 +30,7 @@ import sys
 from pathlib import Path
 
 見出し = ["パス", "指紋", "日付"]
+飛ばした一覧の見出し = ["パス", "日付", "理由"]
 既定の拡張子 = "rs,ts,tsx,slang,py"
 ログの頭 = "[gemini-japanese-ledger]"
 
@@ -98,6 +106,29 @@ def 台帳を書く(台帳のパス: Path, 台帳: dict[str, tuple[str, str]]) -
             書き手.writerow([パス, *台帳[パス]])
 
 
+def 飛ばした一覧のパス(台帳のパス: Path) -> Path:
+    """台帳と同じフォルダに置く、飛ばしたファイルの一覧のパス。台帳から決まるので、引数で渡し忘れることがない。"""
+    return 台帳のパス.with_name(台帳のパス.stem + "の飛ばしたもの.csv")
+
+
+def 飛ばした一覧を読む(一覧のパス: Path) -> dict[str, tuple[str, str]]:
+    if not 一覧のパス.exists():
+        return {}
+    with 一覧のパス.open(encoding="utf-8", newline="") as f:
+        読み手 = csv.reader(f)
+        next(読み手, None)
+        return {行[0]: (行[1], 行[2]) for 行 in 読み手 if len(行) >= 3}
+
+
+def 飛ばした一覧を書く(一覧のパス: Path, 一覧: dict[str, tuple[str, str]]) -> None:
+    一覧のパス.parent.mkdir(parents=True, exist_ok=True)
+    with 一覧のパス.open("w", encoding="utf-8", newline="") as f:
+        書き手 = csv.writer(f, lineterminator="\n")
+        書き手.writerow(飛ばした一覧の見出し)
+        for パス in sorted(一覧):
+            書き手.writerow([パス, *一覧[パス]])
+
+
 def 件数を出す(説明: str, 件数: int) -> None:
     sys.stderr.write(f"{ログの頭} {説明} {件数} 件\n")
 
@@ -136,6 +167,7 @@ def record(引数: argparse.Namespace) -> int:
     今日 = datetime.date.today().isoformat()
     記録した = 0
     拒んだ = 0
+    記録したパス: set[str] = set()
     for パス in 対象のファイルを選ぶ(指紋表, 拡張子の集合(引数.ext), []):
         if not any(パスの下に当たるか(パス, b) for b in 基点):
             continue
@@ -144,6 +176,7 @@ def record(引数: argparse.Namespace) -> int:
             拒んだ += 1
             continue
         台帳[パス] = (指紋表[パス], 今日)
+        記録したパス.add(パス)
         記録した += 1
     # ディレクトリでなく、ファイルとして直接渡されたものは、拡張子に関わらず記録する。
     for b in 基点:
@@ -153,9 +186,18 @@ def record(引数: argparse.Namespace) -> int:
                 拒んだ += 1
             else:
                 台帳[b] = (指紋表[b], 今日)
+                記録したパス.add(b)
                 記録した += 1
     台帳を書く(台帳のパス, 台帳)
     件数を出す("記録", 記録した)
+    一覧のパス = 飛ばした一覧のパス(台帳のパス)
+    一覧 = 飛ばした一覧を読む(一覧のパス)
+    消し込む = [パス for パス in 一覧 if パス in 記録したパス]
+    if 消し込む:
+        for パス in 消し込む:
+            del 一覧[パス]
+        飛ばした一覧を書く(一覧のパス, 一覧)
+        件数を出す("飛ばした一覧から消し込み", len(消し込む))
     if 拒んだ:
         件数を出す("記録せず", 拒んだ)
         return 1
@@ -171,6 +213,42 @@ def prune(引数: argparse.Namespace) -> int:
     if 台帳のパス.exists():
         台帳を書く(台帳のパス, 残す)
     件数を出す("削除", len(台帳) - len(残す))
+    一覧のパス = 飛ばした一覧のパス(台帳のパス)
+    一覧 = 飛ばした一覧を読む(一覧のパス)
+    残す一覧 = {パス: 値 for パス, 値 in 一覧.items() if パス in 指紋表}
+    if len(残す一覧) != len(一覧):
+        飛ばした一覧を書く(一覧のパス, 残す一覧)
+        件数を出す("飛ばした一覧から削除", len(一覧) - len(残す一覧))
+    return 0
+
+
+def skip(引数: argparse.Namespace) -> int:
+    ルート = リポジトリのルート()
+    指紋表 = 追跡中のファイルの指紋(ルート)
+    一覧のパス = 飛ばした一覧のパス(Path(引数.ledger))
+    一覧 = 飛ばした一覧を読む(一覧のパス)
+    基点 = [ルートからの相対パス(ルート, p) for p in 引数.files]
+    今日 = datetime.date.today().isoformat()
+    対象 = set(パス for パス in 対象のファイルを選ぶ(指紋表, 拡張子の集合(引数.ext), []) if any(パスの下に当たるか(パス, b) for b in 基点))
+    対象 |= {b for b in 基点 if b in 指紋表}
+    足した = 0
+    for パス in sorted(対象):
+        if パス not in 一覧:
+            一覧[パス] = (今日, 引数.reason)
+            足した += 1
+    飛ばした一覧を書く(一覧のパス, 一覧)
+    件数を出す("飛ばした一覧へ追加", 足した)
+    return 0
+
+
+def skipped(引数: argparse.Namespace) -> int:
+    ルート = リポジトリのルート()
+    指紋表 = 追跡中のファイルの指紋(ルート)
+    一覧 = 飛ばした一覧を読む(飛ばした一覧のパス(Path(引数.ledger)))
+    残り = [パス for パス in sorted(一覧) if パス in 指紋表]
+    for パス in 残り:
+        print(パス)
+    件数を出す("まだ対処していない飛ばしたもの", len(残り))
     return 0
 
 
@@ -193,6 +271,17 @@ def 引数を作る() -> argparse.ArgumentParser:
     p = 子.add_parser("prune", help="git がもう追わないパスの行を消す")
     p.add_argument("--ledger", required=True)
     p.set_defaults(実行=prune)
+
+    s = 子.add_parser("skip", help="Gemini を通さずに飛ばしたファイルを、飛ばした一覧へ足す")
+    s.add_argument("--ledger", required=True)
+    s.add_argument("--reason", required=True)
+    s.add_argument("--ext", default=既定の拡張子)
+    s.add_argument("files", nargs="+")
+    s.set_defaults(実行=skip)
+
+    k = 子.add_parser("skipped", help="飛ばした一覧のうち、まだ対処していないファイルを出す")
+    k.add_argument("--ledger", required=True)
+    k.set_defaults(実行=skipped)
     return 親
 
 
