@@ -82,7 +82,7 @@
 
 正本に任意の `<body_rule>規約の名前</body_rule>` を書くと、生成器は、その規約の本文を定義の本文の前につなぎ、規約の `<reads>` を定義の読むファイルの表に足す。この仕組みの目的は、サブエージェントと、同じ役を選んだメインセッションが、同じ1つの本文を読めるようにすることである。定義の本文は、起動のときにそのままサブエージェントのシステムプロンプトに入る。そのため、サブエージェントは規約のファイルを別に開かずに済み、開くファイルの数は増えない。メインセッションは規約のファイルを1回読む。例: `agents/大佐.md` は `<body_rule>大佐</body_rule>` で `rules/大佐.md` の本文を借り、サブエージェントのときだけの決まり(子の結果の待ち方・交代の目安)だけを自分の本文に持つ。
 
-正本の `type` は `global` であり、意味はスキルと同じである。`name` は、サブエージェントを起動するときの名前そのものであるため、日本語でよい(空白とパス文字は使えない)。Claude Code固有の項目だけを `<claude>` 要素に分けて書き、生成器がそのままfrontmatterへ出力する。`<claude>` の子要素は `model`・`effort`・`omitClaudeMd`・`tools`・`experimental` であり、どれも省略できる。`omitClaudeMd` は `true` か `false` だけを書け、`true` のとき、そのエージェントの起動のときにユーザーとリポジトリの `CLAUDE.md` が読み込まれない。`experimental` は入れ子の項目(今は `cacheTtl` だけ)を持つ。opencodeのエージェントも作るエージェントには、空の `<opencode />` 要素を足す(「opencodeのエージェント」の節)。
+正本の `type` は `global` であり、意味はスキルと同じである。`name` は、サブエージェントを起動するときの名前そのものであるため、日本語でよい(空白とパス文字は使えない)。Claude Code固有の項目だけを `<claude>` 要素に分けて書き、生成器がそのままfrontmatterへ出力する。`<claude>` の子要素は `model`・`effort`・`omitClaudeMd`・`tools`・`experimental` であり、どれも省略できる。`omitClaudeMd` は `true` か `false` だけを書く。`true` のとき、そのエージェントの起動時にユーザーとリポジトリの `CLAUDE.md` が読み込まれない。`experimental` は入れ子の項目(今は `cacheTtl` だけ)を持つ。opencodeのエージェントも作るエージェントには、空の `<opencode />` 要素を足す(「opencodeのエージェント」の節)。
 
 ````markdown
 ```xml
@@ -139,7 +139,7 @@
   - `description`: `<when_to_use>` をそのまま使う
   - `mode`: `<opencode>` の中に `<mode>` を書き、`primary`・`subagent`・`all` のどれかにする。書かなければ `all` である(`--agent` で選べ、ほかのエージェントからも起動できる)
   - `model`: `<claude><model>` が `claude-` で始まるとき `anthropic/<model>` にし、`<effort>` があれば変種として `#<effort>` を付ける。`<model>` が無いときは欄を出さず、呼ぶ者が `-m` で渡す(`兵士` がこれに当たる)。`<model>` が無く `<effort>` だけがあるときは、effort を写さない
-  - `permissions`: `<claude><tools>` があるとき、全部を拒否し、道具に当たる action だけを許す並びにする。`tools` が無ければ欄を出さない(opencode の既定は全許可であり、Claude Code の全部のツールに当たる)。写せない道具(`Monitor`・`SendMessage`・`TaskStop`)は出さない。道具と action の対応は `tools/opencode_agent.py` の `TOOL_ACTIONS` にある
+  - `permissions`: `<claude><tools>` があるとき、すべてを拒否し、該当するツールに対応する action だけを許可する形式にする。`tools` が無ければ欄を出さない(opencode の既定は全許可であり、Claude Code の全部のツールに当たる)。写せないツール(`Monitor`・`SendMessage`・`TaskStop`)は出さない。ツールと action の対応は `tools/opencode_agent.py` の `TOOL_ACTIONS` にある
   - `omitClaudeMd`・`experimental`: 対応する欄が無いので出さない
 - 本文の中の、実行先が決まっている範囲は、目印だけの行で挟む。`<!-- target:claude-code -->` から `<!-- /target -->` までは Claude Code 用の出力にだけ、`<!-- target:opencode -->` から `<!-- /target -->` までは opencode 用の出力にだけ入る。行をまるごと囲む形だけで、入れ子にはできない。機能の目印とは別の仕組みであり、エージェント以外の文書に書くと、生成器は生成を止める。Claude Code にだけある道具(`Agent`)の手順を opencode の手順(`subagent` の道具)へ差し替える所と、`CLAUDE.md` が読み込まれない前提(`omitClaudeMd`)が opencode では成り立たない所に使う(例: `agents/兵士.md`・`agents/兵士Haiku.md`)
 - `opencode` の目印がオフのPCは、opencodeのエージェントを作らない(「機能の目印(feature)」の節)。
@@ -256,7 +256,7 @@ claude-dir = "~/.claude-personal"
 | フォルダ | 内容 |
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
-| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`opencode2_credit.py`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルの窓で agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写し、会話の番号を指定して続ける・プロセスの無いジョブを書き換える・呼んだ側が止まっても Codex の番が切れない、の直しを加えたもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
+| `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`opencode2_credit.py`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルのウインドウで agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写し、会話の番号を指定して続ける・プロセスの無いジョブを書き換える・呼んだ側が止まっても Codex の番が切れない、の直しを加えたもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
 | `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
 
 ## 機能の目印(feature)
@@ -302,7 +302,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 ````
 
 - 行は、その行だけで書く。行の途中には書けない。名前は小文字の英数字とハイフンである。機能の目印の `<!-- feature:... -->` とは別の形であり、重ならない
-- 今ある名前は `agent-map` だけである。`rules/ハーネスの仕組み.md` の節「カスタムエージェントごとに何を読むかの地図」の表を、そのPCで生成するカスタムエージェントの定義から作って入れる。機能の目印で切られた定義は、表に出ない。手で写した表が定義の変更に遅れて古くなる事故を、同じ事実を1か所にして防ぐ
+- 今ある名前は `agent-map` だけである。`rules/ハーネスの仕組み.md` の節「カスタムエージェントごとに何を読むかの地図」の表を、そのPCで生成するカスタムエージェントの定義から作って入れる。機能の目印で切られた定義は、表に出ない。手で写した表が定義の変更に遅れて古くなる事故を、情報源を1か所に集約して防ぐ
 - 名前ごとに、目印を切った後の、置き換えが効く全部の文(本文と、`claude-md/共通.md` と手書きの `claude-pc.md` から作る CLAUDE.md)の中に、1回だけ書く。1つも無いとき・2つ以上あるとき・未知の名前のとき・行の途中にあるときは、生成を止める
 - 置き換えは、文書の本文だけでなく、生成する全部の文書に効く。ただし、生成した文書の中にこの形の行を例として残したいときは書けない。例は、この README のように、生成しない文書に書く
 
@@ -333,7 +333,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 
 - 生成器は、本文が名指す `~/.claude/...` のパスと `<reads>` の食い違いを、生成のときに失敗として止める。本文にあって表に無いパスと、表にあって本文に無いパスの両方が対象である。`~/.claude/agents/` と `~/.claude/scripts/` は、起動する型の名前と実行するコマンドであり、読む対象でないため、表にも検査にも入れない。`<reads>` を持たない正本は検査しない
 - 表には、直接のパスに加えて、そのファイルが読むよう指示するファイルも、「経由」の列に経由元の名前を付けて並べる。たどるのは、GlobalAI が正本を持つ規約とスキルだけである
-- 規約の正本のどれかが `<reads>` を持つとき、生成器は全規約の目次 `~/.claude/reading-table.md` も生成する。目次には、規約の一覧と読む条件だけを載せ、各規約が指すファイルの表は、その規約の先頭だけに置く(目次は毎回の最初に取り込まれるため、小さく保つ)。メインセッションは、エージェント定義を持たないため、表を置く本体が無い。そこで CLAUDE.md の次の行で、目次を毎回の最初に取り込む。**`@` で取り込めるのは、パスが英数字だけのファイルである。** 規約の置き場 `規約/` は日本語名のため、目次はそこに置かず、ファイル名を `reading-table.md` に固定している
+- 規約の正本のどれかが `<reads>` を持つとき、生成器は全規約の目次 `~/.claude/reading-table.md` も生成する。目次には、規約の一覧と読む条件だけを載せ、各規約が指すファイルの表は、その規約の先頭だけに置く(目次は毎回の最初に取り込まれるため、サイズを小さく保つ)。メインセッションは、エージェント定義を持たないため、表を置く本体が無い。そこで CLAUDE.md の次の行で、目次を毎回の最初に取り込む。**`@` で取り込めるのは、パスが英数字だけのファイルである。** 規約の置き場 `規約/` は日本語名のため、目次はそこに置かず、ファイル名を `reading-table.md` に固定している
 
 ````markdown
 @~/.claude/reading-table.md
@@ -389,7 +389,7 @@ python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-personal"    
 5. 生成し、もう一度 `--check` を通す。失敗したら、生成物の置き場の変更を `git stash` に退避して止まる(捨てない)。
 6. 成功したら、`GlobalAI <短いハッシュ> から生成物を更新する` というコミットを `~/.claude` に作る。戻すときは、そのコミットを `git revert` する。
 
-生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場を `<生成先>/globalai-backup/` へ写す。生成先がCodexと組になる設定フォルダなら、`~/.agents/skills` も写す。組にならない設定フォルダの写しに `~/.agents/skills` を含めると、書き戻したときに、組になる設定フォルダの生成が後から書いたCodex用のスキルを、古い写しで上書きするためである。写しは1か所だけで、写すたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、この写しから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、写しにも書き戻しにも含めない。
+生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場を `<生成先>/globalai-backup/` へコピーする。生成先がCodexと組になる設定フォルダなら、`~/.agents/skills` もコピーする。組にならない設定フォルダのコピーに `~/.agents/skills` を含めると、書き戻したときに、組になる設定フォルダの生成が後から書いたCodex用のスキルを古いコピーで上書きしてしまうためである。コピー先は1か所だけで、実行するたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、このコピーから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、コピーにも書き戻しにも含めない。
 
 ```powershell
 python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-work" --restore
