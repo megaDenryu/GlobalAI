@@ -217,6 +217,8 @@ def prune(引数: argparse.Namespace) -> int:
     一覧 = 飛ばした一覧を読む(一覧のパス)
     残す一覧 = {パス: 値 for パス, 値 in 一覧.items() if パス in 指紋表}
     if len(残す一覧) != len(一覧):
+        for パス in sorted(set(一覧) - set(残す一覧)):
+            sys.stderr.write(f"{ログの頭} 飛ばした一覧から消した(git が追わなくなった。名前を変えたなら、新しいパスで skip し直す): {パス}\n")
         飛ばした一覧を書く(一覧のパス, 残す一覧)
         件数を出す("飛ばした一覧から削除", len(一覧) - len(残す一覧))
     return 0
@@ -231,6 +233,9 @@ def skip(引数: argparse.Namespace) -> int:
     今日 = datetime.date.today().isoformat()
     対象 = set(パス for パス in 対象のファイルを選ぶ(指紋表, 拡張子の集合(引数.ext), []) if any(パスの下に当たるか(パス, b) for b in 基点))
     対象 |= {b for b in 基点 if b in 指紋表}
+    拒んだ = [b for b in 基点 if b not in 指紋表 and not any(パスの下に当たるか(パス, b) for パス in 指紋表)]
+    for b in 拒んだ:
+        sys.stderr.write(f"git が追っていないため飛ばした一覧に足しません(コミットしてから skip する): {b}\n")
     足した = 0
     for パス in sorted(対象):
         if パス not in 一覧:
@@ -238,6 +243,9 @@ def skip(引数: argparse.Namespace) -> int:
             足した += 1
     飛ばした一覧を書く(一覧のパス, 一覧)
     件数を出す("飛ばした一覧へ追加", 足した)
+    if 拒んだ:
+        件数を出す("足さず", len(拒んだ))
+        return 1
     return 0
 
 
@@ -246,9 +254,15 @@ def skipped(引数: argparse.Namespace) -> int:
     指紋表 = 追跡中のファイルの指紋(ルート)
     一覧 = 飛ばした一覧を読む(飛ばした一覧のパス(Path(引数.ledger)))
     残り = [パス for パス in sorted(一覧) if パス in 指紋表]
+    追わなくなった = [パス for パス in sorted(一覧) if パス not in 指紋表]
     for パス in 残り:
         print(パス)
+    for パス in 追わなくなった:
+        sys.stderr.write(f"{ログの頭} 飛ばした一覧にあるが、git が追わなくなった(名前を変えたなら、新しいパスで skip し直してから prune する): {パス}\n")
     件数を出す("まだ対処していない飛ばしたもの", len(残り))
+    if 追わなくなった:
+        件数を出す("追わなくなった飛ばしたもの", len(追わなくなった))
+        return 1
     return 0
 
 
