@@ -20,6 +20,8 @@ CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリ�
   Gemini を使えない環境で書き換えを飛ばしたファイルを、台帳と同じフォルダの `<台帳の名前>の飛ばしたもの.csv` に残す(skip)。
   見出しは `パス,日付,理由`。record でファイルを記録すると、そのファイルは飛ばした一覧から消える(対処済みの消し込み)。
   まだ対処していないものは skipped で出す。一覧が空なら、飛ばしたものは全部対処済みである。
+  同じファイルを2回 skip すると、最初の日付と理由が残る。飛ばしたファイルの名前が変わった後に、新しいパスを record すると、
+  git log --follow でたどった前の名前の行も消し込む。
 """
 
 import argparse
@@ -192,7 +194,12 @@ def record(引数: argparse.Namespace) -> int:
     件数を出す("記録", 記録した)
     一覧のパス = 飛ばした一覧のパス(台帳のパス)
     一覧 = 飛ばした一覧を読む(一覧のパス)
-    消し込む = [パス for パス in 一覧 if パス in 記録したパス]
+    前の名前 = set()
+    if any(パス not in 指紋表 for パス in 一覧):
+        for パス in 記録したパス:
+            履歴 = git(ルート, "log", "--follow", "--name-only", "--format=", "--", パス).decode("utf-8")
+            前の名前 |= {行.strip() for 行 in 履歴.split("\n") if 行.strip() and 行.strip() != パス}
+    消し込む = [パス for パス in 一覧 if パス in 記録したパス or (パス not in 指紋表 and パス in 前の名前)]
     if 消し込む:
         for パス in 消し込む:
             del 一覧[パス]
@@ -218,9 +225,10 @@ def prune(引数: argparse.Namespace) -> int:
     残す一覧 = {パス: 値 for パス, 値 in 一覧.items() if パス in 指紋表}
     if len(残す一覧) != len(一覧):
         for パス in sorted(set(一覧) - set(残す一覧)):
-            sys.stderr.write(f"{ログの頭} 飛ばした一覧から消した(git が追わなくなった。名前を変えたなら、新しいパスで skip し直す): {パス}\n")
+            sys.stderr.write(f"{ログの頭} 飛ばした一覧から消した(git が追わなくなった。名前を変えたなら、新しいパスを record 済みでなければ、新しいパスで skip し直す): {パス}\n")
         飛ばした一覧を書く(一覧のパス, 残す一覧)
         件数を出す("飛ばした一覧から削除", len(一覧) - len(残す一覧))
+        return 1
     return 0
 
 
@@ -235,7 +243,7 @@ def skip(引数: argparse.Namespace) -> int:
     対象 |= {b for b in 基点 if b in 指紋表}
     拒んだ = [b for b in 基点 if b not in 指紋表 and not any(パスの下に当たるか(パス, b) for パス in 指紋表)]
     for b in 拒んだ:
-        sys.stderr.write(f"git が追っていないため飛ばした一覧に足しません(コミットしてから skip する): {b}\n")
+        sys.stderr.write(f"{ログの頭} git が追っていないため飛ばした一覧に足しません(コミットしてから skip する): {b}\n")
     足した = 0
     for パス in sorted(対象):
         if パス not in 一覧:
@@ -258,7 +266,7 @@ def skipped(引数: argparse.Namespace) -> int:
     for パス in 残り:
         print(パス)
     for パス in 追わなくなった:
-        sys.stderr.write(f"{ログの頭} 飛ばした一覧にあるが、git が追わなくなった(名前を変えたなら、新しいパスで skip し直してから prune する): {パス}\n")
+        sys.stderr.write(f"{ログの頭} 飛ばした一覧にあるが、git が追わなくなった(名前を変えたなら、新しいパスを record 済みでなければ新しいパスで skip し直し、prune する): {パス}\n")
     件数を出す("まだ対処していない飛ばしたもの", len(残り))
     if 追わなくなった:
         件数を出す("追わなくなった飛ばしたもの", len(追わなくなった))
