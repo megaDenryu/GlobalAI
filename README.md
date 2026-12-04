@@ -42,6 +42,7 @@
 | [Orcaで自分をコンパクトする](skills/Orcaで自分をコンパクトする.md) | `global` | `orca-self-compact` | メインセッションが、作業の区切りで自分の文脈を小さくしたいとき、Orca のペインで動いている場合だけ使う |
 | [AI開発の教育と知識継承](skills/AI開発の教育と知識継承.md) | `global` | `ai-dev-education` | 不完全な要求に向き合う開発AIの知的態度と、学びを別セッション・別エージェントへ伝える考え方。 |
 | [文章規範の全文](skills/文章規範の全文.md) | `global` | `doc-writing` | 文章規範の全文。 |
+| [文体の候補](skills/文体の候補.md) | `global` | `writing-style` | オーナーへ見せる文の文体を選ぶとき。オーナーが呼んだときは、文体の候補を選択肢で出して選ばせる。 |
 | [層の役割語彙](skills/層の役割語彙.md) | `global` | `layer-roles` | レイヤー役割規約。 |
 | [アーキテクチャ先行](skills/アーキテクチャ先行.md) | `global` | `architecture-first` | 層と依存の向きをコードより先に決めて書き出す手順。 |
 | [インターフェース文書](skills/インターフェース文書.md) | `global` | `interface-documents` | 層の利用者から見た振る舞い(インターフェース)を文書に写し、オーナーの承認で正本にし、以後はコードをその文書に従わせる手順。 |
