@@ -14,8 +14,8 @@ from pathlib import Path
 from 単語の区切り import 単語として現れるか
 from 文の置かれ方 import 括弧の中か, 文に区切る
 
-# 前提: GlobalAI を ~/ripository/megaDenryu/ の下に置く
-共通の一覧のパス = Path.home() / "ripository" / "megaDenryu" / "GlobalAI" / "data" / "deprecated_words.csv"
+# このファイルは GlobalAI の hooks/非推奨語の検査/ にある。共通の一覧は、同じクローンの data/ にある。
+共通の一覧のパス = Path(__file__).resolve().parents[2] / "data" / "deprecated_words.csv"
 リポジトリの一覧置き場 = Path("_doc") / "計画" / "deprecated_words.csv"
 
 
@@ -73,7 +73,13 @@ def リポジトリのルートを探す(作業ディレクトリ: str) -> Path 
     return Path(結果.stdout.strip()) if 結果.returncode == 0 and 結果.stdout.strip() else None
 
 
+class 共通の一覧が無いError(Exception):
+    """共通の一覧が無いまま検査すると、共通の語を1つも見ない検査が、通ったように見えるため、黙らずに止める。"""
+
+
 def 一覧をそろえる(作業ディレクトリ: str) -> list[非推奨語の行]:
+    if not 共通の一覧のパス.is_file():
+        raise 共通の一覧が無いError(f"共通の非推奨語の一覧が無い: {共通の一覧のパス}")
     語ごとの行 = {行.照合する表記(): 行 for 行 in 一覧を読む(共通の一覧のパス)}
     ルート = リポジトリのルートを探す(作業ディレクトリ) if 作業ディレクトリ else None
     if ルート is not None:
