@@ -5,7 +5,10 @@
   ハーネスに手を入れたその時点で読むようにする。読む条件の目次に載せるだけだと、書き手が条件に当たると気付かなければ読まれないため
 - 受け持つ範囲: Write・Edit・MultiEdit によるハーネスのファイルの書き換えだけ。Bash・Codex・agy による書き換えは拾わない(GlobalAI issue #18)
 - 入力: PostToolUse の hook の入力(書いたファイルのパス・session_id・agent_id)
-- 出力: 止めずに知らせる文(additionalContext)を、セッションとエージェントの組ごとに1回。知らせた回を `知らせた.jsonl`、例外を `失敗.jsonl` に残す
+- 出力: 止めずに知らせる文(additionalContext)を、セッションとエージェントの組ごとに1回。知らせた回を `知らせた.jsonl`、例外を `失敗.jsonl` に残す。
+  書き換えたのが GlobalAI のファイルなら、マージ前に走らせる2つのコマンドの名前も知らせ、誤りの条件は規約 `メインセッションの仕事` の
+  「ハーネスを変えるとき」の手順2を指す(条件は規約の1か所だけに置く)。GlobalAI の知らせは、ほかのハーネスの知らせとは別に、
+  セッションとエージェントの組ごとに1回出る。先にリポジトリのハーネスを書き換えて知らせを受けたエージェントにも、GlobalAI を書き換えた時点で届く
 - 任せ方: ファイルがハーネスかの判定は、パスとリポジトリの中身から機械で決まるので Python だけで行う。Jev・Haiku は使わない
 - 良いの物差し: ハーネスを変えた PR のうち、本文に節「仕様と自己改善の仕組み」があった割合。知らせたのに節が無かった PR の数。
   hook の速さ(Write・Edit のたびに走るので、git を1回呼ぶ程度に収める)
@@ -17,6 +20,7 @@
 """
 import io
 import fnmatch
+from typing import Literal
 import json
 import subprocess
 import sys
@@ -32,6 +36,11 @@ from pathlib import Path
     "ハーネスを変える PR の本文と設計書には、節「仕様と自己改善の仕組み」を置き、変えたものごとに、"
     "仕様・測るものと残す所・見つける者・改善の流れの4つを書く(規約 `メインセッションの仕事` の「ハーネスを変えるとき」)。"
     "まだ読んでいなければ、その節を読んでから続ける。この知らせは、このエージェントに1回だけ出る。"
+)
+GlobalAIのときの知らせ = (
+    "書き換えたのは GlobalAI のファイルである。PR をマージする前に、GlobalAI の作業ツリーのルートで "
+    "`python tools/generate_agent_skills.py --check` と `python tools/型の検査.py` を走らせ、出た誤りをその PR の中で直す。"
+    "どの終了コードが誤りかは、規約 `メインセッションの仕事` の「ハーネスを変えるとき」の手順2にある。"
 )
 
 
@@ -60,39 +69,46 @@ def リポジトリが挙げたglob(ルート: Path) -> list[str]:
     return globの一覧
 
 
-def ハーネスのファイルか(パス: Path) -> bool:
+ハーネスの種類 = Literal["GlobalAI", "リポジトリ"]
+
+
+def ハーネスのファイルか(パス: Path) -> ハーネスの種類 | None:
+    """ハーネスのファイルなら、どの種類か("GlobalAI" か "リポジトリ")を返す。ハーネスでなければ None"""
     斜線 = パス.as_posix().lower()  # Windows ではファイル名の大文字と小文字を区別しない
-    if 斜線.endswith(("/claude.md", "/agents.md")):
-        return True
     ルート = リポジトリのルート(パス)
+    if ルート is not None and (ルート / "tools" / "generate_agent_skills.py").is_file():
+        return "GlobalAI"  # GlobalAI のクローン・作業ツリー・サブモジュールは、中身の全部がハーネスである
+    if 斜線.endswith(("/claude.md", "/agents.md")):
+        return "リポジトリ"
     if ルート is None:
-        return False
-    if (ルート / "tools" / "generate_agent_skills.py").is_file():
-        return True  # GlobalAI のクローン・作業ツリー・サブモジュールは、中身の全部がハーネスである
+        return None
     相対 = パス.resolve().relative_to(ルート.resolve()).as_posix() if パス.resolve().is_relative_to(ルート.resolve()) else ""
     if 相対.lower().startswith(".claude/"):
-        return True
-    return any(fnmatch.fnmatch(相対, g) for g in リポジトリが挙げたglob(ルート))
+        return "リポジトリ"
+    return "リポジトリ" if any(fnmatch.fnmatch(相対, g) for g in リポジトリが挙げたglob(ルート)) else None
 
 
-def 知らせ済みのファイル(hookの入力: dict) -> Path | None:
+def 知らせ済みのファイル(hookの入力: dict, 種類: ハーネスの種類) -> Path | None:
     # サブエージェントは親と同じ session_id で hook に入るので、agent_id があれば鍵に含め、親と子のそれぞれに1回ずつ知らせる。
     # session_id が無いときは鍵を作らず、毎回知らせる(ほかのセッションの知らせを黙らせないため)。
     セッション = hookの入力.get("session_id")
     if not セッション:
         return None
     鍵 = セッション + ("_" + hookの入力["agent_id"] if hookの入力.get("agent_id") else "")
+    if 種類 == "GlobalAI":
+        鍵 += "_GlobalAI"  # GlobalAI の知らせは、リポジトリのハーネスの知らせを先に受けたエージェントにも届くよう、別に1回出す
     return ログのフォルダー / "知らせたセッション" / 鍵
 
 
 def 検査する(hookの入力: dict) -> tuple[str, Path | None] | None:
     ファイル = (hookの入力.get("tool_input") or {}).get("file_path")
-    if not ファイル or not ハーネスのファイルか(Path(ファイル)):
+    種類 = ハーネスのファイルか(Path(ファイル)) if ファイル else None
+    if 種類 is None:
         return None
-    済み = 知らせ済みのファイル(hookの入力)
+    済み = 知らせ済みのファイル(hookの入力, 種類)
     if 済み is not None and 済み.exists():
         return None
-    return 知らせ, 済み
+    return (知らせ + GlobalAIのときの知らせ if 種類 == "GlobalAI" else 知らせ), 済み
 
 
 def main() -> None:
