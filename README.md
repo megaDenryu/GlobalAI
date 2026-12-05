@@ -312,6 +312,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 
 | ファイル | 内容 | 呼ぶ者 |
 |---|---|---|
+| `scripts/呼びかけの監視.py` | GitHub の issue・PR・レビュー・コミット・Discussions のメッセージに、オーナーが `@megaDenryuClaude` を付けて書いた文(後から書き足したものを含む)が増えたら、1件につき1行を出す。リポジトリごとにロックを取り、同じリポジトリを2つのセッションが見張らない | メインセッション(規約 `メインセッションの仕事` の「GitHub の呼びかけを見張る」) |
 | `scripts/luna.sh` | Codexの `gpt-6-luna` を、読み取り専用で呼ぶ。会話を保存し、同じ会話に続けて聞ける | 参謀長・総合レビュー員・文章チェック員(`codex` の目印の中) |
 | `scripts/opencode2_credit.py` | opencode2 に登録した Anthropic の API の残高を、web で見た残高を基準にした台帳から概算する(`set` と `status`) | スキル `opencode2-usage` を使う者 |
 | `scripts/orca-compact-and-resume.sh` | 自分の Orca のペインへ、応答の終わりを待って `/compact` を送り、続けて再開の指示を送る | スキル `orca-self-compact` を使う者 |
