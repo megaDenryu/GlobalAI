@@ -478,6 +478,8 @@ def render_claude_agent(agent: Agent, registry: dict[str, Document]) -> str:
 def render_opencode_agent(agent: Agent, registry: dict[str, Document]) -> str:
     """The opencode agent of an agent that has <opencode>: the fields for opencode, then the same body as the Claude Code agent without the Claude Code ranges."""
     agent = select_by_target(agent, OPENCODE_TARGET)
+    if agent.opencode is None:
+        raise ValueError(f"{agent.source}: <opencode> の無いエージェントから opencode のエージェントを作ろうとした")
     header = render_opencode_frontmatter(agent.source, agent.when_to_use, agent.opencode, agent.claude_fields)
     return (
         header + f"\n{GENERATED_MARKER}\n\n"
@@ -566,7 +568,8 @@ def planned_files(
         return text.replace(HOME_PREFIX, prefix).replace(GLOBALAI_PREFIX, global_root.as_posix() + "/")
 
     files: list[Output] = []
-    registry: dict[str, Document] = {document_path(item): item for item in [*skills, *rules, *commands]}
+    documents: list[Document] = [*skills, *rules, *commands]
+    registry: dict[str, Document] = {document_path(item): item for item in documents}
     insertions = {AGENT_MAP_NAME: render_agent_map(agent_map_rows(agents, registry))}
 
     def text_output(path: Path, text: str) -> Output:
@@ -698,7 +701,8 @@ def main() -> int:
         warn_unpaired_codex_skills(pairing)
         warn_unpaired_opencode_agents(opencode_pairing)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
-        all_files = planned_files(*everything, skill_roots, opencode_agents_root, home, claude_dir, global_root, set())
+        every_skill, every_agent, every_rule, every_command = everything
+        all_files = planned_files(every_skill, every_agent, every_rule, every_command, skill_roots, opencode_agents_root, home, claude_dir, global_root, set())
         skills, agents, rules, commands = (select_by_features(items, off) for items in (skills, agents, rules, commands))
         check_insertions_used(insertion_texts([*skills, *agents, *rules, *commands], global_root, claude_dir, off), {AGENT_MAP_NAME})
         files = planned_files(skills, agents, rules, commands, skill_roots, opencode_agents_root, home, claude_dir, global_root, off)

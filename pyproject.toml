@@ -1,0 +1,13 @@
+# GlobalAI はパッケージではない。このファイルは、マージ前の検査で使う mypy の設定だけを持つ。
+# 走らせるのは tools/型の検査.py で、起点(hook のフォルダーごと・scripts・tools)ごとに1回ずつ mypy を呼ぶ。
+[tool.mypy]
+python_version = "3.11"
+# 注釈の無い関数の中身も検査する。hook とスクリプトは、注釈を書き忘れた関数ほど誤りが残るため
+check_untyped_defs = true
+warn_unused_ignores = true
+warn_redundant_casts = true
+
+[[tool.mypy.overrides]]
+# 型の情報を配っていない外のライブラリ
+module = ["janome.*"]
+ignore_missing_imports = true

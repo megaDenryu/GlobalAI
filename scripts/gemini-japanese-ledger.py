@@ -27,6 +27,7 @@ CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリ�
 import argparse
 import csv
 import datetime
+import io
 import subprocess
 import sys
 from pathlib import Path
@@ -308,8 +309,10 @@ def 引数を作る() -> argparse.ArgumentParser:
 
 
 def main() -> int:
-    sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-    sys.stderr.reconfigure(encoding="utf-8")
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8", newline="\n")
+    if isinstance(sys.stderr, io.TextIOWrapper):
+        sys.stderr.reconfigure(encoding="utf-8")
     引数 = 引数を作る().parse_args()
     return 引数.実行(引数)
 

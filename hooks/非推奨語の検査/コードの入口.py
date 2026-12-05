@@ -5,6 +5,7 @@
 失敗したときは Claude を止めずに通し、記録へ書く。
 ただし、共通の一覧が無いときだけは、終了コード 2 で Claude に知らせ、一覧を自分で読ませる。
 """
+import io
 import json
 import sys
 import traceback
@@ -68,14 +69,16 @@ def main() -> None:
         指示 = 検査する(hookの入力)
     except 共通の一覧が無いError as 誤り:
         記録へ書く("失敗.jsonl", {"hook": "コード", "例外": str(誤り)})
-        sys.stderr.reconfigure(encoding="utf-8")
+        if isinstance(sys.stderr, io.TextIOWrapper):
+            sys.stderr.reconfigure(encoding="utf-8")
         print(f"非推奨語の検査を行えなかった: {誤り}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
         sys.exit(2)
     except Exception:
         記録へ書く("失敗.jsonl", {"hook": "コード", "例外": traceback.format_exc()})
         return
     if 指示 is not None:
-        sys.stdout.reconfigure(encoding="utf-8")
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.reconfigure(encoding="utf-8")
         print(json.dumps({"decision": "block", "reason": 指示}, ensure_ascii=False))
 
 

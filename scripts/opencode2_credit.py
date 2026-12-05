@@ -11,6 +11,7 @@ Anthropic に、残高を読む公式の API は無い。そこで、web の画�
 台帳は ~/.local/share/opencode/credit-ledger.json に置く(アカウントの金額なので、リポジトリには置かない)。
 """
 import argparse
+import io
 import json
 import shutil
 import subprocess
@@ -25,6 +26,8 @@ PROVIDER = "anthropic"
 def lifetime_cost() -> float:
     """opencode2 が Anthropic へ使った費用の通算(ドル)"""
     exe = shutil.which("opencode2") or shutil.which("opencode")
+    if exe is None:
+        raise SystemExit("opencode2 も opencode も PATH に見つからない。費用の通算を読めない。")
     command = [exe, "stats", "--all", "--models", "--limit", "1000", "--json"]
     out = subprocess.run(command, capture_output=True, text=True, encoding="utf-8", check=True).stdout
     return sum(m["cost"] for m in json.loads(out)["models"] if m["model"]["providerID"] == PROVIDER)
@@ -69,7 +72,8 @@ def main() -> None:
     sub.add_parser("set").add_argument("--bucket", action="append", required=True)
     sub.add_parser("status").add_argument("--json", action="store_true")
     args = parser.parse_args()
-    sys.stdout.reconfigure(encoding="utf-8")  # Windows の既定の文字コードでは日本語が化ける
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")  # Windows の既定の文字コードでは日本語が化ける
     if args.command == "set":
         return set_ledger(args.bucket)
     result = status()

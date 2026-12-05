@@ -15,6 +15,7 @@
 - リポジトリの `.claude/` の中と、`CLAUDE.md`・`AGENTS.md`
 - リポジトリが `.claude/リポジトリ固有の事情/ハーネスのファイル.md` のコードブロックに1行ずつ書いた glob(例: xtask の健康診断の道具)
 """
+import io
 import fnmatch
 import json
 import subprocess
@@ -101,7 +102,8 @@ def main() -> None:
         if 結果 is None:
             return
         文, 済み = 結果
-        sys.stdout.reconfigure(encoding="utf-8")
+        if isinstance(sys.stdout, io.TextIOWrapper):
+            sys.stdout.reconfigure(encoding="utf-8")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": 文}}, ensure_ascii=False))
         # 知らせを出してから済みのファイルを書く。出す前に書くと、出せなかったときに1回分を使い切るため。
         if 済み is not None:

@@ -35,7 +35,7 @@ def 会話の記録から直前の応答を読む(記録のパス: Path) -> str:
                 行の並び.append(json.loads(生の行))
             except json.JSONDecodeError:
                 continue
-    文の部品 = []
+    文の部品: list[str] = []
     for 行 in reversed(行の並び):
         if 利用者の発言か(行):
             break
