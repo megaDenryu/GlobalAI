@@ -5,7 +5,7 @@
   ハーネスに手を入れたその時点で読むようにする。読む条件の目次に載せるだけだと、書き手が条件に当たると気付かなければ読まれないため
 - 受け持つ範囲: Write・Edit・MultiEdit によるハーネスのファイルの書き換えだけ。Bash・Codex・agy による書き換えは拾わない(GlobalAI issue #18)
 - 入力: PostToolUse の hook の入力(書いたファイルのパス・session_id・agent_id)
-- 出力: 止めずに知らせる文(additionalContext)を、セッションとエージェントの組ごとに1回。知らせた回を `知らせた.jsonl`、例外を `失敗.jsonl` に残す。
+- 出力: 止めずに知らせる文(additionalContext)を、セッションとエージェントの組ごとに1回。知らせた回を `知らせた.jsonl` に残す。例外は、集める役(hooks/ハーネスの記録の集め)が読む `~/.claude/ハーネスの記録/ハーネスの変更の知らせ/` に書き、集める役が issue に載せる。
   書き換えたのが GlobalAI のファイルなら、マージ前に走らせる2つのコマンドの名前も知らせ、誤りの条件は規約 `メインセッションの仕事` の
   「ハーネスを変えるとき」の手順2を指す(条件は規約の1か所だけに置く)。GlobalAI の知らせは、ほかのハーネスの知らせとは別に、
   セッションとエージェントの組ごとに1回出る。先にリポジトリのハーネスを書き換えて知らせを受けたエージェントにも、GlobalAI を書き換えた時点で届く
@@ -128,7 +128,12 @@ def main() -> None:
         記録へ書く("知らせた.jsonl", {"セッション": hookの入力.get("session_id"), "エージェント": hookの入力.get("agent_id"),
                                     "ファイル": (hookの入力.get("tool_input") or {}).get("file_path")})
     except Exception:
-        記録へ書く("失敗.jsonl", {"例外": traceback.format_exc()})
+        フォルダー = Path.home() / ".claude" / "ハーネスの記録" / "ハーネスの変更の知らせ"
+        フォルダー.mkdir(parents=True, exist_ok=True)
+        誤り = traceback.format_exc()
+        with open(フォルダー / f"{datetime.now().date().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
+            ファイル.write(json.dumps({"時刻": datetime.now().isoformat(timespec="seconds"), "部品": "ハーネスの変更の知らせ",
+                                       "種類": 誤り.strip().splitlines()[-1].split(":", 1)[0][:80], "本文": 誤り}, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

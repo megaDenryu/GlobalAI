@@ -36,12 +36,29 @@ def 記録へ書く(ファイル名: str, 中身: dict) -> None:
         ファイル.write(json.dumps(中身, ensure_ascii=False) + "\n")
 
 
+def 遡る材料を書く(種類: str, 本文: str) -> None:
+    """検査をしないまま終わった回を、集める役(hooks/ハーネスの記録の集め)が読む場所と形で1行書く。
+    集める役が増えた分を GlobalAI の issue に書き込み、30日で消す"""
+    フォルダー = Path.home() / ".claude" / "ハーネスの記録" / "非推奨語の検査"
+    フォルダー.mkdir(parents=True, exist_ok=True)
+    行 = {"時刻": datetime.now().isoformat(timespec="seconds"), "部品": "非推奨語の検査", "種類": 種類, "本文": 本文}
+    with open(フォルダー / f"{datetime.now().date().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
+        ファイル.write(json.dumps(行, ensure_ascii=False) + "\n")
+
+
+def 例外の種類(本文: str) -> str:
+    """トレースバックの最後の行から、例外の型の名前を取る(同じ原因をまとめる短い名前)"""
+    最後 = 本文.strip().splitlines()[-1] if 本文.strip() else "?"
+    return 最後.split(":", 1)[0].strip()[:80]
+
+
 def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Result]) -> None:
     # 影の判定は止めるかに使わない。失敗しても今の判定を邪魔しないよう、例外は記録へ書いて捨てる。
     try:
         結果 = 影.result(timeout=40)
     except Exception:
-        記録へ書く("影の判定の失敗.jsonl", {"応答の長さ": len(応答), "例外": traceback.format_exc()})
+        誤り = traceback.format_exc()
+        遡る材料を書く("影の判定: " + 例外の種類(誤り), 誤り)
         return
     記録へ書く("影の判定.jsonl", {
         "応答の頭": 応答[:80], "応答の長さ": len(応答),
@@ -113,13 +130,14 @@ def main() -> None:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
         指示 = 検査する(hookの入力)
     except 共通の一覧が無いError as 誤り:
-        記録へ書く("失敗.jsonl", {"例外": str(誤り)})
+        遡る材料を書く("一覧が無い", str(誤り))
         if isinstance(sys.stderr, io.TextIOWrapper):
             sys.stderr.reconfigure(encoding="utf-8")
         print(f"非推奨語の検査を行えなかった: {誤り}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
         sys.exit(2)
     except Exception:
-        記録へ書く("失敗.jsonl", {"例外": traceback.format_exc()})
+        例外の文 = traceback.format_exc()
+        遡る材料を書く("応答の検査: " + 例外の種類(例外の文), 例外の文)
         return
     if 指示 is not None:
         if isinstance(sys.stdout, io.TextIOWrapper):

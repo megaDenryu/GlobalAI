@@ -257,7 +257,7 @@ claude-dir = "~/.claude-personal"
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
 | `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`opencode2_credit.py`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルのウインドウで agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写し、会話の番号を指定して続ける・プロセスの無いジョブを書き換える・呼んだ側が止まっても Codex の番が切れない、の直しを加えたもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
-| `hooks/` | Claude Codeのフックのコード(`非推奨語の検査/`)。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く |
+| `hooks/` | Claude Codeのフックのコード。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く。登録するもの: Stop に `非推奨語の検査/入口.py`、PostToolUse(Write\|Edit\|MultiEdit)に `非推奨語の検査/コードの入口.py` と `ハーネスの変更の知らせ/入口.py`、SessionStart に `ハーネスの記録の集め/入口.py`。登録が抜けると、集める役が GlobalAI の issue に書き込む(集める役そのものが抜けたときは見つけられない) |
 
 ## 機能の目印(feature)
 
