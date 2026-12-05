@@ -3,9 +3,13 @@
 仕様
 - 目的: 集める役を、セッションの始まりに必ず1回走らせる。GitHub への書き込みに数秒かかっても、セッションを待たせない
 - 出力: ふだんはセッションへ何も出さない(集めた結果は GitHub の issue にだけ書く。作業中のエージェントのコンテキストに
-  無関係な文を入れない)。集める役が GitHub に書き込めないときだけ、その理由と直し方を1行出す。書き込めない理由は2つで、
-  gh が PATH に無いこと(この hook がその場で見る)と、前回の集める役の書き込みが失敗したこと(集める役が状態に残した理由を読む)。
-  gh はこの役の前提であり、無ければ入れて `gh auth login` すれば直るので、回り道は作らず知らせるだけにする
+  無関係な文を入れない)。集める役が GitHub に書き込めていないと分かったときだけ、理由を1行出す。出すのは次の3つの場面である
+  - gh が PATH に無い(この hook がその場で見る)。gh はこの役の前提であり、入れて `gh auth login` すれば直るので、回り道は作らず
+    直し方を書いて知らせる。入れた直後なら、Claude Code を起動し直さないと hook の PATH に入らないことも書く
+  - 集める役が2回続けて書き込めなかった(集める役が状態に残した理由と回数を読む)。1回だけの失敗(ネットが一時切れたなど)では
+    知らせない。直し方は、理由が認証の失敗のときだけ書き、それ以外は理由だけを出す(外れた直し方を書くと、知らせが信じられなくなる)
+  - 状態のファイルを読めない(集める役が毎回同じ所で落ちて、issue にも載らない状態を見逃さないため)
+  gh が無いときは集める役を起こさない。それ以外は必ず起こす
 - 起こせなかったとき: 例外を `~/.claude/ハーネスの記録/ハーネスの記録の集め/` に1行書く。次に起こせた回の集める役が、それを issue に載せる
 - 仕様の残り(何を集め、どこへ書き、いつ消すか)は 集める.py の説明文にある
 """
@@ -18,16 +22,24 @@ from datetime import date, datetime
 from pathlib import Path
 
 状態のファイル = Path.home() / ".claude" / "ハーネスの記録の集め" / "状態.json"
+知らせる連続の回数 = 2
 
 
-def 書き込めない理由() -> str | None:
+def 知らせの文() -> str | None:
     if shutil.which("gh") is None:
-        return "gh が PATH に無い"
-    try:
-        理由 = json.loads(状態のファイル.read_text(encoding="utf-8")).get("書き込めなかった理由", "")
-    except (OSError, ValueError):
+        return ("理由: gh が PATH に無い。gh を入れて `gh auth login` すれば直る"
+                "(入れた直後なら、Claude Code を起動し直すと hook の PATH に入る)。")
+    if not 状態のファイル.is_file():
         return None
-    return 理由 or None
+    try:
+        状態 = json.loads(状態のファイル.read_text(encoding="utf-8"))
+        理由, 回数 = str(状態.get("書き込めなかった理由", "")), int(状態.get("続けて書き込めなかった回数", 0))
+    except (OSError, ValueError, AttributeError, TypeError):
+        return f"理由: 状態のファイル {状態のファイル.name} を読めない。`~/.claude/ハーネスの記録/ハーネスの記録の集め/` の記録を読んで原因を見る。"
+    if 回数 < 知らせる連続の回数 or not 理由:
+        return None
+    認証 = any(語 in 理由.lower() for 語 in ("auth", "401", "credential", "token"))
+    return f"理由({回数}回続いた): {理由}" + ("。`gh auth login` で認証し直せば直る。" if 認証 else "。")
 
 
 def 起こす() -> None:
@@ -42,15 +54,16 @@ def 起こす() -> None:
 
 def main() -> None:
     try:
-        理由 = 書き込めない理由()
-        if 理由 is None or shutil.which("gh") is not None:
+        ghがある = shutil.which("gh") is not None
+        文 = 知らせの文()
+        if ghがある:
             起こす()
-        if 理由 is not None:
-            文 = (f"ハーネスの記録の集め(hook が検査をしないまま終わった回を GitHub の issue に載せる役)が、GitHub に書き込めていない。"
-                 f"理由: {理由}。gh を入れて `gh auth login` すれば直る。メインセッションは、この1行をオーナーへ伝える。")
+        if 文 is not None:
+            全文 = ("ハーネスの記録の集め(hook が検査をしないまま終わった回を GitHub の issue に載せる役)が、GitHub に書き込めていない。"
+                  f"{文}メインセッションは、この1行をオーナーへ伝える。")
             if hasattr(sys.stdout, "reconfigure"):
                 sys.stdout.reconfigure(encoding="utf-8")
-            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": 文}}, ensure_ascii=False))
+            print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": 全文}}, ensure_ascii=False))
     except Exception:
         フォルダー = Path.home() / ".claude" / "ハーネスの記録" / "ハーネスの記録の集め"
         フォルダー.mkdir(parents=True, exist_ok=True)
