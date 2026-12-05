@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from 単語の区切り import 単語として現れるか
+from 位置の照合 import 許された動詞の形だけか
 from 文の置かれ方 import 括弧の中か, 文に区切る
 
 # このファイルは GlobalAI の hooks/非推奨語の検査/ にある。共通の一覧は、同じクローンの data/ にある。
@@ -110,6 +111,8 @@ def 出現を拾う(文章: str, 一覧: list[非推奨語の行]) -> list[語�
                 現れる = any(not 候補の一部か(文, 位置, 行) for 位置 in 位置の並び)
             else:
                 現れる = 単語として現れるか(文, 表記)
+            if 現れる and 許された動詞の形だけか(文, 表記):
+                現れる = False
             if 現れる:
                 前後の文 = "\n".join(文の並び[max(0, 番号 - 1): 番号 + 2])
                 出現の並び.append(語の出現(
