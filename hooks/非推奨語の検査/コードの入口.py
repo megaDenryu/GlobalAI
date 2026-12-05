@@ -16,7 +16,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).parent))
 
 from jevの判定 import apiキーを読む, 判定する, 判定Result  # noqa: E402
-from 入口 import 記録へ書く, 一度に判定する上限  # noqa: E402
+from 入口 import 一度に判定する上限, 例外の種類, 記録へ書く, 遡る材料を書く  # noqa: E402
 from 書き足した行の取り出し import 書き足した行, 書き足した行を読む  # noqa: E402
 from 語の照合 import 一覧をそろえる, 共通の一覧が無いError, 出現を拾う  # noqa: E402
 
@@ -68,13 +68,14 @@ def main() -> None:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
         指示 = 検査する(hookの入力)
     except 共通の一覧が無いError as 誤り:
-        記録へ書く("失敗.jsonl", {"hook": "コード", "例外": str(誤り)})
+        遡る材料を書く("一覧が無い", str(誤り))
         if isinstance(sys.stderr, io.TextIOWrapper):
             sys.stderr.reconfigure(encoding="utf-8")
         print(f"非推奨語の検査を行えなかった: {誤り}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
         sys.exit(2)
     except Exception:
-        記録へ書く("失敗.jsonl", {"hook": "コード", "例外": traceback.format_exc()})
+        誤り_ = traceback.format_exc()
+        遡る材料を書く("コードの検査: " + 例外の種類(), 誤り_)
         return
     if 指示 is not None:
         if isinstance(sys.stdout, io.TextIOWrapper):
