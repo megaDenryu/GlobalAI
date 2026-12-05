@@ -10,7 +10,7 @@ import json
 import re
 from pathlib import Path
 
-from 位置の照合 import コードの中か, 動詞の形か, 動詞の形を許す語, 文の範囲, 語だけを括弧で囲むか
+from 位置の照合 import コードの中か, 文の範囲, 語だけを括弧で囲むか
 
 語義の表 = json.loads((Path(__file__).parent / "語義の表.json").read_text(encoding="utf-8"))
 止める下限 = 0.5
@@ -26,8 +26,6 @@ def 出現を位置で並べる(本文: str, 出現の一覧) -> list[dict]:
             for m in re.finditer(re.escape(表記), 文):
                 位置 = 始 + m.start()
                 if (表記, 位置) in 見た or コードの中か(本文, 位置) or 語だけを括弧で囲むか(本文, 位置, 表記):
-                    continue
-                if 表記 in 動詞の形を許す語 and 動詞の形か(文, m.start(), 表記):
                     continue
                 見た.add((表記, 位置))
                 文番号 = next(i for i, r in enumerate(範囲) if r[0] == 始)

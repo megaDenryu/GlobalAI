@@ -40,7 +40,7 @@ def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Re
     try:
         結果 = 影.result(timeout=40)
     except Exception:
-        記録へ書く("影の判定の失敗.jsonl", {"例外": traceback.format_exc()})
+        記録へ書く("影の判定の失敗.jsonl", {"応答の長さ": len(応答), "例外": traceback.format_exc()})
         return
     記録へ書く("影の判定.jsonl", {
         "応答の頭": 応答[:80], "応答の長さ": len(応答),
@@ -89,10 +89,13 @@ def 検査する(hookの入力: dict) -> str | None:
     if not 出現の一覧:
         return None
     キー = apiキーを読む()
-    with ThreadPoolExecutor(max_workers=9) as 並列:
-        影 = 並列.submit(影の判定.判定する, 応答, 出現の一覧, lambda 本文: 送る(本文, キー))
+    # 影の判定は別のスレッドで走らせ、待つのは40秒までにする。with で待つと、時間切れの後も終わるまで待ち続ける。
+    影の走り手 = ThreadPoolExecutor(max_workers=1)
+    影 = 影の走り手.submit(影の判定.判定する, 応答, 出現の一覧, lambda 本文: 送る(本文, キー))
+    with ThreadPoolExecutor(max_workers=8) as 並列:
         判定の一覧 = list(並列.map(lambda 出現: 判定する(出現, 応答, キー), 出現の一覧))
-        影の判定を記録する(影, 応答, 判定の一覧)
+    影の判定を記録する(影, 応答, 判定の一覧)
+    影の走り手.shutdown(wait=False)
     for 判定 in 判定の一覧:
         記録へ書く("判定.jsonl", {
             "語": 判定.出現.行.照合する表記(), "文": 判定.出現.文, "答え": 判定.選んだ答え,
