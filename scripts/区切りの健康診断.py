@@ -48,6 +48,7 @@ import tomllib
 import traceback
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import IO
 
 前置き = "[区切りの健康診断]"
 設定の既定の相対パス = ".claude/リポジトリ固有の事情/区切りの健康診断.md"
@@ -204,8 +205,8 @@ def 設計書を読む(パス: Path) -> 設計書の中身:
     if 進み具合 is not None and 進み具合 and "状態" in 進み具合[0]:
         中身.状態を読めた = True
         中身.実行中の単位 = [行.get("単位", "?") for 行 in 進み具合 if "実行中" in 行.get("状態", "")]
-    for 行 in 行一覧:
-        見つけた = re.search(r"始まりのコミット[::]\s*`?([0-9a-fA-F]{7,40})", 行)
+    for 文の行 in 行一覧:
+        見つけた = re.search(r"始まりのコミット[::]\s*`?([0-9a-fA-F]{7,40})", 文の行)
         if 見つけた:
             中身.始まりのコミット = 見つけた.group(1)
     return 中身
@@ -507,11 +508,11 @@ def ログを読む(ログのパス: Path, 終了コード: int | None, 設定�
     if 全部通った:
         落ちた区間 = [一つ for 一つ in 区間一覧 if 一つ.段階]
         if 落ちた区間:
-            raise 読めなかった(f"末尾は全部通った行だが、区間の中に落ちた行がある: {', '.join(一つ.段階 for 一つ in 落ちた区間)}")
+            raise 読めなかった(f"末尾は全部通った行だが、区間の中に落ちた行がある: {', '.join(一つ.段階 or '' for 一つ in 落ちた区間)}")
         return ログの読み("全部通った", [], [], 飛ばした段階, 末尾, [], [], 抜き出した行, None)
 
     # 手順10: 落ちた段階から場所を取り出す
-    場所一覧: list[場所] = []
+    場所一覧 = []
     取り出せなかった: list[tuple[str, int, int]] = []
     落ちた段階: list[str] = []
     for 一つ in 区間一覧:
@@ -525,7 +526,7 @@ def ログを読む(ログのパス: Path, 終了コード: int | None, 設定�
         場所一覧 += 取れた
 
     # 手順12: 落ちた段階の集まりが要約と一致しなければ読めなかった
-    要約の段階 = [名前.strip() for 名前 in 要約.group("段階の名前").split(",") if 名前.strip()] if 要約 else [中断.group("段階")]
+    要約の段階 = [名前.strip() for 名前 in 要約.group("段階の名前").split(",") if 名前.strip()] if 要約 else [中断.group("段階")] if 中断 else []
     if sorted(落ちた段階) != sorted(要約の段階):
         raise 読めなかった(
             f"区間から読んだ落ちた段階({', '.join(落ちた段階) or '無し'})が、末尾の行の段階({', '.join(要約の段階)})と一致しない。末尾の5行:\n{末尾の5行}"
@@ -713,7 +714,12 @@ class ビルドのロック:
     def __init__(self, パス: Path, 持ち主: str):
         self.パス = パス
         self.持ち主 = 持ち主
-        self.ファイル = None
+        self.ファイル: IO[bytes] | None = None
+
+    def _開いたファイル(self) -> IO[bytes]:
+        if self.ファイル is None:
+            raise RuntimeError("ロックのファイルを開く前に、ロックを操作した")
+        return self.ファイル
 
     def _持ち主の文を読む(self) -> str:
         # ロックした1バイトを読むと Windows では読めずに失敗するので、持ち主の文の長さだけをバッファーなしで読む
@@ -741,22 +747,24 @@ class ビルドのロック:
 
     def 書き直す(self, 持ち主: str) -> None:
         self.持ち主 = 持ち主
-        self.ファイル.seek(0)
-        self.ファイル.truncate()
-        self.ファイル.write(self.持ち主.encode("utf-8"))
-        self.ファイル.flush()
+        ファイル = self._開いたファイル()
+        ファイル.seek(0)
+        ファイル.truncate()
+        ファイル.write(self.持ち主.encode("utf-8"))
+        ファイル.flush()
 
     def _試す(self) -> bool:
+        ファイル = self._開いたファイル()
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
 
-                self.ファイル.seek(ロックの位置)
-                msvcrt.locking(self.ファイル.fileno(), msvcrt.LK_NBLCK, 1)
+                ファイル.seek(ロックの位置)
+                msvcrt.locking(ファイル.fileno(), msvcrt.LK_NBLCK, 1)
             else:
                 import fcntl
 
-                fcntl.flock(self.ファイル.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
+                fcntl.flock(ファイル.fileno(), fcntl.LOCK_EX | fcntl.LOCK_NB)
             return True
         except OSError:
             return False
@@ -768,7 +776,7 @@ class ビルドのロック:
             self.ファイル.seek(0)
             self.ファイル.truncate()
             self.ファイル.flush()
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
 
                 self.ファイル.seek(ロックの位置)
