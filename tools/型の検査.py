@@ -1,4 +1,4 @@
-"""GlobalAI の Python(hook・scripts・tools)の型を、mypy で検査する。マージ前の検査の1つ(README の「マージ前の検査」)。
+"""GlobalAI の Python(hook・scripts・tools)の型を、mypy で検査する。マージ前の検査の1つ(規約 `メインセッションの仕事` の「ハーネスを変えるとき」の手順2)。
 
 仕様
 - 目的: GlobalAI の Python は、どのリポジトリのどのセッションでも走る。hook が型の誤りで例外を出しても、セッションは止まらず、
