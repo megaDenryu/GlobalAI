@@ -1,0 +1,50 @@
+"""GlobalAI の Python(hook・scripts・tools)の型を、mypy で検査する。マージ前の検査の1つ(README の「マージ前の検査」)。
+
+仕様
+- 目的: GlobalAI の Python は、どのリポジトリのどのセッションでも走る。hook が型の誤りで例外を出しても、セッションは止まらず、
+  知らせが黙って消えるだけで、誰も気付かない(issue #18)。実行して初めて分かる誤りを、マージの前に見つける
+- 受け持つ範囲: `hooks/` の下のフォルダーごと・`scripts/`・`tools/` の Python。`archive/` とシェルのスクリプトは見ない
+- 起点ごとに分ける理由: hook のフォルダーと scripts・tools は、それぞれ自分のフォルダーを起点に import する(`from 語の照合 import ...`)。
+  2つの hook がどちらも `入口.py` を持つので、1回の mypy に全部を渡すと、同じ名前のモジュールの重複で止まる。
+  そこで起点ごとに1回ずつ mypy を走らせ、起点を MYPYPATH に入れる。起点の下のフォルダー(`試験/` など)も MYPYPATH に足す
+- 任せ方: 型の誤りはコードから機械で決まるので、mypy だけで判定する。Jev・Haiku は使わない。mypy は PC に入れず、
+  uv が下の固定したバージョン番号のものを取ってくる。PC ごとにバージョンがずれないためである。設定は `pyproject.toml` の [tool.mypy]
+- 出力: 起点ごとに mypy の出力をそのまま流し、最後に、誤りの出た起点の一覧を1行で書く。終了コードは、全部通れば 0、どれかで誤りが出れば 1
+- 良いの物差し: マージ後に、hook と scripts の例外の記録(各 hook の失敗の記録)に、型の誤りで起きた例外が出ないこと
+
+PowerShell実行場所: GlobalAIのルート。 `python .\\tools\\型の検査.py`
+"""
+import os
+import subprocess
+import sys
+from pathlib import Path
+
+MYPYのバージョン番号 = "2.4.1"
+
+
+def 起点の一覧(ルート: Path) -> list[Path]:
+    hookのフォルダー = sorted(p for p in (ルート / "hooks").iterdir() if p.is_dir() and p.name != "__pycache__")
+    return hookのフォルダー + [ルート / "scripts", ルート / "tools"]
+
+
+def 起点を検査する(ルート: Path, 起点: Path) -> bool:
+    ファイル = sorted(p for p in 起点.rglob("*.py") if "__pycache__" not in p.parts)
+    if not ファイル:
+        return True
+    下のフォルダー = sorted({p.parent for p in ファイル})
+    環境 = {**os.environ, "MYPYPATH": os.pathsep.join(str(p) for p in 下のフォルダー)}
+    print(f"== {起点.relative_to(ルート).as_posix()}", flush=True)
+    結果 = subprocess.run(["uvx", f"mypy=={MYPYのバージョン番号}", "--config-file", str(ルート / "pyproject.toml"),
+                         *[str(p) for p in ファイル]], cwd=ルート, env=環境)
+    return 結果.returncode == 0
+
+
+def main() -> int:
+    ルート = Path(__file__).resolve().parent.parent
+    落ちた = [起点.relative_to(ルート).as_posix() for 起点 in 起点の一覧(ルート) if not 起点を検査する(ルート, 起点)]
+    print(f"型の検査: 誤りの出た起点 {', '.join(落ちた)}" if 落ちた else "型の検査: 全部通った")
+    return 1 if 落ちた else 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())

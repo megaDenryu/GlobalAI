@@ -368,6 +368,19 @@ python .\tools\generate_agent_skills.py
 `--home` には、Claude CodeとCodexの設定を持つユーザープロファイルを指定できる。`--claude-dir` は、Claude Codeの設定フォルダを `<home>\.claude` 以外にする。環境変数 `CLAUDE_CONFIG_DIR` でフォルダごとに設定フォルダを分けるときに使い、`.claude-personal` のようなフォルダへ生成する。正本は規約・エージェント・スキルのパスを `~/.claude/` で書くため、生成器は、生成した文書の中の `~/.claude/` を、指定したフォルダ(ホームの下なら `~/.claude-personal/` のような形)へ書き換える。Codex用のスキル(`<home>\.agents\skills`)は、`--claude-dir` が `<home>\.agents\globalai-codex.toml` の組になる設定フォルダのときだけ、同じ実行で作る(「Codex用のスキルと組になる設定フォルダ」)。`--check` は生成済みファイルが正本と一致するかを調べ、書き換えない。生成器は、GlobalAIに正本が無くなった文書(消した・アーカイブした文書)の出力も、設定フォルダから削除する。削除するのは、生成の印があるファイルだけであり、印の無い手書きのファイルは消さない。`--check` は、削除されていない出力を `STALE` として報告する。既存の手書きの `SKILL.md` とエージェント定義を置き換える場合だけ `--force` を指定する。
 
 
+## マージ前の検査
+
+GlobalAI の PR をマージする前に、メインセッションは次の2つを走らせ、どちらも通ってからマージする(規約 `メインセッションの仕事` の「ハーネスを変えるとき」)。
+
+PowerShell実行場所: GlobalAIのルート。
+
+```powershell
+python .\tools\generate_agent_skills.py --check   # 正本の形式の誤り(終了コード 2)を見る。作業ツリーで走らせると、生成物のパスの違いで OUTDATED が出るのは正常
+python .\tools\型の検査.py                        # hooks・scripts・tools の Python の型を mypy で検査する
+```
+
+型の検査は、PC に mypy を入れず、uv が `tools/型の検査.py` に固定したバージョン番号の mypy を取ってくる。設定は `pyproject.toml` の [tool.mypy] にある。仕様(目的・受け持つ範囲・起点ごとに分ける理由・良いの物差し)は `tools/型の検査.py` の説明文にある。
+
 ## GlobalAI の更新の取り込み
 
 GlobalAI が更新されたあと、`~/.claude` の生成物を安全に作り直すには、`tools/update_claude_config.py` を使う。`~/.claude` が git リポジトリなら、生成物の差分が git に残るので、取り込みのあとに `git diff HEAD~1` で何が変わったかを読める。生成先がCodexと組になる設定フォルダなら、Codex 側の `~/.agents/skills` も同じ実行で作り直す。`~/.agents` は git 管理ではないので、コミットは `~/.claude` の分だけである。

@@ -16,6 +16,7 @@
 --見つけたら終わる: 1周で1件以上見つけたら、出してから終わる。Bash のバックグラウンドで走らせ、終わった知らせで起きるときに使う
 """
 import hashlib
+import io
 import json
 import os
 import subprocess
@@ -102,7 +103,7 @@ class リポジトリの見張り:
     def ロックを取る(self) -> bool:
         self.ロックのファイル = open(self.フォルダー / "見張り中.lock", "a+")
         try:
-            if os.name == "nt":
+            if sys.platform == "win32":
                 import msvcrt
                 msvcrt.locking(self.ロックのファイル.fileno(), msvcrt.LK_NBLCK, 1)
             else:
@@ -133,7 +134,8 @@ class リポジトリの見張り:
 
 
 def main() -> None:
-    sys.stdout.reconfigure(encoding="utf-8")
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
     見つけたら終わる = "--見つけたら終わる" in sys.argv
     リポジトリの一覧 = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not リポジトリの一覧:
