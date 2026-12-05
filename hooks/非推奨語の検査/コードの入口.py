@@ -75,7 +75,7 @@ def main() -> None:
         sys.exit(2)
     except Exception:
         誤り_ = traceback.format_exc()
-        遡る材料を書く("コードの検査: " + 例外の種類(誤り_), 誤り_)
+        遡る材料を書く("コードの検査: " + 例外の種類(), 誤り_)
         return
     if 指示 is not None:
         if isinstance(sys.stdout, io.TextIOWrapper):

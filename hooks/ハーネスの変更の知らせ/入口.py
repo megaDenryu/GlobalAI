@@ -133,7 +133,7 @@ def main() -> None:
         誤り = traceback.format_exc()
         with open(フォルダー / f"{datetime.now().date().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
             ファイル.write(json.dumps({"時刻": datetime.now().isoformat(timespec="seconds"), "部品": "ハーネスの変更の知らせ",
-                                       "種類": 誤り.strip().splitlines()[-1].split(":", 1)[0][:80], "本文": 誤り}, ensure_ascii=False) + "\n")
+                                       "種類": type(sys.exc_info()[1]).__name__, "本文": 誤り}, ensure_ascii=False) + "\n")
 
 
 if __name__ == "__main__":

@@ -46,10 +46,10 @@ def 遡る材料を書く(種類: str, 本文: str) -> None:
         ファイル.write(json.dumps(行, ensure_ascii=False) + "\n")
 
 
-def 例外の種類(本文: str) -> str:
-    """トレースバックの最後の行から、例外の型の名前を取る(同じ原因をまとめる短い名前)"""
-    最後 = 本文.strip().splitlines()[-1] if 本文.strip() else "?"
-    return 最後.split(":", 1)[0].strip()[:80]
+def 例外の種類() -> str:
+    """いま扱っている例外の型の名前(同じ原因をまとめる短い名前)。except の中で呼ぶ"""
+    型 = sys.exc_info()[0]
+    return 型.__name__ if 型 is not None else "?"
 
 
 def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Result]) -> None:
@@ -58,7 +58,7 @@ def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Re
         結果 = 影.result(timeout=40)
     except Exception:
         誤り = traceback.format_exc()
-        遡る材料を書く("影の判定: " + 例外の種類(誤り), 誤り)
+        遡る材料を書く("影の判定: " + 例外の種類(), 誤り)
         return
     記録へ書く("影の判定.jsonl", {
         "応答の頭": 応答[:80], "応答の長さ": len(応答),
@@ -137,7 +137,7 @@ def main() -> None:
         sys.exit(2)
     except Exception:
         例外の文 = traceback.format_exc()
-        遡る材料を書く("応答の検査: " + 例外の種類(例外の文), 例外の文)
+        遡る材料を書く("応答の検査: " + 例外の種類(), 例外の文)
         return
     if 指示 is not None:
         if isinstance(sys.stdout, io.TextIOWrapper):

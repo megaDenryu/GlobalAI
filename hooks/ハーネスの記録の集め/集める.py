@@ -7,21 +7,30 @@
   「仕様と自己改善の仕組み」の2「測るもの・残す所」の、問題に気付いた後で原因へ遡る材料を受け持つ(GlobalAI issue #18)
 - 受け持つ範囲: `~/.claude/ハーネスの記録/<部品の名前>/<日付>.jsonl` の行と、登録すべき hook が設定に無いこと。
   判断の材料(影の判定など)とリポジトリの道具の記録は受け持たない
-- 入力の形(部品が書く形): 1行1件の JSON。`時刻`・`部品`・`種類`(例外の型など、同じ原因をまとめる短い名前)・`本文`
-  (例外の文と、相手の返事の本文など、原因を特定できるもの)
+- 入力の形(部品が書く形): 1行1件の JSON。`時刻`・`部品`・`種類`(例外の型の名前など、同じ原因をまとめる短い名前)・
+  `本文`(例外の文と、相手の返事の本文など、原因を特定できるもの)
 - 出力: 部品ごとに固定の issue を1つ(ラベル「自動: ハーネスの記録」)。24時間ごとに集計のコメントを1つ足し、
-  その24時間の中で増えた分は同じコメントを書き換える(同じ原因が何日も続いてもコメントが増えない)。セッションへは何も出さない
+  その24時間の中で増えた分は同じコメントを書き換える(同じ原因が何日も続いてもコメントが増えない)。issue が閉じられていれば、
+  同じ題の開いた issue を探すか作り直す。開いた自動の issue が上限を超えたら、溜まっていることをコメントに書く。
+  セッションへは何も出さない
 - 任せ方: 数える・まとめる・書き込む・消すは、どれも機械で決まるので Python だけで行う。Jev・Haiku は使わない
-- 消えないこと: 前回見た位置は、issue に書き込めたときだけ進める。書き込めなければ(ネットが無い・gh の認証が無い)、
-  次のセッションでまた試す。同時に2つ走らないよう、ロックを取れなければ何もせずに終わる
-- 秘匿: issue に貼る前に、トークンの形の文字列とユーザー名を含むパスを伏せる
-- 期限: 日付のファイルを、ファイルごと30日で消す(行を書き換えないので、部品の追記と競合しない)
-- 良いの物差し: 部品が書いた行のうち、issue に載らずに消えた行の数(0であること)。この役自身の例外は、
-  `~/.claude/ハーネスの記録/ハーネスの記録の集め/` に書き、次の回に同じ道で issue に載る
+- 消えないこと: 前回見た位置は、その部品を issue に書き込めた直後に進めて保存する。書き込めなければ(ネットが無い・
+  gh の認証が無い)進めず、次のセッションでまた試す。書き込めなかった理由が前回と変わったときだけ、自分の記録に1行書く。
+  日付のファイルは、全部を issue に載せ終えたものだけを30日で消す。載せられないまま90日たったものは、
+  載せられなかった行数を自分の記録に書いてから消す。同時に2つ走らないよう、ロックを取れなければ何もせずに終わる
+- 秘匿: issue に貼る前に、種類と本文の両方から、トークンの形の文字列とユーザー名を含むパスを伏せる。PC は、
+  ホスト名から作った6文字の印(ホスト名そのものは出さない)で分ける。部品の本文に会話の中身が入りうるので、
+  部品の作り手は本文に何を入れるかを仕様で点検する(規約 `メインセッションの仕事` の「測るもの・残す所」)
+- 良いの物差し: 部品が書いた行のうち、issue に載らずに消えた行の数(0であること)。この役自身の例外と書き込めなかった理由は、
+  `~/.claude/ハーネスの記録/ハーネスの記録の集め/` に書き、書き込めるようになった回に同じ道で issue に載る
 
-`python 集める.py --書き込まない` で、issue へ書き込まずに、書き込む中身を表示する(位置も進めない)。
+`python 集める.py --書き込まない` で、issue へ書き込まずに、書き込む中身を表示する(位置も状態も変えない)。
 """
+import copy
+import hashlib
 import json
+import os
+import platform
 import re
 import subprocess
 import sys
@@ -34,23 +43,27 @@ from pathlib import Path
 記録のルート = Path.home() / ".claude" / "ハーネスの記録"
 状態のファイル = Path.home() / ".claude" / "ハーネスの記録の集め" / "状態.json"
 ロックのファイル = 状態のファイル.with_name("集める.lock")
-残す日数 = 30
+載せ終えたものを残す日数 = 30
+載せられないものを残す上限の日数 = 90
 コメントを足す間隔 = timedelta(hours=24)
+開いた自動のissueの上限 = 5
+本文を貼る長さ = 3000
 登録すべき_hook = ["hooks/非推奨語の検査/入口.py", "hooks/非推奨語の検査/コードの入口.py",
                   "hooks/ハーネスの変更の知らせ/入口.py", "hooks/ハーネスの記録の集め/入口.py"]
 次にすること = ("本文(例外の文と相手の返事)を読み、原因がこちらの要求かコードにあるなら、その部品を直してこの issue を閉じる。"
               "接続の誤りのように外の都合で、もう起きていなければ、そう書いて閉じてよい。")
+PCの印 = hashlib.sha256(platform.node().encode("utf-8")).hexdigest()[:6]
 
 
 def 今() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def 自分の失敗を書く(本文: str) -> None:
+def 自分の記録を書く(種類: str, 本文: str) -> None:
     フォルダー = 記録のルート / "ハーネスの記録の集め"
     フォルダー.mkdir(parents=True, exist_ok=True)
     with open(フォルダー / f"{date.today().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
-        ファイル.write(json.dumps({"時刻": 今(), "部品": "ハーネスの記録の集め", "種類": "例外", "本文": 本文}, ensure_ascii=False) + "\n")
+        ファイル.write(json.dumps({"時刻": 今(), "部品": "ハーネスの記録の集め", "種類": 種類, "本文": 本文}, ensure_ascii=False) + "\n")
 
 
 def 伏せる(文: str) -> str:
@@ -58,6 +71,10 @@ def 伏せる(文: str) -> str:
     文 = re.sub(r"\b(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[abprs]-[A-Za-z0-9\-]{8,}|AIza[A-Za-z0-9_\-]{20,})", "<伏せた>", 文)
     文 = re.sub(r"(?i)([a-z]:[\\/]+users[\\/]+)[^\\/\s\"']+", r"\1<利用者>", 文)
     return re.sub(r"(/(?:c/)?(?:Users|home)/)[^/\s\"']+", r"\1<利用者>", 文)
+
+
+def 表の欄(文: str) -> str:
+    return 伏せる(文).replace("|", "/").replace("\n", " ")[:80]
 
 
 def ロックを取る():
@@ -77,12 +94,14 @@ def ロックを取る():
 
 
 def 状態を読む() -> dict:
-    if 状態のファイル.is_file():
-        return json.loads(状態のファイル.read_text(encoding="utf-8"))
-    return {"位置": {}, "コメント": {}, "登録の抜け": []}
+    状態 = json.loads(状態のファイル.read_text(encoding="utf-8")) if 状態のファイル.is_file() else {}
+    for 鍵, 既定 in (("位置", {}), ("コメント", {}), ("登録の抜け", []), ("書き込めなかった理由", "")):
+        状態.setdefault(鍵, 既定)
+    return 状態
 
 
 def 状態を書く(状態: dict) -> None:
+    状態のファイル.parent.mkdir(parents=True, exist_ok=True)
     一時 = 状態のファイル.with_suffix(".tmp")
     一時.write_text(json.dumps(状態, ensure_ascii=False, indent=1), encoding="utf-8")
     一時.replace(状態のファイル)
@@ -90,19 +109,27 @@ def 状態を書く(状態: dict) -> None:
 
 def 登録の抜けを書く(状態: dict, 書き込まない: bool) -> None:
     """登録すべき hook が設定に無ければ、抜けの組が前回と変わったときだけ1行書く(毎回同じ行を書かない)"""
-    設定 = Path.home() / ".claude" / "settings.json"
+    設定 = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
     中身 = 設定.read_text(encoding="utf-8").replace("\\\\", "/").replace("\\", "/") if 設定.is_file() else ""
     抜け = [h for h in 登録すべき_hook if h not in 中身]
     if 書き込まない:
         print(f"登録の抜け: {抜け}")
         return
-    if 抜け != 状態.get("登録の抜け", []) and 抜け:
+    if 抜け != 状態["登録の抜け"] and 抜け:
         フォルダー = 記録のルート / "hookの登録"
         フォルダー.mkdir(parents=True, exist_ok=True)
         with open(フォルダー / f"{date.today().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
             ファイル.write(json.dumps({"時刻": 今(), "部品": "hookの登録", "種類": "登録されていない",
                                        "本文": f"{設定} に次の hook が無い: {', '.join(抜け)}"}, ensure_ascii=False) + "\n")
     状態["登録の抜け"] = 抜け
+
+
+def 行を読む(生の行: str) -> dict:
+    try:
+        行 = json.loads(生の行)
+    except json.JSONDecodeError:
+        行 = None
+    return 行 if isinstance(行, dict) else {"時刻": "?", "種類": "読めない行", "本文": 生の行}
 
 
 def 増えた分を読む(状態: dict) -> dict[str, list[tuple[str, int, dict]]]:
@@ -113,74 +140,100 @@ def 増えた分を読む(状態: dict) -> dict[str, list[tuple[str, int, dict]]
     for フォルダー in sorted(p for p in 記録のルート.iterdir() if p.is_dir()):
         for ファイル in sorted(フォルダー.glob("*.jsonl")):
             鍵 = f"{フォルダー.name}/{ファイル.name}"
-            行一覧 = ファイル.read_text(encoding="utf-8").splitlines()
+            行一覧 = ファイル.read_bytes().decode("utf-8", "replace").split("\n")
+            if 行一覧 and 行一覧[-1] == "":
+                行一覧.pop()
             for 番号 in range(状態["位置"].get(鍵, 0), len(行一覧)):
-                try:
-                    行 = json.loads(行一覧[番号])
-                except json.JSONDecodeError:
-                    行 = {"時刻": "?", "種類": "読めない行", "本文": 行一覧[番号]}
-                結果.setdefault(フォルダー.name, []).append((鍵, 番号 + 1, 行))
+                結果.setdefault(フォルダー.name, []).append((鍵, 番号 + 1, 行を読む(行一覧[番号])))
     return 結果
 
 
-def gh(*引数: str, 入力: str | None = None) -> str:
-    結果 = subprocess.run(["gh", *引数], input=入力, capture_output=True, text=True, encoding="utf-8", timeout=60)
+def gh(*引数: str) -> str:
+    ウインドウを出さない = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
+    結果 = subprocess.run(["gh", *引数], capture_output=True, text=True, encoding="utf-8", timeout=60, creationflags=ウインドウを出さない)
     if 結果.returncode != 0:
         raise RuntimeError(f"gh {' '.join(引数[:3])} が失敗した: {結果.stderr.strip()[:500]}")
     return 結果.stdout
 
 
-def issueの番号(部品: str) -> int:
+def 開いた自動のissue() -> list[dict]:
+    return json.loads(gh("issue", "list", "-R", リポジトリ, "--label", ラベル, "--state", "open", "--limit", "100", "--json", "number,title"))
+
+
+def issueの番号(部品: str, 開いた一覧: list[dict]) -> int:
     題 = f"[自動] ハーネスの部品「{部品}」の記録が増えた"
-    一覧 = json.loads(gh("issue", "list", "-R", リポジトリ, "--label", ラベル, "--state", "open", "--limit", "100", "--json", "number,title"))
-    for 一つ in 一覧:
+    for 一つ in 開いた一覧:
         if 一つ["title"] == 題:
             return int(一つ["number"])
-    subprocess.run(["gh", "label", "create", ラベル, "-R", リポジトリ, "--color", "BFD4F2",
-                    "--description", "ハーネスの記録の集め(hooks/ハーネスの記録の集め)が作った issue"], capture_output=True, timeout=60)
+    try:
+        gh("label", "create", ラベル, "-R", リポジトリ, "--color", "BFD4F2",
+           "--description", "ハーネスの記録の集め(hooks/ハーネスの記録の集め)が作った issue")
+    except RuntimeError:
+        pass  # ラベルがもうあるときも失敗になる
     本文 = (f"部品「{部品}」が、問題に気付いた後で原因へ遡る材料(`~/.claude/ハーネスの記録/{部品}/`)を書いた。"
            f"増えた分は、集める役(`hooks/ハーネスの記録の集め/集める.py`)が下のコメントにまとめる。\n\n次にすること: {次にすること}")
     url = gh("issue", "create", "-R", リポジトリ, "--title", 題, "--label", ラベル, "--body", 本文).strip()
     return int(url.rstrip("/").split("/")[-1])
 
 
-def 集計の文(部品: str, 集計: dict) -> str:
-    種類 = "\n".join(f"| {名前} | {件数} |" for 名前, 件数 in sorted(集計["種類ごと"].items(), key=lambda x: -x[1]))
-    return (f"<!-- 集計: {部品} -->\n**{集計['最初']} 〜 {集計['最新']} に {集計['件数']} 件**(この24時間の分。増えるたびにこのコメントを書き換える)\n\n"
-            f"| 種類 | 件数 |\n|---|---|\n{種類}\n\n最新の1件:\n```\n{伏せる(集計['最新の本文'])[:3000]}\n```\n\n次にすること: {次にすること}")
+def 集計の文(部品: str, 集計: dict, 開いた数: int) -> str:
+    種類 = "\n".join(f"| {表の欄(名前)} | {件数} |" for 名前, 件数 in sorted(集計["種類ごと"].items(), key=lambda x: -x[1]))
+    本文 = 伏せる(集計["最新の本文"])
+    if len(本文) > 本文を貼る長さ:
+        本文 = "…(頭を省いた)\n" + 本文[-本文を貼る長さ:]  # 例外の文と相手の返事は、トレースバックの末尾に来る
+    溜まり = (f"\n\n**開いた自動の issue が {開いた数} 個あり、上限 {開いた自動のissueの上限} を超えている。直されずに溜まっている。**"
+             if 開いた数 > 開いた自動のissueの上限 else "")
+    return (f"<!-- 集計: {部品} -->\n**{集計['最初']} 〜 {集計['最新']} に {集計['件数']} 件**(PC {PCの印}。この24時間の分。"
+            f"増えるたびにこのコメントを書き換える)\n\n| 種類 | 件数 |\n|---|---|\n{種類}\n\n最新の1件:\n```\n{本文}\n```"
+            f"{溜まり}\n\n次にすること: {次にすること}")
+
+
+def 開いているか(番号: int) -> bool:
+    return json.loads(gh("issue", "view", str(番号), "-R", リポジトリ, "--json", "state"))["state"] == "OPEN"
 
 
 def 書き込む(部品: str, 行一覧: list[dict], 状態: dict, 書き込まない: bool) -> None:
     前 = 状態["コメント"].get(部品)
-    続ける = 前 is not None and datetime.now() - datetime.fromisoformat(前["窓の始まり"]) < コメントを足す間隔
-    集計 = 前["集計"] if 続ける and 前 else {"件数": 0, "最初": 行一覧[0].get("時刻", "?"), "種類ごと": {}}
+    続ける = (前 is not None and datetime.now() - datetime.fromisoformat(前["期間の始まり"]) < コメントを足す間隔
+             and (書き込まない or 開いているか(int(前["issue"]))))
+    集計 = copy.deepcopy(前["集計"]) if 続ける and 前 else {"件数": 0, "最初": 行一覧[0].get("時刻", "?"), "種類ごと": {}}
     for 行 in 行一覧:
+        種類 = str(行.get("種類", "?"))
         集計["件数"] += 1
-        集計["種類ごと"][行.get("種類", "?")] = 集計["種類ごと"].get(行.get("種類", "?"), 0) + 1
+        集計["種類ごと"][種類] = 集計["種類ごと"].get(種類, 0) + 1
         集計["最新"], 集計["最新の本文"] = 行.get("時刻", "?"), str(行.get("本文", ""))
-    文 = 集計の文(部品, 集計)
     if 書き込まない:
-        print(f"== {部品}({'書き換え' if 続ける else '新しいコメント'})\n{文}\n")
+        print(f"== {部品}({'書き換え' if 続ける else '新しいコメント'})\n{集計の文(部品, 集計, 0)}\n")
         return
-    番号 = 前["issue"] if 続ける and 前 else issueの番号(部品)
+    開いた一覧 = 開いた自動のissue()
+    文 = 集計の文(部品, 集計, len(開いた一覧))
     if 続ける and 前:
         gh("api", "-X", "PATCH", f"repos/{リポジトリ}/issues/comments/{前['コメント']}", "-f", f"body={文}")
         状態["コメント"][部品]["集計"] = 集計
     else:
+        番号 = issueの番号(部品, 開いた一覧)
         応答 = json.loads(gh("api", "-X", "POST", f"repos/{リポジトリ}/issues/{番号}/comments", "-f", f"body={文}"))
-        状態["コメント"][部品] = {"issue": 番号, "コメント": 応答["id"], "窓の始まり": 今(), "集計": 集計}
+        状態["コメント"][部品] = {"issue": 番号, "コメント": 応答["id"], "期間の始まり": 今(), "集計": 集計}
 
 
 def 古いファイルを消す(状態: dict) -> None:
-    境 = date.today() - timedelta(days=残す日数)
     for ファイル in 記録のルート.glob("*/*.jsonl"):
         try:
             日付 = date.fromisoformat(ファイル.stem)
         except ValueError:
             continue
-        if 日付 < 境:
-            ファイル.unlink()
-            状態["位置"].pop(f"{ファイル.parent.name}/{ファイル.name}", None)
+        鍵 = f"{ファイル.parent.name}/{ファイル.name}"
+        日数 = (date.today() - 日付).days
+        行数 = len(ファイル.read_bytes().decode("utf-8", "replace").rstrip("\n").split("\n")) if ファイル.stat().st_size else 0
+        載せ終えた = 状態["位置"].get(鍵, 0) >= 行数
+        if (載せ終えた and 日数 > 載せ終えたものを残す日数) or 日数 > 載せられないものを残す上限の日数:
+            if not 載せ終えた:
+                自分の記録を書く("載せられずに消した", f"{鍵} の {行数 - 状態['位置'].get(鍵, 0)} 行を、{日数}日 issue に載せられないまま消した")
+            try:
+                ファイル.unlink()
+            except PermissionError:
+                continue  # ほかのプロセスが開いている。次の回に消す
+            状態["位置"].pop(鍵, None)
 
 
 def main() -> None:
@@ -194,16 +247,29 @@ def main() -> None:
         for 部品, 読んだ分 in 増えた分を読む(状態).items():
             try:
                 書き込む(部品, [行 for _, _, 行 in 読んだ分], 状態, 書き込まない)
-            except (RuntimeError, subprocess.TimeoutExpired, OSError):
-                continue  # 書き込めなければ位置を進めず、次の回に試す
+            except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
+                # 書き込めなければ位置を進めず、次の回に試す。理由が前回と変わったときだけ自分の記録に書く
+                理由 = f"{type(誤り).__name__}: {str(誤り)[:300]}"
+                if not 書き込まない and 理由 != 状態["書き込めなかった理由"]:
+                    自分の記録を書く("書き込めなかった", 理由)
+                    状態["書き込めなかった理由"] = 理由
+                    状態を書く(状態)
+                continue
+            except Exception:
+                if not 書き込まない:
+                    自分の記録を書く("部品の扱いで例外", f"部品 {部品}: {traceback.format_exc()}")
+                continue
             if not 書き込まない:
                 for 鍵, 行数, _ in 読んだ分:
                     状態["位置"][鍵] = max(状態["位置"].get(鍵, 0), 行数)
+                状態["書き込めなかった理由"] = ""
+                状態を書く(状態)  # 書き込めた部品の分は、後の部品で何が起きても失わない
         if not 書き込まない:
             古いファイルを消す(状態)
             状態を書く(状態)
     except Exception:
-        自分の失敗を書く(traceback.format_exc())
+        if not 書き込まない:
+            自分の記録を書く("例外", traceback.format_exc())
     finally:
         ロック.close()
 
