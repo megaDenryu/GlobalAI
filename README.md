@@ -314,6 +314,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 |---|---|---|
 | `scripts/luna.sh` | Codexの `gpt-6-luna` を、読み取り専用で呼ぶ。会話を保存し、同じ会話に続けて聞ける | 参謀長・総合レビュー員・文章チェック員(`codex` の目印の中) |
 | `scripts/opencode2_credit.py` | opencode2 に登録した Anthropic の API の残高を、web で見た残高を基準にした台帳から概算する(`set` と `status`) | スキル `opencode2-usage` を使う者 |
+| `scripts/区切りの健康診断.py` | 任務の区切りのコード健康診断を、ビルド専用フォルダーで1回走らせ、落ちた場所を単位ごとの表にする(作りかけなら走らせずに止める・ビルド専用フォルダーは OS のファイルのロックで1つずつ使う)。リポジトリの値は `.claude/リポジトリ固有の事情/区切りの健康診断.md` の toml の囲みで渡す。`--ログを読むだけ <ログ>` で既存のログだけを読める | 大佐(任務の区切り) |
 | `scripts/orca-compact-and-resume.sh` | 自分の Orca のペインへ、応答の終わりを待って `/compact` を送り、続けて再開の指示を送る | スキル `orca-self-compact` を使う者 |
 
 ## 読むファイルの表
