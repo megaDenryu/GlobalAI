@@ -295,8 +295,11 @@ def 読み方_rustc(行一覧, 始まり, 終わり, 段階, 前置き):
     見出しの行 = 0
     for 番号 in range(始まり, 終わり + 1):
         行 = 行一覧[番号 - 1]
-        if re.match(r"^(error|warning)(\[[A-Za-z0-9]+\])?: ", 行):
-            見出し, 見出しの行 = 行.strip(), 番号
+        # 場所に取るのは error の見出しだけである。warning は落ちた原因でない(clippy の -D warnings で落とす警告は error として出る)。
+        # warning の見出しでは、直前の error の見出しを閉じ、warning の `-->` を error の場所と取り違えないようにする
+        見出しの種類 = re.match(r"^(error|warning)(\[[A-Za-z0-9]+\])?: ", 行)
+        if 見出しの種類:
+            見出し, 見出しの行 = (行.strip(), 番号) if 見出しの種類.group(1) == "error" else (None, 0)
             continue
         if 見出し:
             見つけた = re.match(r"^\s*--> (.+?):(\d+):(\d+)\s*$", 行)
