@@ -45,6 +45,14 @@ class 読めなかった(Exception):
     """走らせたが結果を読めなかった(終了コード 3)"""
 
 
+def 読み方を直す依頼(ログ: Path | None) -> str:
+    添えるもの = f"このログ({ログ.as_posix()})" if ログ else "このログ"
+    return (
+        f"次にすること: {添えるもの}と、xtask の該当の行を添えて、メインセッション(将軍がいれば将軍)へ報告する。"
+        "メインセッションは、そのログを手がかりにスクリプトの読み方を直す PR を GlobalAI に出す。"
+    )
+
+
 # ---------------------------------------------------------------- 設定
 
 
@@ -64,6 +72,11 @@ class 設定:
     全体の読み方: list[str]
 
 
+def 本体のルート(作業ツリー: Path) -> Path:
+    """共通の git ディレクトリの親(本体のチェックアウトのルート)。`_一時/` の下などの別の作業ツリーから打っても、同じ場所を返す"""
+    return Path(git(作業ツリー, "rev-parse", "--path-format=absolute", "--git-common-dir").strip()).parent
+
+
 def 設定を読む(設定のパス: Path, 作業ツリー: Path) -> 設定:
     if not 設定のパス.is_file():
         raise 止めた(
@@ -80,7 +93,7 @@ def 設定を読む(設定のパス: Path, 作業ツリー: Path) -> 設定:
     値 = tomllib.loads(見つけた.group(1))
     ビルド = 値.get("ビルド専用フォルダー")
     return 設定(
-        ビルド専用フォルダー=(作業ツリー / ビルド).resolve() if ビルド else None,
+        ビルド専用フォルダー=(本体のルート(作業ツリー) / ビルド).resolve() if ビルド else None,
         コマンド=list(値.get("コマンド", [])),
         止める指定=値.get("止める指定"),
         環境変数=dict(値.get("環境変数", {})),
@@ -575,6 +588,8 @@ def 表を組む(頭: list[tuple[str, str]], 読み: ログの読み, 分け: �
     else:
         行一覧 += ["## 振り分けていない場所(始まりを渡していない)", ""] + 場所の表([(一つ, "無し") for 一つ in 読み.場所一覧])
     行一覧 += ["## 場所を取り出せなかった段階", ""]
+    if 読み.取り出せなかった段階:
+        行一覧 += [読み方を直す依頼(None) + "表の他の部分は使ってよいが、読めなかった段階は失敗として扱う。", ""]
     行一覧 += [f"- {段階}: ログの {始まり}〜{終わり} 行" for 段階, 始まり, 終わり in 読み.取り出せなかった段階] or ["無し"]
     行一覧 += ["", "## 注意して見るもの", ""]
     行一覧 += [f"- {番号}: {文}" for 番号, 文 in 読み.抜き出した行] or ["無し"]
@@ -586,7 +601,7 @@ def 表を組む(頭: list[tuple[str, str]], 読み: ログの読み, 分け: �
     return "\n".join(行一覧) + "\n"
 
 
-def 要約を組む(読み: ログの読み, 分け: 振り分け | None) -> list[str]:
+def 要約を組む(読み: ログの読み, 分け: 振り分け | None, 状態を見ていない: list[str] | None = None, ログ: Path | None = None) -> list[str]:
     行一覧 = [f"結末: {読み.結末}。落ちた段階: {', '.join(読み.落ちた段階) or '無し'}"]
     if 読み.飛ばした段階:
         行一覧.append(f"飛ばした段階: {', '.join(読み.飛ばした段階)}")
@@ -601,18 +616,23 @@ def 要約を組む(読み: ログの読み, 分け: 振り分け | None) -> lis
                 行一覧.append(f"{名前}: {len(項目)} 件")
     else:
         行一覧.append(f"場所: {len(読み.場所一覧)} 件(振り分けていない)")
-    if 読み.取り出せなかった段階:
-        行一覧.append("場所を取り出せなかった段階: " + ", ".join(f"{段階}(ログの {a}〜{b} 行)" for 段階, a, b in 読み.取り出せなかった段階))
     if 読み.抜き出した行:
         行一覧.append(f"注意して見るもの: {len(読み.抜き出した行)} 行")
-    return 行一覧[: 要約の行数の上限 - 2]
+    # 次の行は、上限で切らずに必ず出す。読み外しと、作りかけを見ていないことを、要約だけ読む者にも見せるため
+    必ず出す行 = []
+    if 読み.取り出せなかった段階:
+        必ず出す行.append("場所を取り出せなかった段階: " + ", ".join(f"{段階}(ログの {a}〜{b} 行)" for 段階, a, b in 読み.取り出せなかった段階))
+        必ず出す行.append(読み方を直す依頼(ログ) + "表の他の部分は使ってよいが、読めなかった段階は失敗として扱う。")
+    if 状態を見ていない:
+        必ず出す行.append(f"進み具合の状態を見ていない設計書(「実行中」の単位があっても止めていない): {', '.join(状態を見ていない)}")
+    return 行一覧[: max(1, 要約の行数の上限 - 2 - len(必ず出す行))] + 必ず出す行
 
 
 # ---------------------------------------------------------------- 手順1〜7
 
 
 def 作りかけを見分ける(作業ツリー: Path, 設計書一覧: list[設計書の中身]) -> list[str]:
-    状態 = subprocess.run(["git", "-C", str(作業ツリー), "-c", "core.quotepath=false", "status", "--porcelain=v1", "-z"], capture_output=True).stdout.decode("utf-8", "replace")
+    状態 = git(作業ツリー, "-c", "core.quotepath=false", "status", "--porcelain=v1", "-z")
     変更 = [項目 for 項目 in 状態.split("\0") if 項目]
     if 変更:
         一覧 = "\n".join("  " + 項目 for 項目 in 変更[:20])
@@ -637,6 +657,32 @@ def 作りかけを見分ける(作業ツリー: Path, 設計書一覧: list[設
     return [str(設計書.パス) for 設計書 in 設計書一覧 if not 設計書.状態を読めた]
 
 
+def プロセスが生きているか(pid: int) -> bool:
+    """os.kill(pid, 0) は Windows ではプロセスを終わらせてしまうので使わない"""
+    if os.name == "nt":
+        import ctypes
+
+        ハンドル = ctypes.windll.kernel32.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+        if not ハンドル:
+            return False
+        終了コード = ctypes.c_ulong()
+        ctypes.windll.kernel32.GetExitCodeProcess(ハンドル, ctypes.byref(終了コード))
+        ctypes.windll.kernel32.CloseHandle(ハンドル)
+        return 終了コード.value == 259  # STILL_ACTIVE
+    try:
+        os.kill(pid, 0)
+        return True
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        return True
+
+
+def 持ち主の文のPID(文: str, 名前: str) -> int | None:
+    見つけた = re.search(名前 + r" (\d+)", 文)
+    return int(見つけた.group(1)) if 見つけた else None
+
+
 class ビルドのロック:
     """ビルド専用フォルダーは同時に1つの健康診断しか使えないので、使用中であることを OS のファイルのロックで示し、ほかは空くまで待つ。
     OS のロックはプロセスが死ねば外れるので、殺されたときの残骸は残らない"""
@@ -646,17 +692,32 @@ class ビルドのロック:
         self.持ち主 = 持ち主
         self.ファイル = None
 
+    def _持ち主の文を読む(self) -> str:
+        # ロックした1バイトを読むと Windows では読めずに失敗するので、持ち主の文の長さだけをバッファーなしで読む
+        with open(self.パス, "rb", buffering=0) as 読むファイル:
+            return 読むファイル.read(min(os.path.getsize(self.パス), ロックの位置 - 1)).decode("utf-8", "replace").strip()
+
     def 取る(self) -> None:
         self.ファイル = open(self.パス, "a+b")
         待った = False
         while not self._試す():
             if not 待った:
-                # ロックした1バイトを読むと Windows では読めずに失敗するので、持ち主の文の長さだけをバッファーなしで読む
-                with open(self.パス, "rb", buffering=0) as 読むファイル:
-                    いまの持ち主 = 読むファイル.read(min(os.path.getsize(self.パス), ロックの位置 - 1)).decode("utf-8", "replace").strip() or "不明"
+                いまの持ち主 = self._持ち主の文を読む() or "不明"
                 print(f"{前置き} 待っている: ビルド専用フォルダーで別の健康診断が走っている({いまの持ち主})。空いたら自動で始める。", flush=True)
+                スクリプトの_pid = 持ち主の文のPID(いまの持ち主, "スクリプトのPID")
+                if スクリプトの_pid is not None and not プロセスが生きているか(スクリプトの_pid):
+                    print(f"{前置き} 注意: ロックの持ち主のスクリプト(PID {スクリプトの_pid})はもう生きていない。そのスクリプトが走らせた子プロセスがロックのファイルを持ち続けている。", flush=True)
                 待った = True
             time.sleep(5)
+        # 前の持ち主が強制終了されると、持ち主の文が消されずに残る。その子プロセス(cargo)が生きていれば、出力先のロックで待つことになる
+        前の持ち主 = self._持ち主の文を読む()
+        子の_pid = 持ち主の文のPID(前の持ち主, "子のPID")
+        if 子の_pid is not None and プロセスが生きているか(子の_pid):
+            print(f"{前置き} 注意: 前の健康診断が強制終了され、その子プロセス(PID {子の_pid})がまだ動いている({前の持ち主})。このまま走らせると、cargo の出力先のロックで待つことがある。待ちが長ければ、その PID を将軍へ伝える。", flush=True)
+        self.書き直す(self.持ち主)
+
+    def 書き直す(self, 持ち主: str) -> None:
+        self.持ち主 = 持ち主
         self.ファイル.seek(0)
         self.ファイル.truncate()
         self.ファイル.write(self.持ち主.encode("utf-8"))
@@ -721,16 +782,55 @@ def 始まりと先端を決める(作業ツリー: Path, 始まりの名前: st
     return 始まり, 先端
 
 
-def ビルド専用フォルダーをそろえる(ビルド: Path, 作業ツリー: Path, 先端: str) -> None:
-    状態 = git(ビルド, "-c", "core.quotepath=false", "status", "--porcelain", "--untracked-files=no")
-    if 状態.strip():
-        件数 = len(状態.strip().splitlines())
+def 同じパスか(左: Path, 右: Path) -> bool:
+    return os.path.normcase(str(左.resolve())) == os.path.normcase(str(右.resolve()))
+
+
+def ビルド専用フォルダーかを見る(ビルド: Path) -> None:
+    """解決した先が、それ自身をルートに持つチェックアウトでなければ止める。たまたま別のフォルダーがあると、
+    git -C は親をたどって本体のチェックアウトに fetch と checkout をかけるため"""
+    ルート = None
+    if ビルド.is_dir():
+        結果 = subprocess.run(["git", "-C", str(ビルド), "rev-parse", "--show-toplevel"], capture_output=True)
+        if 結果.returncode == 0:
+            ルート = Path(結果.stdout.decode("utf-8", "replace").strip())
+    if ルート is None or not 同じパスか(ルート, ビルド):
         raise 止めた(
-            f"止めた: ビルド専用フォルダー {ビルド.as_posix()} に、コミットしていない変更が{件数}件ある。このフォルダーはだれも書かない決まりなので、消さずに止めた。\n{状態.rstrip()}\n"
+            f"止めた: 設定のビルド専用フォルダー {ビルド.as_posix()} は、それ自身をルートに持つ git のチェックアウトでない"
+            f"(git のルート: {ルート.as_posix() if ルート else '無し'})。本体のチェックアウトに fetch と checkout をかけないために、何もせずに止めた。\n"
+            "次にすること: 設定のビルド専用フォルダーの相対パス(本体のチェックアウトのルートが基準)と、そのフォルダーがあるかを見直す。直せなければ、この行を将軍へ伝える。"
+        )
+
+
+def ビルド専用フォルダーの変更(ビルド: Path) -> list[str]:
+    """ビルド専用フォルダーのコミットしていない変更。サブモジュールの指す先だけがずれている行は、checkout の後の
+    submodule update で合わせるので変更に数えない。サブモジュールの中身に変更があれば数える"""
+    状態 = git(ビルド, "-c", "core.quotepath=false", "status", "--porcelain=v2", "--untracked-files=no")
+    変更 = []
+    for 行 in 状態.splitlines():
+        if not 行.strip():
+            continue
+        欄 = 行.split(" ")
+        if 欄[0] in ("1", "2") and len(欄) > 2 and 欄[2].startswith("S"):
+            サブモジュールの状態 = 欄[2]  # S<指す先が変わったか C><中身の変更 M><未追跡 U>
+            if サブモジュールの状態[2] != "M":
+                continue
+        変更.append(行)
+    return 変更
+
+
+def ビルド専用フォルダーをそろえる(ビルド: Path, 作業ツリー: Path, 先端: str) -> None:
+    変更 = ビルド専用フォルダーの変更(ビルド)
+    if 変更:
+        件数 = len(変更)
+        一覧 = "\n".join(変更)
+        raise 止めた(
+            f"止めた: ビルド専用フォルダー {ビルド.as_posix()} に、コミットしていない変更が{件数}件ある。このフォルダーはだれも書かない決まりなので、消さずに止めた。\n{一覧}\n"
             "次にすること: 自分では消さない。この変更を将軍(大佐がメインセッションならオーナー)へそのまま伝え、片付いてから打ち直す。"
         )
     git(ビルド, "fetch", str(作業ツリー), 先端)
     git(ビルド, "checkout", "--detach", "FETCH_HEAD")
+    git(ビルド, "submodule", "update", "--init", "--recursive")
     いま = git(ビルド, "rev-parse", "HEAD").strip()
     if いま != 先端:
         raise 止めた(f"止めた: ビルド専用フォルダーの HEAD {いま[:7]} が、診る先端 {先端[:7]} と一致しない。\n次にすること: この行を将軍へ伝える。")
@@ -824,7 +924,7 @@ def 実行する(引数: argparse.Namespace, 終わり: 終わり方) -> None:
         頭 = [("作業ツリー", 作業ツリー.as_posix()), ("ログ", ログ.resolve().as_posix()), ("走らせ方", "ログを読むだけ"), ("要約の行", 読み.要約の行 or "無し")]
         分け = 単位へ振り分ける(読み.場所一覧, 変えた, 設計書一覧, 設定値) if 始まり else None
         足場 = 残っている足場(作業ツリー, 変えた, 設定値.足場の名前) if 変えた is not None else None
-        for 行 in 要約を組む(読み, 分け):
+        for 行 in 要約を組む(読み, 分け, [str(設計書.パス) for 設計書 in 設計書一覧 if not 設計書.状態を読めた], ログ):
             print(f"{前置き} {行}")
         if 引数.表:
             終わり.表 = Path(引数.表)
@@ -836,11 +936,13 @@ def 実行する(引数: argparse.Namespace, 終わり: 終わり方) -> None:
         raise 止めた("止めた: 始まりのコミットが渡されていない。\n次にすること: 設計書の進み具合の「始まりのコミット」を最初の引数に渡して打ち直す。")
     if ビルド is None or not 設定値.コマンド or not 設定値.ログの保存先:
         raise 止めた("止めた: 設定に、ビルド専用フォルダー・コマンド・ログの保存先のどれかが無い。\n次にすること: 設定のファイルを直すか、型「コード健康診断員」を起動して回す。")
+    ビルド専用フォルダーかを見る(ビルド)
     始まり, 先端 = 始まりと先端を決める(作業ツリー, 引数.始まり, 設計書一覧)
     状態を見ていない = 作りかけを見分ける(作業ツリー, 設計書一覧)
 
     ロックのパス = Path(git(ビルド, "rev-parse", "--absolute-git-dir").strip()) / "区切りの健康診断.lock"
-    ロック = ビルドのロック(ロックのパス, f"作業ツリー {作業ツリー.as_posix()}・先端 {先端[:7]}・{datetime.datetime.now():%H:%M} から")
+    持ち主 = f"作業ツリー {作業ツリー.as_posix()}・先端 {先端[:7]}・{datetime.datetime.now():%H:%M} から・スクリプトのPID {os.getpid()}"
+    ロック = ビルドのロック(ロックのパス, 持ち主)
     ロック.取る()
     try:
         ビルド専用フォルダーをそろえる(ビルド, 作業ツリー, 先端)
@@ -855,7 +957,9 @@ def 実行する(引数: argparse.Namespace, 終わり: 終わり方) -> None:
         print(f"{前置き} 走らせる: {' '.join(コマンド)}(ログ {ログ.as_posix()})", flush=True)
         開始 = time.monotonic()
         with open(ログ, "wb") as 書き先:
-            子の終了コード = subprocess.run(コマンド, cwd=ビルド, env=環境, stdout=書き先, stderr=subprocess.STDOUT).returncode
+            子 = subprocess.Popen(コマンド, cwd=ビルド, env=環境, stdout=書き先, stderr=subprocess.STDOUT)
+            ロック.書き直す(f"{持ち主}・子のPID {子.pid}")
+            子の終了コード = 子.wait()
         かかった = time.monotonic() - 開始
     finally:
         ロック.外す()
@@ -866,7 +970,7 @@ def 実行する(引数: argparse.Namespace, 終わり: 終わり方) -> None:
     except 読めなかった as 理由:
         終わり.種類, 終わり.終了コード = "読めなかった", 3
         print(f"{前置き} 読めなかった: {理由} 表は作っていない。")
-        print(f"次にすること: ログ {ログ.as_posix()} を自分で開いて判定する。スクリプトか道具の文言が食い違っているので、将軍へ1行で伝える。")
+        print(読み方を直す依頼(ログ) + "結果は、ログを自分で開いて判定する。")
         return
     変えた = 変えたファイル(作業ツリー, 始まり, 先端)
     分け = 単位へ振り分ける(読み.場所一覧, 変えた, 設計書一覧, 設定値)
@@ -896,7 +1000,7 @@ def 実行する(引数: argparse.Namespace, 終わり: 終わり方) -> None:
         print("\n".join("  " + 行 for 行 in 末尾))
         print("次にすること: 表を読み、単位に入った誤りはその単位の兵士に直させる。「知らない引数」なら、先端の道具がその指定をまだ持たないので、将軍へ伝える。")
     else:
-        for 行 in 要約を組む(読み, 分け):
+        for 行 in 要約を組む(読み, 分け, 状態を見ていない, ログ):
             print(f"{前置き} {行}")
     print(f"{前置き} 表: {表のパス.as_posix()}")
     終わり.種類, 終わり.終了コード = ("成功", 0) if 読み.結末 == "全部通った" else ("失敗", 1)
@@ -906,9 +1010,16 @@ def main(argv: list[str]) -> int:
     for 流れ in (sys.stdout, sys.stderr):
         if hasattr(流れ, "reconfigure"):
             流れ.reconfigure(encoding="utf-8", errors="replace")
-    引数 = 引数を読む(argv)
     終わり = 終わり方()
     try:
+        try:
+            引数 = 引数を読む(argv)
+        except SystemExit as 抜け:
+            if 抜け.code in (0, None):
+                終わり.種類, 終わり.終了コード = "説明を出した", 0
+            else:
+                終わり.種類, 終わり.終了コード = "引数の誤り", 2
+            return 終わり.終了コード
         実行する(引数, 終わり)
     except 止めた as 理由:
         終わり.種類, 終わり.終了コード = "止めた", 2
@@ -916,8 +1027,7 @@ def main(argv: list[str]) -> int:
     except 読めなかった as 理由:
         終わり.種類, 終わり.終了コード = "読めなかった", 3
         print(f"{前置き} 読めなかった: {理由}")
-        if 終わり.ログ:
-            print(f"次にすること: ログ {終わり.ログ.as_posix()} を自分で開いて判定する。スクリプトか道具の文言が食い違っているので、将軍へ1行で伝える。")
+        print(読み方を直す依頼(終わり.ログ) + "結果は、ログを自分で開いて判定する。")
     except Exception as 例外:
         終わり.種類, 終わり.終了コード = "例外", 4
         場所_ = traceback.extract_tb(例外.__traceback__)[-1]
