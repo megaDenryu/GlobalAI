@@ -10,16 +10,16 @@
     知らせない。直し方は、理由が認証の失敗のときだけ書き、それ以外は理由だけを出す(外れた直し方を書くと、知らせが信じられなくなる)
   - 状態のファイルを読めない(集める役が毎回同じ所で落ちて、issue にも載らない状態を見逃さないため)
   gh が無いときは集める役を起こさない。それ以外は必ず起こす
-- 起こせなかったとき: 例外を `~/.claude/ハーネスの記録/ハーネスの記録の集め/` に1行書く。次に起こせた回の集める役が、それを issue に載せる
+- 起こせなかったとき: 例外を同じフォルダーの `遡る材料.py` で `~/.claude/ハーネスの記録/ハーネスの記録の集め/` に1行書く。次に起こせた回の集める役が、それを issue に載せる
 - 仕様の残り(何を集め、どこへ書き、いつ消すか)は 集める.py の説明文にある
 """
 import json
 import shutil
 import subprocess
 import sys
-import traceback
-from datetime import date, datetime
 from pathlib import Path
+
+import 遡る材料
 
 状態のファイル = Path.home() / ".claude" / "ハーネスの記録の集め" / "状態.json"
 知らせる連続の回数 = 2
@@ -65,11 +65,7 @@ def main() -> None:
                 sys.stdout.reconfigure(encoding="utf-8")
             print(json.dumps({"hookSpecificOutput": {"hookEventName": "SessionStart", "additionalContext": 全文}}, ensure_ascii=False))
     except Exception:
-        フォルダー = Path.home() / ".claude" / "ハーネスの記録" / "ハーネスの記録の集め"
-        フォルダー.mkdir(parents=True, exist_ok=True)
-        with open(フォルダー / f"{date.today().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
-            ファイル.write(json.dumps({"時刻": datetime.now().isoformat(timespec="seconds"), "部品": "ハーネスの記録の集め",
-                                       "種類": "起こせなかった", "本文": traceback.format_exc()}, ensure_ascii=False) + "\n")
+        遡る材料.部品の記録("ハーネスの記録の集め").例外を書く("起こせなかった: ")
 
 
 if __name__ == "__main__":

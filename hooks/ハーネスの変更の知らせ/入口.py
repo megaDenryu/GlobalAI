@@ -24,9 +24,11 @@ from typing import Literal
 import json
 import subprocess
 import sys
-import traceback
 from datetime import datetime
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parent.parent / "ハーネスの記録の集め"))
+import 遡る材料  # noqa: E402
 
 ログのフォルダー = Path.home() / ".claude" / "ハーネスの変更の知らせのログ"
 リポジトリの一覧のパス = Path(".claude") / "リポジトリ固有の事情" / "ハーネスのファイル.md"
@@ -128,12 +130,7 @@ def main() -> None:
         記録へ書く("知らせた.jsonl", {"セッション": hookの入力.get("session_id"), "エージェント": hookの入力.get("agent_id"),
                                     "ファイル": (hookの入力.get("tool_input") or {}).get("file_path")})
     except Exception:
-        フォルダー = Path.home() / ".claude" / "ハーネスの記録" / "ハーネスの変更の知らせ"
-        フォルダー.mkdir(parents=True, exist_ok=True)
-        誤り = traceback.format_exc()
-        with open(フォルダー / f"{datetime.now().date().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
-            ファイル.write(json.dumps({"時刻": datetime.now().isoformat(timespec="seconds"), "部品": "ハーネスの変更の知らせ",
-                                       "種類": type(sys.exc_info()[1]).__name__, "本文": 誤り}, ensure_ascii=False) + "\n")
+        遡る材料.部品の記録("ハーネスの変更の知らせ").例外を書く()
 
 
 if __name__ == "__main__":

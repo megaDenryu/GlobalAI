@@ -9,6 +9,7 @@ Anthropic に、残高を読む公式の API は無い。そこで、web の画�
 
 --bucket は 名前=残高[@期限] である。期限は時差付きの ISO 形式で書く。口が複数あるときは、期限の早い口から減るものとして概算する。
 台帳は ~/.local/share/opencode/credit-ledger.json に置く(アカウントの金額なので、リポジトリには置かない)。
+受け止められずに落ちた例外は、例外の跡を遡る材料(`hooks/ハーネスの記録の集め/遡る材料.py`)に書く。引数は残高を含むので書かない。
 """
 import argparse
 import io
@@ -87,4 +88,8 @@ def main() -> None:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+    import 遡る材料
+
+    遡る材料.部品の記録("opencode2_credit").落ちたら書く(引数を書く=False)
     main()

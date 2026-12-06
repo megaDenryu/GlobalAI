@@ -1,5 +1,8 @@
 #!/usr/bin/env python3
-"""Generate Claude Code and Codex skills, and Claude Code agents, rules, and commands, from GlobalAI documents."""
+"""Generate Claude Code and Codex skills, and Claude Code agents, rules, and commands, from GlobalAI documents.
+
+受け止められずに落ちた例外は、引数(生成先のパスと選択肢)と例外の跡を遡る材料(`hooks/ハーネスの記録の集め/遡る材料.py`)に書く。
+"""
 from __future__ import annotations
 
 import argparse
@@ -761,4 +764,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+    import 遡る材料
+
+    遡る材料.部品の記録("generate_agent_skills").落ちたら書く()
     raise SystemExit(main())
