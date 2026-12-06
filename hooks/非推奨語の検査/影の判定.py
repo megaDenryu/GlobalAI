@@ -8,18 +8,29 @@ state は応答の文の配列と出現の配列にし、問いの名前を出�
 """
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Callable
 
 from 位置の照合 import コードの中か, 文の範囲, 語だけを括弧で囲むか
-from 語の照合 import 語の出現
+from 語の照合 import 語の出現, 非推奨語の行
 
 語義の表 = json.loads((Path(__file__).parent / "語義の表.json").read_text(encoding="utf-8"))
 止める下限 = 0.5
 外す下限 = 0.5
 
 
-def 出現を位置で並べる(本文: str, 出現の一覧: list[語の出現]) -> list[dict]:
+@dataclass(frozen=True)
+class 位置つきの出現:
+    語: str
+    位置: int
+    文番号: int
+    行: 非推奨語の行
+    直前: str
+    直後: str
+
+
+def 出現を位置で並べる(本文: str, 出現の一覧: list[語の出現]) -> list[位置つきの出現]:
     範囲 = 文の範囲(本文)
     結果, 見た = [], set()
     for 出現 in 出現の一覧:
@@ -31,8 +42,8 @@ def 出現を位置で並べる(本文: str, 出現の一覧: list[語の出現]
                     continue
                 見た.add((表記, 位置))
                 文番号 = next(i for i, r in enumerate(範囲) if r[0] == 始)
-                結果.append({"語": 表記, "位置": 位置, "文番号": 文番号, "行": 出現.行,
-                             "直前": 本文[max(0, 位置 - 60):位置], "直後": 本文[位置 + len(表記):位置 + len(表記) + 60]})
+                結果.append(位置つきの出現(語=表記, 位置=位置, 文番号=文番号, 行=出現.行,
+                                  直前=本文[max(0, 位置 - 60):位置], 直後=本文[位置 + len(表記):位置 + len(表記) + 60]))
     return 結果
 
 
@@ -50,13 +61,13 @@ def 問いを作る(名: str, 語: str, 指し方: str) -> dict:
     return 問い
 
 
-def 要求の本文を作る(本文: str, 位置ごとの出現: list[dict]) -> dict:
+def 要求の本文を作る(本文: str, 位置ごとの出現: list[位置つきの出現]) -> dict[str, object]:
     出現, 問い, 行 = [], {}, {}
     for i, x in enumerate(位置ごとの出現):
-        出現.append({"番号": f"出現{i}", "文番号": x["文番号"], "直前": x["直前"], "語": x["語"], "直後": x["直後"]})
-        問い.update(問いを作る(f"出現{i}", x["語"], f"`出現[{i}]`(`応答の文[{x['文番号']}]` の中)"))
-        行[x["語"]] = {"非推奨語": x["行"].語, "なぜ駄目か": x["行"].なぜ駄目か,
-                      "その語が正しくなる場面": x["行"].正しくなる場面, "かわりに使う語の候補": x["行"].かわりの候補}
+        出現.append({"番号": f"出現{i}", "文番号": x.文番号, "直前": x.直前, "語": x.語, "直後": x.直後})
+        問い.update(問いを作る(f"出現{i}", x.語, f"`出現[{i}]`(`応答の文[{x.文番号}]` の中)"))
+        行[x.語] = {"非推奨語": x.行.語, "なぜ駄目か": x.行.なぜ駄目か,
+                  "その語が正しくなる場面": x.行.正しくなる場面, "かわりに使う語の候補": x.行.かわりの候補}
     state = {"応答の文": [r[2] for r in 文の範囲(本文)], "出現": 出現, "一覧の行": 行}
     return {"model": "jev-latest", "state": state, "questions": 問い}
 
@@ -72,7 +83,7 @@ def 止めるか(語: str, 答え: dict) -> tuple[bool, float]:
     return 禁止 >= 止める下限, 禁止
 
 
-def 判定する(本文: str, 出現の一覧: list[語の出現], 送る: Callable[[dict[str, object]], dict[str, dict[str, object]]]) -> list[dict]:
+def 判定する(本文: str, 出現の一覧: list[語の出現], 送る: Callable[[dict[str, object]], dict[str, dict[str, object]]]) -> list[dict[str, object]]:
     """送る は要求の本文を受け取り answers を返す関数。出現ごとに、止めるかと禁止の確率を返す。"""
     並べた = 出現を位置で並べる(本文, 出現の一覧)
     if not 並べた:
@@ -81,6 +92,6 @@ def 判定する(本文: str, 出現の一覧: list[語の出現], 送る: Calla
     結果 = []
     for i, x in enumerate(並べた):
         出現の答え = {k[len(f"出現{i}_"):]: v for k, v in 答え.items() if k.startswith(f"出現{i}_")}
-        止める, 確率 = 止めるか(x["語"], 出現の答え)
-        結果.append({"語": x["語"], "位置": x["位置"], "止める": 止める, "禁止の確率": round(確率, 3)})
+        止める, 確率 = 止めるか(x.語, 出現の答え)
+        結果.append({"語": x.語, "位置": x.位置, "止める": 止める, "禁止の確率": round(確率, 3)})
     return 結果

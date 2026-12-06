@@ -3,10 +3,23 @@
 要求の本文を作る関数は (語の出現, 応答の全文) を受け取り、要求の本文1つか、その並びを返す。並びを返すと、
 それぞれを送って答えをまとめる。新しい案を試すときはここへ足し、本番より良ければ jevの判定.py へ移す。
 """
-from typing import Any, Callable
+from typing import Any, Callable, TypedDict
 
 import jevの判定 as 本番の判定
 from 語の照合 import 語の出現, 非推奨語の行
+
+
+class Jevの問い(TypedDict, total=False):
+    type: str
+    instructions: str
+    criteria: dict[str, str]
+
+
+class Jevの答え(TypedDict, total=False):
+    choice: str
+    probabilities: dict[str, float]
+    noul: float
+    score: float
 
 
 def 本番の決め方(答え: dict) -> bool:
@@ -33,9 +46,9 @@ def 正しい場面の文(行: 非推奨語の行) -> str:
     return "" if 場面 in ("", "無し") else f"一覧が正しいとする場面({場面})か、"
 
 
-def 問いB(出現: 語の出現) -> dict:
+def 問いB(出現: 語の出現) -> dict[str, Jevの問い]:
     表記, 行 = 出現.行.照合する表記(), 出現.行
-    問い = 本番の判定.問いを作る(表記)
+    問い: dict[str, Jevの問い] = 本番の判定.問いを作る(表記)
     問い["判定"] = {
         "type": "choice",
         "instructions": (
@@ -80,7 +93,7 @@ def 本文を作るB(出現: 語の出現, 全文: str, 見本を付ける: bool
     ]
 
 
-def 決め方(答え: dict, 読み違いを問う: bool = False) -> bool:
+def 決め方(答え: dict[str, Jevの答え], 読み違いを問う: bool = False) -> bool:
     基本 = 本番の決め方(答え)
     return 基本 and (答え["読み違いか"]["noul"] >= 読み違いとみなす下限 if 読み違いを問う else True)
 
@@ -100,7 +113,7 @@ def 限定の文字(行: 非推奨語の行) -> str:
     return m.group(1).strip() if m else ""
 
 
-def 問いF(出現: 語の出現) -> dict:
+def 問いF(出現: 語の出現) -> dict[str, Jevの問い]:
     表記, 行 = 出現.行.照合する表記(), 出現.行
     問い = 問いB(出現)
     限定 = 限定の文字(行)
