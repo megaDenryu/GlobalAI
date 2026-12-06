@@ -10,6 +10,7 @@
   手書きの定義も入る場所なので、git でない生成先のコピーには含めない。
 - 生成先が git リポジトリでないときは、警告を出して進める。コミットの代わりに、生成の前に写しを1つ取り(毎回入れ替える)、
   失敗したらその写しから書き戻す。成功のあとに戻すときは `--restore` を付けて実行する。
+- 受け止められずに落ちた例外は、引数(生成先のパスと選択肢)と例外の跡を遡る材料(`hooks/ハーネスの記録の集め/遡る材料.py`)に書く。
 """
 import argparse
 import subprocess
@@ -121,5 +122,5 @@ if __name__ == "__main__":
     sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
     import 遡る材料
 
-    遡る材料.落ちたら書く("update_claude_config")
+    遡る材料.部品の記録("update_claude_config").落ちたら書く()
     raise SystemExit(main())

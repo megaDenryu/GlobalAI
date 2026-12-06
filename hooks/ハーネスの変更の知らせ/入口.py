@@ -24,7 +24,6 @@ from typing import Literal
 import json
 import subprocess
 import sys
-import traceback
 from datetime import datetime
 from pathlib import Path
 
@@ -131,7 +130,7 @@ def main() -> None:
         記録へ書く("知らせた.jsonl", {"セッション": hookの入力.get("session_id"), "エージェント": hookの入力.get("agent_id"),
                                     "ファイル": (hookの入力.get("tool_input") or {}).get("file_path")})
     except Exception:
-        遡る材料.書く("ハーネスの変更の知らせ", 遡る材料.例外の種類(), traceback.format_exc())
+        遡る材料.部品の記録("ハーネスの変更の知らせ").例外を書く()
 
 
 if __name__ == "__main__":
