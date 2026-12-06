@@ -23,19 +23,20 @@ sys.path.append(str(Path(__file__).parent.parent / "ハーネスの記録の集�
 import 遡る材料  # noqa: E402
 
 from jevの判定 import apiキーを読む, 判定する, 判定Result, 送る  # noqa: E402
+import 判断の材料  # noqa: E402
 import 影の判定  # noqa: E402
 from 応答の取り出し import 直前の応答を読む  # noqa: E402
 from 語の照合 import 一覧をそろえる, 共通の一覧が無いError, 出現を拾う  # noqa: E402
 
-記録置き場 = Path.home() / ".claude" / "非推奨語の検査の記録"
 一度に判定する上限 = 16
 
 
-def 記録へ書く(ファイル名: str, 中身: dict) -> None:
-    記録置き場.mkdir(parents=True, exist_ok=True)
-    中身 = {"時刻": datetime.now().isoformat(timespec="seconds"), **中身}
-    with open(記録置き場 / ファイル名, "a", encoding="utf-8") as ファイル:
-        ファイル.write(json.dumps(中身, ensure_ascii=False) + "\n")
+def 古い判断の材料を消す() -> None:
+    """判断の材料.py の期限で消す。失敗しても検査は止めず、遡る材料に書く。コードの入口.py も使う"""
+    try:
+        判断の材料.古いものを消す()
+    except Exception:
+        遡る材料の書き手.例外を書く("判断の材料を消す: ")
 
 
 # 検査をしないまま終わった回を、集める役(hooks/ハーネスの記録の集め)が読む場所と形で書く。コードの入口.py も使う
@@ -49,7 +50,7 @@ def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Re
     except Exception:
         遡る材料の書き手.例外を書く("影の判定: ")
         return
-    記録へ書く("影の判定.jsonl", {
+    判断の材料.書く("影の判定", {
         "応答の頭": 応答[:80], "応答の長さ": len(応答),
         "今の判定で止めた": any(判定.言い直すべきか() for 判定 in 判定の一覧),
         "影の判定で止めた": any(x["止める"] for x in 結果),
@@ -104,7 +105,7 @@ def 検査する(hookの入力: dict) -> str | None:
     影の判定を記録する(影, 応答, 判定の一覧)
     影の走り手.shutdown(wait=False)
     for 判定 in 判定の一覧:
-        記録へ書く("判定.jsonl", {
+        判断の材料.書く("判定", {
             "語": 判定.出現.行.照合する表記(), "文": 判定.出現.文, "答え": 判定.選んだ答え,
             "確信度": 判定.確信度, "語の話題の値": 判定.語の話題の値, "例の値": 判定.例の値, "慣用句の値": 判定.慣用句の値,
             "置かれ方": 判定.出現.置かれ方, "括弧の中か": 判定.出現.括弧の中か,
@@ -117,6 +118,7 @@ def 検査する(hookの入力: dict) -> str | None:
 def main() -> None:
     try:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+        古い判断の材料を消す()
         指示 = 検査する(hookの入力)
     except 共通の一覧が無いError as 誤り:
         遡る材料の書き手.書く("一覧が無い", str(誤り))
