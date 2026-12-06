@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import time
+from typing import NotRequired, TypedDict
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -31,6 +32,18 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネ�
 import 遡る材料  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("呼びかけの監視")
+
+
+class 書いた者(TypedDict):
+    login: str
+
+
+class 議論の発言(TypedDict):
+    """GraphQL の discussions の本文・コメント・返信の1件。id と url が無ければ、足す の中の n['id'] で KeyError になって止まる。"""
+    id: str
+    url: str
+    body: NotRequired[str | None]
+    author: NotRequired[書いた者 | None]
 
 呼びかけ = "@megadenryuclaude"
 間隔の秒 = 60
@@ -57,8 +70,9 @@ def discussions(リポジトリ: str) -> list[tuple[str, str, str, str, str]]:
     if not d["hasDiscussionsEnabled"]:
         return []
     一覧 = []
-    def 足す(n, 種類):
-        一覧.append((f"dn{n['id']}", 種類, n["url"], n.get("body") or "", (n.get("author") or {}).get("login", "?")))
+    def 足す(n: 議論の発言, 種類: str) -> None:
+        者 = n.get("author")
+        一覧.append((f"dn{n['id']}", 種類, n["url"], n.get("body") or "", 者.get("login", "?") if 者 else "?"))
     for t in d["discussions"]["nodes"]:
         足す(t, "Discussions の本文")
         for c in t["comments"]["nodes"]:

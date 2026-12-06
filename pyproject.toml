@@ -4,6 +4,8 @@
 python_version = "3.11"
 # 注釈の無い関数の中身も検査する。hook とスクリプトは、注釈を書き忘れた関数ほど誤りが残るため
 check_untyped_defs = true
+# 注釈の無い関数を、スクリプトの規約(rules/スクリプトのコード.md)が禁じるため
+disallow_untyped_defs = true
 warn_unused_ignores = true
 warn_redundant_casts = true
 

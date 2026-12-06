@@ -13,7 +13,7 @@ stop_hook_active で検査しないので、知らせは1回で終わる。
 import io
 import json
 import sys
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import Future, ThreadPoolExecutor
 from datetime import datetime
 from pathlib import Path
 
@@ -43,7 +43,7 @@ def 古い判断の材料を消す() -> None:
 遡る材料の書き手 = 遡る材料.部品の記録("非推奨語の検査")
 
 
-def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Result]) -> None:
+def 影の判定を記録する(影: Future[list[dict[str, object]]], 応答: str, 判定の一覧: list[判定Result]) -> None:
     # 影の判定は止めるかに使わない。失敗しても今の判定を邪魔しないよう、例外は記録へ書いて捨てる。
     try:
         結果 = 影.result(timeout=40)

@@ -40,6 +40,7 @@ import sys
 import traceback
 from datetime import date, datetime, timedelta
 from pathlib import Path
+from typing import IO
 
 import 遡る材料
 
@@ -80,7 +81,7 @@ def 表の欄(文: str) -> str:
     return 伏せる(文).replace("|", "/").replace("\n", " ")[:80]
 
 
-def ロックを取る():
+def ロックを取る() -> IO[str] | None:
     ロックのファイル.parent.mkdir(parents=True, exist_ok=True)
     ファイル = open(ロックのファイル, "a+")
     try:
