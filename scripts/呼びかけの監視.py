@@ -22,8 +22,12 @@ import os
 import subprocess
 import sys
 import time
+import traceback
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
+
+sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+import 遡る材料  # noqa: E402
 
 呼びかけ = "@megadenryuclaude"
 間隔の秒 = 60
@@ -155,14 +159,17 @@ def main() -> None:
                 return
         except Exception as 誤り:
             if 見つけたら終わる:
+                遡る材料.書く("呼びかけの監視", 遡る材料.例外の種類(), traceback.format_exc())
                 # バックグラウンドで走らせているときは、終わらないと起こす側に届かないので、失敗も終わって知らせる
                 print(f"[呼びかけの監視] 終わった: 失敗 {誤り}。次にすること: 原因を見て、走らせ直す", flush=True)
                 sys.exit(4)
             if str(誤り) != 前の失敗:
+                遡る材料.書く("呼びかけの監視", 遡る材料.例外の種類(), traceback.format_exc())
                 print(f"[呼びかけの監視] 失敗(続けて見張る): {誤り}", flush=True)
                 前の失敗 = str(誤り)
         time.sleep(間隔の秒)
 
 
 if __name__ == "__main__":
+    遡る材料.落ちたら書く("呼びかけの監視")
     main()

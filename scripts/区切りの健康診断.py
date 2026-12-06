@@ -50,6 +50,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import IO
 
+sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+import 遡る材料  # noqa: E402
+
 前置き = "[区切りの健康診断]"
 設定の既定の相対パス = ".claude/リポジトリ固有の事情/区切りの健康診断.md"
 ロックの位置 = 4096  # 持ち主の文はファイルの先頭に書き、ロックはこの位置の1バイトに掛ける(ほかの者が持ち主を読めるように)
@@ -1136,11 +1139,13 @@ def main(argv: list[str]) -> int:
         終わり.種類, 終わり.終了コード = "読めなかった", 3
         print(f"{前置き} 読めなかった: {理由}")
         print(読み方を直す依頼(終わり.ログ) + "結果は、ログを自分で開いて判定する。")
+        遡る材料.書く("区切りの健康診断", "読めなかった", f"引数: {argv}\n{理由}")
     except Exception as 例外:
         終わり.種類, 終わり.終了コード = "例外", 4
         場所_ = traceback.extract_tb(例外.__traceback__)[-1]
         print(f"{前置き} 例外で止まった: {type(例外).__name__}: {例外}(区切りの健康診断.py の {場所_.lineno} 行)。ログ: {終わり.ログ.as_posix() if 終わり.ログ else '走らせる前'}")
         print("次にすること: ログがあれば自分で開いて判定する。この行をそのまま将軍へ伝える。")
+        遡る材料.書く("区切りの健康診断", type(例外).__name__, f"引数: {argv}\n{traceback.format_exc()}")
     finally:
         表 = 終わり.表.as_posix() if 終わり.表 else "無し"
         ログ = 終わり.ログ.as_posix() if 終わり.ログ else "無し"
@@ -1164,4 +1169,5 @@ def 結果の履歴を書き足す(終わり, 表: str, ログ: str, 秒: float)
 
 
 if __name__ == "__main__":
+    遡る材料.落ちたら書く("区切りの健康診断")
     sys.exit(main(sys.argv[1:]))

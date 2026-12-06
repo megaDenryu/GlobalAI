@@ -761,4 +761,8 @@ def main() -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+    import 遡る材料
+
+    遡る材料.落ちたら書く("generate_agent_skills")
     raise SystemExit(main())

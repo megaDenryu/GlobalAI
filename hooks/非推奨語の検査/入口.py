@@ -19,6 +19,10 @@ from datetime import datetime
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
+sys.path.append(str(Path(__file__).parent.parent / "ハーネスの記録の集め"))
+
+import 遡る材料  # noqa: E402
+from 遡る材料 import 例外の種類  # noqa: E402,F401  コードの入口.py もここから読む
 
 from jevの判定 import apiキーを読む, 判定する, 判定Result, 送る  # noqa: E402
 import 影の判定  # noqa: E402
@@ -39,17 +43,7 @@ def 記録へ書く(ファイル名: str, 中身: dict) -> None:
 def 遡る材料を書く(種類: str, 本文: str) -> None:
     """検査をしないまま終わった回を、集める役(hooks/ハーネスの記録の集め)が読む場所と形で1行書く。
     集める役が増えた分を GlobalAI の issue に書き込み、30日で消す"""
-    フォルダー = Path.home() / ".claude" / "ハーネスの記録" / "非推奨語の検査"
-    フォルダー.mkdir(parents=True, exist_ok=True)
-    行 = {"時刻": datetime.now().isoformat(timespec="seconds"), "部品": "非推奨語の検査", "種類": 種類, "本文": 本文}
-    with open(フォルダー / f"{datetime.now().date().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
-        ファイル.write(json.dumps(行, ensure_ascii=False) + "\n")
-
-
-def 例外の種類() -> str:
-    """いま扱っている例外の型の名前(同じ原因をまとめる短い名前)。except の中で呼ぶ"""
-    型 = sys.exc_info()[0]
-    return 型.__name__ if 型 is not None else "?"
+    遡る材料.書く("非推奨語の検査", 種類, 本文)
 
 
 def 影の判定を記録する(影, 応答: str, 判定の一覧: list[判定Result]) -> None:

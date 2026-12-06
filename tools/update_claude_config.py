@@ -118,4 +118,8 @@ def commit(claude_dir: Path, paths: list[str], revision: str) -> int:
 
 
 if __name__ == "__main__":
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+    import 遡る材料
+
+    遡る材料.落ちたら書く("update_claude_config")
     raise SystemExit(main())
