@@ -8,11 +8,13 @@
   2つの hook がどちらも `入口.py` を持つので、1回の mypy に全部を渡すと、同じ名前のモジュールの重複で止まる。
   そこで起点ごとに1回ずつ mypy を走らせ、起点を MYPYPATH に入れる。起点の下のフォルダー(`試験/` など)も MYPYPATH に足す。
   遡る材料を書く `hooks/ハーネスの記録の集め/遡る材料.py` は、どの起点からも import されるので、そのフォルダーをどの起点の MYPYPATH にも足す
+  scripts の自分をコンパクトする道具は、hook と共有する合図とトランスクリプトの読み方を `hooks/自分のコンパクション/` から import するので、
+  そのフォルダーもどの起点の MYPYPATH にも足す
 - 任せ方: 型の誤りはコードから機械で決まるので、mypy だけで判定する。Jev・Haiku は使わない。mypy は PC に入れず、
   uv が下の固定したバージョン番号のものを取ってくる。PC ごとにバージョンがずれないためである。設定は `pyproject.toml` の [tool.mypy]
 - 出力: 起点ごとに mypy の出力をそのまま流し、最後に、誤りの出た起点の一覧を1行で書く。終了コードは、全部通れば 0、どれかで誤りが出れば 1、
   uv が無くて検査を走らせられなければ 2
-- 漏れる場面: `hooks/` の直下の .py はどの起点にも入らない。起点をまたぐ import(hook から scripts を読むなど)は、遡る材料.py のほかは解決できず誤りになる。
+- 漏れる場面: `hooks/` の直下の .py はどの起点にも入らない。起点をまたぐ import(hook から scripts を読むなど)は、共通の部品の場所のほかは解決できず誤りになる。
   1つの起点の下の別のフォルダーに同じ名前のモジュールが2つあると、MYPYPATH の中で重なる。importlib で動的に読むものは見えない。
   mypy は走らせた PC の OS の分岐だけを検査する(Windows で走らせると fcntl の側は見ない)
 - 遡る材料: この道具が受け止められずに落ちた例外は、引数と例外の跡を `hooks/ハーネスの記録の集め/遡る材料.py` で書く
@@ -28,7 +30,8 @@ import sys
 from pathlib import Path
 
 MYPYのバージョン番号 = "2.4.1"
-共通の部品の場所 = Path("hooks") / "ハーネスの記録の集め"  # どの起点からも import される(遡る材料.py)
+共通の部品の場所List = [Path("hooks") / "ハーネスの記録の集め",  # どの起点からも import される(遡る材料.py)
+                    Path("hooks") / "自分のコンパクション"]  # scripts/自分をコンパクトする.py が import する(合図.py など)
 
 
 def 起点の一覧(ルート: Path) -> list[Path]:
@@ -40,7 +43,7 @@ def 起点を検査する(ルート: Path, 起点: Path) -> bool:
     ファイル = sorted(p for p in 起点.rglob("*.py") if "__pycache__" not in p.parts)
     if not ファイル:
         return True
-    下のフォルダー = sorted({p.parent for p in ファイル} | {ルート / 共通の部品の場所})
+    下のフォルダー = sorted({p.parent for p in ファイル} | {ルート / 場所 for 場所 in 共通の部品の場所List})
     環境 = {**os.environ, "MYPYPATH": os.pathsep.join(str(p) for p in 下のフォルダー)}
     print(f"== {起点.relative_to(ルート).as_posix()}", flush=True)
     結果 = subprocess.run(["uvx", f"mypy=={MYPYのバージョン番号}", "--config-file", str(ルート / "pyproject.toml"),
@@ -59,7 +62,7 @@ def main() -> int:
 
 
 if __name__ == "__main__":
-    sys.path.append(str(Path(__file__).resolve().parents[1] / 共通の部品の場所))
+    sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
     import 遡る材料
 
     遡る材料.部品の記録("型の検査").落ちたら書く()
