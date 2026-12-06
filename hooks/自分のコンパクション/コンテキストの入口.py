@@ -14,17 +14,18 @@
 - 設定: `目安` と `知らせ直す間隔` は、このファイルの頭の定数の1か所に置く。目安の既定 80万トークンは、cost-meter がメインの会話に出す
   「引き継ぎの目安」(上限 100万の 80%)と同じである。結果の履歴(知らせた回と、実際にコンパクトした回の間)を見て決め直す
 - 測るもの: 知らせた回ごとに、結果の履歴(同じフォルダーの 結果の履歴.py)に「知らせ」の行を1行書く
-- 知らせた大きさのファイル: `~/.claude/自分のコンパクション/知らせた大きさ/<session_id>.json`。7日より前のものは、新しく書くときに消す
+- 知らせた大きさのファイル: `~/.claude/自分のコンパクション/知らせた大きさ/<session_id>.json`(保存先.py)。形とバージョンの組は
+  このファイルが持ち、合図の形とは別に変える。7日より前のものは、新しく書くときに消す。読めないか組が違うときは、壊れたものとして
+  前に知らせていないと見なし、遡る材料に1回書いてから上書きする(読めないまま毎回の道具の呼び出しで例外を書き続けないため)
 - 任せ方: Python だけで行う。Jev・Haiku は使わない
 - 良いの物差し: 知らせてから自分をコンパクトするまでの間(結果の履歴の、同じセッションの「知らせ」と「コンパクト」の行の時刻の差)。
   知らせたのにコンパクトしないままセッションが終わった回。かかった時間(道具の呼び出しのたびに走るので、Python の起動を除いて数十ミリ秒に収める)
-- 遡る材料: 例外は `hooks/ハーネスの記録の集め/遡る材料.py` で書く。本文には例外の跡だけが入る
+- 遡る材料: 例外と、壊れた知らせた大きさのファイルの理由は、`hooks/ハーネスの記録の集め/遡る材料.py` で書く。本文には例外の跡と理由だけが入る
 """
 import io
 import json
 import sys
 from dataclasses import dataclass
-from datetime import datetime, timezone
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).parent))
@@ -33,14 +34,60 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / "ハーネスの記
 import 遡る材料  # noqa: E402
 
 import 結果の履歴  # noqa: E402
-from 合図 import 合図のルート, 置き換えて書く, parse組のそろった中身  # noqa: E402
 from トランスクリプトの末尾 import iter末尾から生の行, parse行  # noqa: E402
+from 保存先 import (UTCの今, 形式のバージョン, 欄, 状態のファイルのreadError, 知らせた大きさのフォルダー, 置き換えて書く,  # noqa: E402
+                 read組のそろった中身)
 
 目安 = 800_000
 知らせ直す間隔 = 50_000
 末尾から読む上限 = 8 * 1024 * 1024
-知らせた大きさのフォルダー = 合図のルート / "知らせた大きさ"
 知らせた大きさを残す秒 = 7 * 24 * 3600
+知らせた大きさのバージョン = 形式のバージョン(リリース=0, 開発=1)
+遡る材料の書き手 = 遡る材料.部品の記録("自分のコンパクションの知らせ")
+
+
+@dataclass(frozen=True)
+class 知らせていない:
+    pass
+
+
+@dataclass(frozen=True)
+class 知らせた:
+    大きさ: int
+
+
+@dataclass(frozen=True)
+class 壊れたファイル:
+    理由: str
+
+
+前の知らせKind = 知らせていない | 知らせた | 壊れたファイル
+
+
+@dataclass(frozen=True)
+class 知らせる:
+    大きさ: int
+
+
+@dataclass(frozen=True)
+class 知らせを消す:
+    """目安を下回った。知らせた大きさのファイルを消す"""
+
+
+@dataclass(frozen=True)
+class 何もしない:
+    pass
+
+
+することKind = 知らせる | 知らせを消す | 何もしない
+
+
+def 何をするかを判定する(大きさ: int, 前: 前の知らせKind) -> することKind:
+    if 大きさ < 目安:
+        return 知らせを消す()
+    if isinstance(前, 知らせた) and 大きさ < 前.大きさ + 知らせ直す間隔:
+        return 何もしない()
+    return 知らせる(大きさ=大きさ)
 
 
 def find最後のコンテキストの大きさ(トランスクリプト: Path) -> int | None:
@@ -53,18 +100,23 @@ def find最後のコンテキストの大きさ(トランスクリプト: Path) 
     return None
 
 
-def read知らせた大きさ(パス: Path) -> int | None:
+def read前の知らせ(パス: Path) -> 前の知らせKind:
     if not パス.is_file():
-        return None
-    大きさ = parse組のそろった中身(パス).get("大きさ")
-    return 大きさ if isinstance(大きさ, int) else None
+        return 知らせていない()
+    try:
+        return 知らせた(大きさ=欄(read組のそろった中身(パス, 知らせた大きさのバージョン), "大きさ", int))
+    except 状態のファイルのreadError as 誤り:
+        return 壊れたファイル(理由=str(誤り))
 
 
 def 古い知らせた大きさのファイルを消す() -> None:
-    境目 = datetime.now(timezone.utc).timestamp() - 知らせた大きさを残す秒
+    境目 = UTCの今().timestamp() - 知らせた大きさを残す秒
     for パス in 知らせた大きさのフォルダー.glob("*.json"):
-        if パス.stat().st_mtime < 境目:
-            パス.unlink(missing_ok=True)
+        try:
+            if パス.stat().st_mtime < 境目:
+                パス.unlink(missing_ok=True)
+        except FileNotFoundError:
+            continue
 
 
 def 万(トークン: int) -> str:
@@ -80,47 +132,44 @@ def 知らせの文(大きさ: int) -> str:
     )
 
 
-@dataclass(frozen=True)
-class 知らせ:
-    文: str
-    コンテキストの大きさ: int
-    知らせた大きさのファイル: Path
+def print知らせ(文: str) -> None:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": 文}}, ensure_ascii=False))
 
 
-def calc知らせ(hookの入力: dict[str, object]) -> 知らせ | None:
-    """知らせるなら、知らせの中身を返す。知らせないなら None を返す"""
+def 知らせがあれば知らせる(hookの入力: dict[str, object]) -> None:
     セッション, トランスクリプト = hookの入力.get("session_id"), hookの入力.get("transcript_path")
     if hookの入力.get("agent_id") or not isinstance(セッション, str) or not セッション:
-        return None
+        return
     if not isinstance(トランスクリプト, str) or not Path(トランスクリプト).is_file():
-        return None
+        return
     大きさ = find最後のコンテキストの大きさ(Path(トランスクリプト))
-    大きさのファイル = 知らせた大きさのフォルダー / f"{セッション}.json"
     if 大きさ is None:
-        return None
-    if 大きさ < 目安:
+        return
+    大きさのファイル = 知らせた大きさのフォルダー / f"{セッション}.json"
+    前 = read前の知らせ(大きさのファイル)
+    if isinstance(前, 壊れたファイル):
+        遡る材料の書き手.書く("知らせた大きさのファイルが壊れていた", f"{前.理由}\n前に知らせていないと見なして上書きする")
+    すること = 何をするかを判定する(大きさ, 前)
+    if isinstance(すること, 知らせを消す):
         大きさのファイル.unlink(missing_ok=True)
-        return None
-    前 = read知らせた大きさ(大きさのファイル)
-    if 前 is not None and 大きさ < 前 + 知らせ直す間隔:
-        return None
-    return 知らせ(文=知らせの文(大きさ), コンテキストの大きさ=大きさ, 知らせた大きさのファイル=大きさのファイル)
+    elif isinstance(すること, 知らせる):
+        print知らせ(知らせの文(すること.大きさ))
+        置き換えて書く(大きさのファイル, 知らせた大きさのバージョン, {"大きさ": すること.大きさ})
+        古い知らせた大きさのファイルを消す()
+        今 = UTCの今()
+        結果の履歴.write行("知らせ", 今, 結果の履歴.知らせた回(時刻=今, セッション=セッション, コンテキストの大きさ=すること.大きさ,
+                                                      目安=目安).to中身())
 
 
 def main() -> None:
     try:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
-        結果 = calc知らせ(hookの入力) if isinstance(hookの入力, dict) else None
-        if 結果 is None:
-            return
-        if isinstance(sys.stdout, io.TextIOWrapper):
-            sys.stdout.reconfigure(encoding="utf-8")
-        print(json.dumps({"hookSpecificOutput": {"hookEventName": "PostToolUse", "additionalContext": 結果.文}}, ensure_ascii=False))
-        置き換えて書く(結果.知らせた大きさのファイル, {"大きさ": 結果.コンテキストの大きさ})
-        古い知らせた大きさのファイルを消す()
-        結果の履歴.write行("知らせ", str(hookの入力.get("session_id")), {"コンテキストの大きさ": 結果.コンテキストの大きさ, "目安": 目安})
+        if isinstance(hookの入力, dict):
+            知らせがあれば知らせる(hookの入力)
     except Exception:
-        遡る材料.部品の記録("自分のコンパクションの知らせ").例外を書く()
+        遡る材料の書き手.例外を書く()
 
 
 if __name__ == "__main__":

@@ -21,7 +21,8 @@ sys.path.append(str(Path(__file__).resolve().parent.parent / "ハーネスの記
 
 import 遡る材料  # noqa: E402
 
-from 合図 import UTCの今, セッションの合図フォルダー, 合図  # noqa: E402
+from 合図 import セッションの合図フォルダー, 合図  # noqa: E402
+from 保存先 import UTCの今  # noqa: E402
 
 
 def write合図があれば(hookの入力: dict[str, object]) -> None:

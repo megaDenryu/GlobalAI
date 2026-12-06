@@ -3,8 +3,8 @@
 仕様
 - 目的: Orca の CLI の形(引数・返事の JSON)を知るのを、このファイルの1か所にする。Orca の CLI を、ほかの用途のために包む層は作らない
   (前もって全部を包まない。GlobalAI issue #44)
-- 使える条件: 端末のハンドル(Orca が端末ごとに付ける番号。自分のペインなら環境変数 `ORCA_TERMINAL_HANDLE`)があり、PATH に `orca` がある。
-  無ければ `fromハンドル` が Orcaを使えない を返す
+- 使える条件: 端末のハンドル(Orca が端末ごとに付ける番号)があり、PATH に `orca` がある。ハンドルは、渡されなければ環境変数
+  `ORCA_TERMINAL_HANDLE`(Orca が自分のペインのハンドルを入れる)から取る。無ければ `from環境` が 送り手が無い を返す
 - 送り方: `orca terminal send --terminal <ハンドル> --text <文> --enter --json` を Python から直接起動する。Git Bash を通すと、
   MSYS が `/compact` を `C:/Program Files/Git/compact` に書き換える(2026-12-03 に起きた)ためである。Enter を付けると、Orca は
   動いているエージェントへの文を括弧付きの貼り付け(bracketed paste)で送るので、複数行の文も1つの入力になる(`orca terminal send --help`)
@@ -12,18 +12,13 @@
   `terminal_handle_stale`(Orca を起動し直してハンドルが変わった)などの誤りは、返事の本文ごと 送れなかった で返す
 """
 import json
+import os
 import shutil
 import subprocess
-from dataclasses import dataclass
 
-from ペインへ送る import 送った結果, 送れた, 送れなかった
+from ペインへ送る import 送った結果, 送り手が無い, 送れた, 送れなかった
 
 送る時間の上限秒 = 60
-
-
-@dataclass(frozen=True)
-class Orcaを使えない:
-    理由: str
 
 
 def 受け取ったか(返事: object) -> bool:
@@ -54,13 +49,15 @@ class Orcaのペイン:
             return 送れなかった(理由="orca の返事を JSON として読めなかった", 返事の本文=本文)
         if 結果.returncode != 0 or not 受け取ったか(返事):
             return 送れなかった(理由="orca が入力を受け取ったと返さなかった(ok と result.send.accepted が真でない)", 返事の本文=本文)
-        return 送れた(返事の本文=本文)
+        return 送れた()
 
 
-def fromハンドル(ハンドル: str | None) -> Orcaのペイン | Orcaを使えない:
+def from環境(ハンドル: str | None) -> Orcaのペイン | 送り手が無い:
+    """ハンドルが None なら、環境変数 ORCA_TERMINAL_HANDLE の自分のペインへ送る"""
+    ハンドル = ハンドル if ハンドル is not None else os.environ.get("ORCA_TERMINAL_HANDLE")
     if not ハンドル:
-        return Orcaを使えない(理由="端末のハンドルが無い(環境変数 ORCA_TERMINAL_HANDLE が空。Orca のペインの外で動いている)")
+        return 送り手が無い(理由="Orca の端末のハンドルが無い(環境変数 ORCA_TERMINAL_HANDLE が空。Orca のペインの外で動いている)")
     orcaのパス = shutil.which("orca")
     if orcaのパス is None:
-        return Orcaを使えない(理由="orca の CLI が PATH に無い")
+        return 送り手が無い(理由="orca の CLI が PATH に無い")
     return Orcaのペイン(ハンドル=ハンドル, orcaのパス=orcaのパス)
