@@ -24,6 +24,7 @@ import os
 import subprocess
 import sys
 import time
+from typing import Any
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
@@ -57,7 +58,7 @@ def discussions(リポジトリ: str) -> list[tuple[str, str, str, str, str]]:
     if not d["hasDiscussionsEnabled"]:
         return []
     一覧 = []
-    def 足す(n, 種類):
+    def 足す(n: dict[str, Any], 種類: str) -> None:
         一覧.append((f"dn{n['id']}", 種類, n["url"], n.get("body") or "", (n.get("author") or {}).get("login", "?")))
     for t in d["discussions"]["nodes"]:
         足す(t, "Discussions の本文")

@@ -17,7 +17,7 @@ from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
 
-from 語の照合 import 語の出現
+from 語の照合 import 語の出現, 非推奨語の行
 
 接続先 = "https://api.typesafe.ai/v1/systemone"
 語の話題とみなす下限 = 0.5
@@ -93,13 +93,13 @@ def 問いを作る(表記: str) -> dict:
     }
 
 
-def 限定の文字(行) -> str:
+def 限定の文字(行: 非推奨語の行) -> str:
     # 一覧の語の括弧の中身。『落とす(ドラッグ＆ドロップのとき)』なら「ドラッグ＆ドロップのとき」。
     m = re.search(r"[(（](.*)[)）]", 行.語)
     return m.group(1).strip() if m else ""
 
 
-def 正しい場面の文(行) -> str:
+def 正しい場面の文(行: 非推奨語の行) -> str:
     場面 = 行.正しくなる場面.strip()
     return "" if 場面 in ("", "無し") else f"一覧が正しいとする場面({場面})か、"
 

@@ -12,6 +12,7 @@ import sys
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, replace
 from pathlib import Path
+from typing import Callable, TypeVar
 
 from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
 from codex_pairing import CodexPairing
@@ -122,6 +123,7 @@ class Command(Rule):
 
 
 Document = Skill | Agent | Rule
+DocumentT = TypeVar("DocumentT", bound=Skill | Agent | Rule)
 
 
 @dataclass(frozen=True)
@@ -319,7 +321,7 @@ def read_command(path: Path) -> Command:
     return read_rule(path, "command", Command)  # type: ignore[return-value]
 
 
-def load_documents(root: Path, reader, kind: str, required: bool, folder_file: str | None = None):
+def load_documents(root: Path, reader: Callable[[Path], DocumentT], kind: str, required: bool, folder_file: str | None = None) -> list[DocumentT]:
     """Load the documents of a kind. With `folder_file`, `<folder>/<folder_file>` documents are loaded too."""
     paths = sorted(path for path in root.glob("*.md") if path.name != "README.md") if root.is_dir() else []
     if folder_file and root.is_dir():
@@ -695,7 +697,8 @@ def main() -> int:
         commands = load_documents(global_root / "commands", read_command, "command", required=False)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
-        known = set().union(*(features_in(item) for item in [*skills, *agents, *rules, *commands]))
+        all_documents: list[Document] = [*skills, *agents, *rules, *commands]
+        known = set().union(*(features_in(item) for item in all_documents))
         off = read_feature_switches(claude_dir, known)
         pairing = CodexPairing.read(home)
         opencode_pairing = OpencodePairing.read(home)

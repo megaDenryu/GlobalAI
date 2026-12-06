@@ -9,15 +9,17 @@ state は応答の文の配列と出現の配列にし、問いの名前を出�
 import json
 import re
 from pathlib import Path
+from typing import Callable
 
 from 位置の照合 import コードの中か, 文の範囲, 語だけを括弧で囲むか
+from 語の照合 import 語の出現
 
 語義の表 = json.loads((Path(__file__).parent / "語義の表.json").read_text(encoding="utf-8"))
 止める下限 = 0.5
 外す下限 = 0.5
 
 
-def 出現を位置で並べる(本文: str, 出現の一覧) -> list[dict]:
+def 出現を位置で並べる(本文: str, 出現の一覧: list[語の出現]) -> list[dict]:
     範囲 = 文の範囲(本文)
     結果, 見た = [], set()
     for 出現 in 出現の一覧:
@@ -70,7 +72,7 @@ def 止めるか(語: str, 答え: dict) -> tuple[bool, float]:
     return 禁止 >= 止める下限, 禁止
 
 
-def 判定する(本文: str, 出現の一覧, 送る) -> list[dict]:
+def 判定する(本文: str, 出現の一覧: list[語の出現], 送る: Callable[[dict[str, object]], dict[str, dict[str, object]]]) -> list[dict]:
     """送る は要求の本文を受け取り answers を返す関数。出現ごとに、止めるかと禁止の確率を返す。"""
     並べた = 出現を位置で並べる(本文, 出現の一覧)
     if not 並べた:

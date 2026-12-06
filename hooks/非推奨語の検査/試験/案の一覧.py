@@ -6,6 +6,7 @@
 from typing import Any, Callable
 
 import jevの判定 as 本番の判定
+from 語の照合 import 語の出現, 非推奨語の行
 
 
 def 本番の決め方(答え: dict) -> bool:
@@ -27,12 +28,12 @@ from pathlib import Path
 読み違いとみなす下限 = 0.5
 
 
-def 正しい場面の文(行) -> str:
+def 正しい場面の文(行: 非推奨語の行) -> str:
     場面 = 行.正しくなる場面.strip()
     return "" if 場面 in ("", "無し") else f"一覧が正しいとする場面({場面})か、"
 
 
-def 問いB(出現) -> dict:
+def 問いB(出現: 語の出現) -> dict:
     表記, 行 = 出現.行.照合する表記(), 出現.行
     問い = 本番の判定.問いを作る(表記)
     問い["判定"] = {
@@ -51,7 +52,7 @@ def 問いB(出現) -> dict:
     return 問い
 
 
-def 見本の文(出現) -> str:
+def 見本の文(出現: 語の出現) -> str:
     if not 見本の置き場.is_file():
         return ""
     with open(見本の置き場, encoding="utf-8-sig", newline="") as ファイル:
@@ -62,7 +63,7 @@ def 見本の文(出現) -> str:
     return "\n\n同じ語の判定済みの見本(参考。文が似ていても、判定する文そのものを読んで答えよ):\n" + "\n".join(行の並び)
 
 
-def 本文を作るB(出現, 全文, 見本を付ける=False, 読み違いを問う=False):
+def 本文を作るB(出現: 語の出現, 全文: str, 見本を付ける: bool = False, 読み違いを問う: bool = False) -> list[dict[str, object]]:
     問い = 問いB(出現)
     表記, 行 = 出現.行.照合する表記(), 出現.行
     if 読み違いを問う:
@@ -79,7 +80,7 @@ def 本文を作るB(出現, 全文, 見本を付ける=False, 読み違いを�
     ]
 
 
-def 決め方(答え: dict, 読み違いを問う=False) -> bool:
+def 決め方(答え: dict, 読み違いを問う: bool = False) -> bool:
     基本 = 本番の決め方(答え)
     return 基本 and (答え["読み違いか"]["noul"] >= 読み違いとみなす下限 if 読み違いを問う else True)
 
@@ -94,12 +95,12 @@ def 決め方(答え: dict, 読み違いを問う=False) -> bool:
 import re
 
 
-def 限定の文字(行) -> str:
+def 限定の文字(行: 非推奨語の行) -> str:
     m = re.search(r"[(（](.*)[)）]", 行.語)
     return m.group(1).strip() if m else ""
 
 
-def 問いF(出現) -> dict:
+def 問いF(出現: 語の出現) -> dict:
     表記, 行 = 出現.行.照合する表記(), 出現.行
     問い = 問いB(出現)
     限定 = 限定の文字(行)
@@ -112,7 +113,7 @@ def 問いF(出現) -> dict:
     return 問い
 
 
-def 本文を作るF(出現, 全文, 見本を付ける=False):
+def 本文を作るF(出現: 語の出現, 全文: str, 見本を付ける: bool = False) -> list[dict[str, object]]:
     問い = 問いF(出現)
     材料 = 本番の判定.前後の材料を作る(出現) + (見本の文(出現) if 見本を付ける else "")
     全文の材料 = f"{本番の判定.前後の材料を作る(出現)}\n\n応答の全文(判定する文はこの中にある):\n{全文}"

@@ -14,7 +14,7 @@ sys.path.insert(0, str(Path(__file__).parent.parent))
 sys.path.insert(0, str(Path(__file__).parent))
 
 from jevの判定 import apiキーを読む  # noqa: E402
-from 語の照合 import 一覧をそろえる, 出現を拾う  # noqa: E402
+from 語の照合 import 一覧をそろえる, 出現を拾う, 語の出現  # noqa: E402
 from 案の一覧 import 案  # noqa: E402
 import importlib  # noqa: E402
 
@@ -22,7 +22,7 @@ import importlib  # noqa: E402
 一覧 = 一覧をそろえる("C:/devs/Blitzdrache0")
 
 
-def 送る(本文) -> dict:
+def 送る(本文: dict[str, object] | list[dict[str, object]]) -> dict:
     if isinstance(本文, list):
         答え = {}
         for 一つ in 本文:
@@ -36,7 +36,7 @@ def 送る(本文) -> dict:
         return json.loads(応答.read().decode("utf-8"))["answers"]
 
 
-def 採点の対象を集める():
+def 採点の対象を集める() -> list[tuple[str, str, 語の出現, bool]]:
     対象 = []
     for 名前, 文章, ラベル in 試験:
         for 出現 in 出現を拾う(文章, 一覧):

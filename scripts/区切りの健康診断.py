@@ -321,7 +321,7 @@ class ログの読み:
     中断した段階: str | None
 
 
-def 読み方_conform(行一覧, 始まり, 終わり, 段階, 前置き):
+def 読み方_conform(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
     結果 = []
     for 番号 in range(始まり, 終わり + 1):
         行 = 行一覧[番号 - 1]
@@ -333,7 +333,7 @@ def 読み方_conform(行一覧, 始まり, 終わり, 段階, 前置き):
     return 結果
 
 
-def 読み方_rustc(行一覧, 始まり, 終わり, 段階, 前置き):
+def 読み方_rustc(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
     結果 = []
     見出し = None
     見出しの行 = 0
@@ -353,7 +353,7 @@ def 読み方_rustc(行一覧, 始まり, 終わり, 段階, 前置き):
     return 結果
 
 
-def 読み方_rustfmt(行一覧, 始まり, 終わり, 段階, 前置き):
+def 読み方_rustfmt(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
     結果 = []
     for 番号 in range(始まり, 終わり + 1):
         見つけた = re.match(r"^Diff in (.+?):(\d+):\s*$", 行一覧[番号 - 1])
@@ -362,7 +362,7 @@ def 読み方_rustfmt(行一覧, 始まり, 終わり, 段階, 前置き):
     return 結果
 
 
-def 読み方_cargo_test(行一覧, 始まり, 終わり, 段階, 前置き):
+def 読み方_cargo_test(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
     結果 = 読み方_rustc(行一覧, 始まり, 終わり, 段階, 前置き)
     クレート = None
     テスト名 = None
@@ -390,7 +390,7 @@ def 読み方_cargo_test(行一覧, 始まり, 終わり, 段階, 前置き):
     return 結果
 
 
-def 読み方_tsc(行一覧, 始まり, 終わり, 段階, 前置き):
+def 読み方_tsc(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
     結果 = []
     for 番号 in range(始まり, 終わり + 1):
         見つけた = re.match(r"^(.+?)[(:](\d+)[,:](\d+)\)?:? - ?(error TS\d+: .+)$|^(.+?)\((\d+),(\d+)\): (error TS\d+: .+)$", 行一覧[番号 - 1])
@@ -400,7 +400,7 @@ def 読み方_tsc(行一覧, 始まり, 終わり, 段階, 前置き):
     return 結果
 
 
-def 読み方_eslint(行一覧, 始まり, 終わり, 段階, 前置き):
+def 読み方_eslint(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
     結果 = []
     ファイル = None
     for 番号 in range(始まり, 終わり + 1):
@@ -1177,7 +1177,7 @@ def main(argv: list[str]) -> int:
     return 終わり.終了コード
 
 
-def 結果の履歴を書き足す(終わり, 表: str, ログ: str, 秒: float) -> None:
+def 結果の履歴を書き足す(終わり: 終わり方, 表: str, ログ: str, 秒: float) -> None:
     """読み外しや遅さを後で数えるための材料を、機械が読める形で残す。書けなくても健康診断の結果は変えない。"""
     import json
     try:

@@ -18,7 +18,7 @@ from jevの判定 import apiキーを読む, 判定する, 判定Result  # noqa:
 from 入口 import 一度に判定する上限, 古い判断の材料を消す, 遡る材料の書き手  # noqa: E402
 import 判断の材料  # noqa: E402
 from 書き足した行の取り出し import 書き足した行, 書き足した行を読む  # noqa: E402
-from 語の照合 import 一覧をそろえる, 共通の一覧が無いError, 出現を拾う  # noqa: E402
+from 語の照合 import 一覧をそろえる, 共通の一覧が無いError, 出現を拾う, 語の出現  # noqa: E402
 
 
 def 直しの指示を作る(書いた: 書き足した行, 直す判定: list[判定Result]) -> str:
@@ -36,7 +36,7 @@ def 直しの指示を作る(書いた: 書き足した行, 直す判定: list[�
     return "\n".join(行の並び)
 
 
-def 置かれ方を足す(書いた: 書き足した行, 出現):
+def 置かれ方を足す(書いた: 書き足した行, 出現: 語の出現) -> 語の出現:
     if 書いた.ファイルのパス.suffix.lower() == ".md":
         return 出現
     return replace(出現, 置かれ方=f"ソースコード {書いた.ファイルのパス.name} に書き足した行(識別子・コメント・文字列のどれか)")
