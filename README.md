@@ -39,7 +39,7 @@
 | [確かめ方を選ぶ](skills/確かめ方を選ぶ.md) | `global` | `verification-method-selection` | 委譲先に確かめを指示するとき、確かめ方(テスト・型検査・ブラウザ操作・スクリーンショット)を選ぶときと、Windows でコマンドを走らせる指示を書くときに使う |
 | [差分を検収する](skills/差分を検収する.md) | `global` | `diff-review` | サブエージェントの成果物の差分を検収するとき、実装の途中から検査を並走させるとき、観点ごとの検査員を選ぶときに使う |
 | [止まったサブエージェントを扱う](skills/止まったサブエージェントを扱う.md) | `global` | `agent-recovery` | サブエージェントが無言で止まったとき、モデルを変えたいとき、同じサブエージェントを長く使い続けたくないときに使う |
-| [Orcaで自分をコンパクトする](skills/Orcaで自分をコンパクトする.md) | `global` | `orca-self-compact` | メインセッションが、作業の区切りで自分の文脈を小さくしたいとき、Orca のペインで動いている場合だけ使う |
+| [自分をコンパクトする](skills/自分をコンパクトする.md) | `global` | `self-compact` | メインセッションが、自分で選んだ区切りでコンパクションを起こし、自分で再開するとき(hook がコンテキストの目安を超えたと知らせたとき・オーナーが頼んだとき) |
 | [AI開発の教育と知識継承](skills/AI開発の教育と知識継承.md) | `global` | `ai-dev-education` | 不完全な要求に向き合う開発AIの知的態度と、学びを別セッション・別エージェントへ伝える考え方。 |
 | [文章規範の全文](skills/文章規範の全文.md) | `global` | `doc-writing` | 文章規範の全文。 |
 | [文体の候補](skills/文体の候補.md) | `global` | `writing-style` | オーナーへ見せる文の文体を選ぶとき。オーナーが呼んだときは、文体の候補を選択肢で出して選ばせる。 |
@@ -257,7 +257,7 @@ claude-dir = "~/.claude-personal"
 |---|---|
 | `data/` | そのまま読まれるデータ(非推奨語の一覧 `deprecated_words.csv`) |
 | `scripts/` | 複数の文書が呼ぶスクリプト(`luna.sh`・`opencode2_credit.py`・`luna-soldier.sh`・`gemini-japanese-check.sh`・`gemini-japanese-rewrite.md`(キモい日本語チェック修正員が渡す書き換えの依頼文)・`agy-one-at-a-time.sh`(同時に動かす agy を1台だけにする排他)・`agy-terminal.sh`(普通のターミナルのウインドウで agy を起動する。依頼文のファイルと終わりを知らせるファイルを渡す)・`codex-companion/`)。`codex-companion/` は援軍兵士が Codex を呼ぶ実行の仕組みで、OpenAI のプラグインから写し、会話の番号を指定して続ける・プロセスの無いジョブを書き換える・呼んだ側が止まっても Codex の番が切れない、の直しを加えたもの(同じフォルダの README)。`gemini-japanese-check.sh` は、対象のリポジトリの中から起動し、規約・非推奨語の一覧・用語集の場所を、環境変数 `JAPANESE_CHECK_RULES_TEXT`・`JAPANESE_CHECK_DEPRECATED_TEXT`・`JAPANESE_CHECK_GLOSSARY_TEXT` で渡せる |
-| `hooks/` | Claude Codeのフックのコード。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く。登録するもの: Stop に `非推奨語の検査/入口.py`、PostToolUse(Write\|Edit\|MultiEdit)に `非推奨語の検査/コードの入口.py` と `ハーネスの変更の知らせ/入口.py`、SessionStart に `ハーネスの記録の集め/入口.py`。登録が抜けると、集める役が GlobalAI の issue に書き込む(集める役そのものが抜けたときは見つけられない) |
+| `hooks/` | Claude Codeのフックのコード。設定フォルダの `settings.json` の `hooks` から、この場所を指して使う。`settings.json` はPCごとに書く。登録するもの: Stop に `非推奨語の検査/入口.py`、PostToolUse(Write\|Edit\|MultiEdit)に `非推奨語の検査/コードの入口.py` と `ハーネスの変更の知らせ/入口.py`、SessionStart に `ハーネスの記録の集め/入口.py`、Stop と PostCompact に `自分のコンパクション/合図の入口.py`、PostToolUse(matcher 無し。全部の道具)に `自分のコンパクション/コンテキストの入口.py`。登録が抜けると、集める役が GlobalAI の issue に書き込む(集める役そのものが抜けたときは見つけられない) |
 
 ## 機能の目印(feature)
 
@@ -316,7 +316,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 | `scripts/luna.sh` | Codexの `gpt-6-luna` を、読み取り専用で呼ぶ。会話を保存し、同じ会話に続けて聞ける | 参謀長・総合レビュー員・文章チェック員(`codex` の目印の中) |
 | `scripts/opencode2_credit.py` | opencode2 に登録した Anthropic の API の残高を、web で見た残高を基準にした台帳から概算する(`set` と `status`) | スキル `opencode2-usage` を使う者 |
 | `scripts/区切りの健康診断.py` | 任務の区切りのコード健康診断を、ビルド専用フォルダーで1回走らせ、落ちた場所を単位ごとの表にする(診るのはコミット済みの先端だけ。進み具合に「実行中」の単位があるか、マージやリベースの途中なら止める。コミットされていない変更は止めずに件数を知らせる。ビルド専用フォルダーは OS のファイルのロックで1つずつ使う)。リポジトリの値は `.claude/リポジトリ固有の事情/区切りの健康診断.md` の toml の囲みで渡す。`--ログを読むだけ <ログ>` で既存のログだけを読める | 大佐(任務の区切り) |
-| `scripts/orca-compact-and-resume.sh` | 自分の Orca のペインへ、応答の終わりを待って `/compact` を送り、続けて再開の指示を送る | スキル `orca-self-compact` を使う者 |
+| `scripts/自分をコンパクトする.py` | メインセッションの応答の終わりを、hook `自分のコンパクション` の合図とトランスクリプトで待ってから、自分のペインへ `/compact` を送り、コンパクションの終わりの合図を待って再開の指示を送る。自分のペインへ送る部分は `scripts/自分のコンパクション/` の送り手(今は Orca だけ)にある | スキル `self-compact` を使う者 |
 
 ## 読むファイルの表
 
