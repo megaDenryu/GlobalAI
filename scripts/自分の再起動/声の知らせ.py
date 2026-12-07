@@ -8,6 +8,7 @@
 - 誰も召喚されていないときは、召喚しない(どの話者を喚ぶかはオーナーが決める)。声で知らせられなかったときは、理由を返す。呼ぶ側は、
   結果の履歴に「知らせられなかった」と理由を書く
 """
+import http.client
 import json
 import urllib.error
 import urllib.request
@@ -35,7 +36,7 @@ def 呼ぶ(経路: str, 送る中身: dict[str, str] | None, 上限秒: float) -
     try:
         with urllib.request.urlopen(要求, timeout=上限秒) as 返事:
             中身: object = json.loads(返事.read().decode("utf-8"))
-    except (urllib.error.URLError, OSError, ValueError) as 誤り:
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as 誤り:
         return 声で知らせられなかった(理由=f"ONE.O.NET の {経路} を呼べなかった: {誤り}")
     if not isinstance(中身, dict):
         return 声で知らせられなかった(理由=f"ONE.O.NET の {経路} の返事が JSON のオブジェクトでない")
