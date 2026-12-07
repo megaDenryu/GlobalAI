@@ -85,6 +85,13 @@ def 欄(中身: dict[str, object], 鍵: str, 型: type[欄の型]) -> 欄の型:
     return 値
 
 
+def 真偽の欄(中身: dict[str, object], 鍵: str) -> bool:
+    値 = 中身.get(鍵)
+    if not isinstance(値, bool):
+        raise 状態のファイルのreadError(f"欄 `{鍵}` が真偽でない: {値!r}")
+    return 値
+
+
 def 数の欄(中身: dict[str, object], 鍵: str) -> float:
     """JSON の数は整数でも小数でもよい"""
     値 = 中身.get(鍵)

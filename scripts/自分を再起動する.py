@@ -28,11 +28,14 @@
 - 遡る材料: 受け止められずに落ちた例外と、再起動係のタブを開けなかった返事の本文を、`hooks/ハーネスの記録の集め/遡る材料.py` で書く
 
     python {GlobalAI}/scripts/自分を再起動する.py <再開の指示のファイル> [--セッション <ID>] [--claudeのプロセス <PID>] [--effort <effort>]
-        [--再起動係のモデル haiku] [--再起動係のeffort medium]
+        [--再起動係のモデル haiku] [--再起動係のeffort medium] [--試し]
 
 Bash で普通に(バックグラウンドでなく)走らせ、終了コード 0 なら、ほかの道具を呼ばずに応答を終える。応答が終わらないと、再起動係は /exit を送らない。
 - `--セッション`: 既定は環境変数 `CLAUDE_CODE_SESSION_ID`。`--claudeのプロセス`: 既定は環境変数 `CLAUDE_PID`(Claude Code が Bash の子に渡す)。
-  `--effort`: 既定は環境変数 `CLAUDE_EFFORT`
+  `--effort`: 既定は環境変数 `CLAUDE_EFFORT`。`--試し`: この道具を試す回に付ける。打ち切っても、ONE.O.NET の声を出さない
+  (オーナーが、試しの回の声を、自分のセッションの本番の知らせと聞き分けられなかったため。原文: 「「メインセッションの再起動が、Claude Code を
+  終えた後に止まりました。再起動係のタブに、手で戻す手順があります。」とONEONETで連絡がありました。これは誰からのものですか？あなた？」)。
+  結果の履歴の行に試しの回と書き、直近の要約に数えない。本番の声の文には、どの作業場所のメインセッションの再起動かを入れる
 
 終了コードと、出力の「次にすること」:
 - 0 再起動係と見張りを起こした: ほかの道具を呼ばずに応答を終える。打ち切られたときは、道具か見張りがこのペインへ知らせを送る
@@ -138,7 +141,7 @@ def 依頼を作る(引数: argparse.Namespace, アプリ: 端末のアプリ) -
     読めた引数 = None if isinstance(起動の引数, 問い合わせられなかった) else 起動の引数
     依頼 = 再起動の依頼(セッション=セッション, ハンドル=ハンドル, claudeのプロセス=pid, 作業場所=作業場所,
                   再開の引数List=calc再開の引数(セッション, 読めた引数, 引数.effort), 再開の指示のファイル=引数.再開の指示のファイル.resolve(),
-                  時刻=UTCの今(), 起動の引数List=読めた引数)
+                  時刻=UTCの今(), 試しか=引数.試し, 起動の引数List=読めた引数)
     return 作った依頼(依頼=依頼, 注意List=calc引き継ぎの注意(起動の引数, 引数.effort))
 
 
@@ -185,8 +188,8 @@ def 再起動係を起こす(引数: argparse.Namespace, アプリ: 端末のア
     return 作った
 
 
-def write前に終わった回(セッション: str | None, 終わり方: 終わり方Kind, 理由: str, アプリの名前: str | None) -> None:
-    write回(再起動した回(時刻=UTCの今(), セッション=セッション, 終わり方=終わり方, 理由=理由, 知らせ方=None, 端末のアプリ=アプリの名前,
+def write前に終わった回(セッション: str | None, 終わり方: 終わり方Kind, 理由: str, アプリの名前: str | None, 試しか: bool) -> None:
+    write回(再起動した回(時刻=UTCの今(), セッション=セッション, 終わり方=終わり方, 理由=理由, 知らせ方=None, 試しか=試しか, 端末のアプリ=アプリの名前,
                     かかった秒=None, 出来事List=[], 進み具合の読めなかった行の数=0))
 
 
@@ -198,6 +201,7 @@ def parse引数() -> argparse.Namespace:
     解析器.add_argument("--effort", default=os.environ.get("CLAUDE_EFFORT") or None)
     解析器.add_argument("--再起動係のモデル", default="haiku")
     解析器.add_argument("--再起動係のeffort", default="medium")
+    解析器.add_argument("--試し", action="store_true")
     return 解析器.parse_args()
 
 
@@ -214,7 +218,7 @@ def main() -> int:
                                    f"再開の指示({引数.再開の指示のファイル.as_posix()})を入力するよう頼む")
         作った = 再起動係を起こす(引数, アプリ)
     except 再起動の前提の確認Error as 誤り:
-        write前に終わった回(引数.セッション, 誤り.終わり方, 誤り.理由, None if isinstance(アプリ, 端末のアプリが無い) else アプリ.名前)
+        write前に終わった回(引数.セッション, 誤り.終わり方, 誤り.理由, None if isinstance(アプリ, 端末のアプリが無い) else アプリ.名前, 引数.試し)
         print(f"{前置き} 終わり方: {誤り.終わり方}(終了コード {終了コードMap[誤り.終わり方]})。{誤り.理由}")
         print(f"{前置き} 次にすること: {誤り.次にすること}")
         return 終了コードMap[誤り.終わり方]

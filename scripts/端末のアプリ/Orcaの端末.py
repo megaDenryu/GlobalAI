@@ -132,6 +132,11 @@ class Orcaの端末:
     def 自分の作業場所(self) -> str | None:
         return os.environ.get("ORCA_WORKTREE_ID") or None
 
+    def 作業場所の呼び名(self, 作業場所: str) -> str:
+        """Orca の作業場所の ID は `<リポジトリの ID>::<フォルダーのパス>` の形である。呼び名は、そのフォルダーの名前にする。形が違えば、ID をそのまま返す"""
+        パス = 作業場所.split("::", 1)[-1].replace("\\", "/").rstrip("/")
+        return パス.rsplit("/", 1)[-1] or 作業場所
+
 
 def from環境() -> Orcaの端末 | 端末のアプリが無い:
     if not os.environ.get("ORCA_TERMINAL_HANDLE"):
