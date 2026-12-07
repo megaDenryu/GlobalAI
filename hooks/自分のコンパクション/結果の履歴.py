@@ -1,18 +1,21 @@
-"""自分のコンパクションの結果の履歴(`~/.claude/自分のコンパクション/結果/<年-月>.jsonl`)を書き、読み、古いファイルを消す部品。
-待つ側(scripts/自分をコンパクトする.py)と、同じフォルダーのコンテキストの入口.py(PostToolUse の hook)が使う。
+"""結果の履歴(月ごとの jsonl)を書き、読み、古いファイルを消す部品(`月ごとの履歴`)と、自分のコンパクションの結果の履歴
+(`~/.claude/自分のコンパクション/結果/<年-月>.jsonl`)の行。
+
+使う側: 自分のコンパクションの履歴は、待つ側(scripts/自分をコンパクトする.py)と、同じフォルダーのコンテキストの入口.py(PostToolUse の hook)が使う。
+`月ごとの履歴` は、自分を再起動する道具の結果の履歴(scripts/自分の再起動/再起動した回.py)も使う。hook は scripts を読めないので、
+共通の部品を hook の側に置く。
 
 仕様
-- 目的: 前もって決めた判断の材料を残す。決めることは、待つ秒数と上限の秒数の既定・コンテキストの目安の既定・応答の終わりの見なし方を
-  変えるかである。読む者は、待つ側(終わるたびに直近の行の要約を出力に書く)と、それを読んでこの仕組みの既定を見直すメインセッションである
-- 行の形: 1行1件の JSON のオブジェクトで、`種類` を持つ。そのほかの鍵とバージョンの組(規約 `保存するデータの形式の版`)は、種類ごとの
-  行の型が持つ。種類が「コンパクト」の行は待つ側が1回走るごとに書き、型は scripts/自分のコンパクション/コンパクトした回.py にある。
+- 目的: 前もって決めた判断の材料を残す。自分のコンパクションで決めることは、待つ秒数と上限の秒数の既定・コンテキストの目安の既定・
+  応答の終わりの見なし方を変えるかである。読む者は、待つ側(終わるたびに直近の行の要約を出力に書く)と、それを読んでこの仕組みの既定を
+  見直すメインセッションである
+- 月ごとの履歴: 1行1件の JSON のオブジェクトを、行を書いた月(UTC)ごとに1つのファイル(`<年-月>.jsonl`)へ追記する。古い行は、ファイルごと消す。
+  ファイルを書き直さないので、ほかのセッションが同じ時に追記した行を失わない。月の終わりから90日を超えたファイルは、書く側が消す
+  (90日分あれば既定を決め直す材料に足り、それより古い行は今の作りの行でないことが多いため)。読めない行と組の違う行も、ファイルと一緒に消える。
+  JSON のオブジェクトとして読めない行は、読む側が要約に数を出す(黙って外さない)。行の形とバージョンの組は、使う側の行の型が持つ
+- 自分のコンパクションの行: `種類` を持つ。種類が「コンパクト」の行は待つ側が1回走るごとに書き、型は scripts/自分のコンパクション/コンパクトした回.py にある。
   「知らせ」の行は hook がコンテキストの目安を超えたと知らせるたびに書き、型はこのファイルの 知らせた回 である(hook は scripts を読めない)。
   知らせてから実際にコンパクトするまでの間を、同じセッションの行どうしで数えるためである
-- ファイルの分け方: 行を書いた月(UTC)ごとに1つのファイルへ追記する。古い行は、ファイルごと消す。ファイルを書き直さないので、
-  ほかのセッションの hook が同じ時に追記した行を失わない
-- 消す条件: 月の終わりから90日を超えたファイルは、待つ側が走るたびに消す。90日分あれば既定を決め直す材料に足り、それより古い行は
-  今の作りの行でないことが多いためである。読めない行と組の違う行も、ファイルと一緒に消える
-- 読めない行は、読む側が要約に数を出す(黙って外さない)
 """
 import json
 from dataclasses import dataclass
@@ -62,35 +65,10 @@ class 知らせた回:
                    コンテキストの大きさ=欄(中身, "コンテキストの大きさ", int), 目安=欄(中身, "目安", int))
 
 
-def write行(種類: 履歴Kind, 時刻: datetime, 中身: dict[str, object]) -> None:
-    結果の履歴のフォルダー.mkdir(parents=True, exist_ok=True)
-    with open(結果の履歴のフォルダー / f"{時刻:%Y-%m}.jsonl", "a", encoding="utf-8") as ファイル:
-        ファイル.write(json.dumps({"種類": 種類, **中身}, ensure_ascii=False) + "\n")
-
-
-def parse生の行(生の行: str) -> 履歴の行 | None:
-    try:
-        行 = json.loads(生の行)
-    except ValueError:
-        return None
-    if not isinstance(行, dict) or not isinstance(行.get("種類"), str):
-        return None
-    return 履歴の行(種類=行["種類"], 中身=行)
-
-
-def read履歴() -> 読んだ履歴:
-    行List: list[履歴の行] = []
-    読めなかった数 = 0
-    for パス in sorted(結果の履歴のフォルダー.glob("*.jsonl")) if 結果の履歴のフォルダー.is_dir() else []:
-        for 生の行 in パス.read_text(encoding="utf-8", errors="replace").splitlines():
-            if not 生の行.strip():
-                continue
-            行 = parse生の行(生の行)
-            if 行 is None:
-                読めなかった数 += 1
-            else:
-                行List.append(行)
-    return 読んだ履歴(行List=行List, 読めなかった行の数=読めなかった数)
+@dataclass(frozen=True)
+class 読んだ中身:
+    中身List: list[dict[str, object]]  # 古い順
+    読めなかった行の数: int  # JSON のオブジェクトとして読めなかった行
 
 
 def calc月の終わり(パス: Path) -> datetime | None:
@@ -102,14 +80,66 @@ def calc月の終わり(パス: Path) -> datetime | None:
     return (月の初め + timedelta(days=32)).replace(day=1)
 
 
+class 月ごとの履歴:
+    """1つのフォルダーの、月ごとの jsonl の結果の履歴"""
+
+    def __init__(self, フォルダー: Path) -> None:
+        self.フォルダー = フォルダー
+
+    def write中身(self, 時刻: datetime, 中身: dict[str, object]) -> None:
+        self.フォルダー.mkdir(parents=True, exist_ok=True)
+        with open(self.フォルダー / f"{時刻:%Y-%m}.jsonl", "a", encoding="utf-8") as ファイル:
+            ファイル.write(json.dumps(中身, ensure_ascii=False) + "\n")
+
+    def read中身(self) -> 読んだ中身:
+        中身List: list[dict[str, object]] = []
+        読めなかった数 = 0
+        for パス in sorted(self.フォルダー.glob("*.jsonl")) if self.フォルダー.is_dir() else []:
+            for 生の行 in パス.read_text(encoding="utf-8", errors="replace").splitlines():
+                if not 生の行.strip():
+                    continue
+                try:
+                    行: object = json.loads(生の行)
+                except ValueError:
+                    行 = None
+                if isinstance(行, dict):
+                    中身List.append(行)
+                else:
+                    読めなかった数 += 1
+        return 読んだ中身(中身List=中身List, 読めなかった行の数=読めなかった数)
+
+    def 古いファイルを消す(self, 今: datetime) -> int:
+        """月の終わりから 残す日数 を超えたファイルを消し、消した数を返す。名前が `<年-月>.jsonl` でないファイルは、この部品が書いたものでないので触らない"""
+        if not self.フォルダー.is_dir():
+            return 0
+        消した数 = 0
+        for パス in self.フォルダー.glob("*.jsonl"):
+            月の終わり = calc月の終わり(パス)
+            if 月の終わり is not None and 今 - 月の終わり > timedelta(days=残す日数):
+                パス.unlink(missing_ok=True)
+                消した数 += 1
+        return 消した数
+
+
+コンパクションの履歴 = 月ごとの履歴(結果の履歴のフォルダー)
+
+
+def write行(種類: 履歴Kind, 時刻: datetime, 中身: dict[str, object]) -> None:
+    コンパクションの履歴.write中身(時刻, {"種類": 種類, **中身})
+
+
+def read履歴() -> 読んだ履歴:
+    読んだ = コンパクションの履歴.read中身()
+    行List: list[履歴の行] = []
+    読めなかった数 = 読んだ.読めなかった行の数
+    for 中身 in 読んだ.中身List:
+        種類 = 中身.get("種類")
+        if isinstance(種類, str):
+            行List.append(履歴の行(種類=種類, 中身=中身))
+        else:
+            読めなかった数 += 1
+    return 読んだ履歴(行List=行List, 読めなかった行の数=読めなかった数)
+
+
 def 古いファイルを消す(今: datetime) -> int:
-    """月の終わりから 残す日数 を超えたファイルを消し、消した数を返す。名前が `<年-月>.jsonl` でないファイルは、この部品が書いたものでないので触らない"""
-    if not 結果の履歴のフォルダー.is_dir():
-        return 0
-    消した数 = 0
-    for パス in 結果の履歴のフォルダー.glob("*.jsonl"):
-        月の終わり = calc月の終わり(パス)
-        if 月の終わり is not None and 今 - 月の終わり > timedelta(days=残す日数):
-            パス.unlink(missing_ok=True)
-            消した数 += 1
-    return 消した数
+    return コンパクションの履歴.古いファイルを消す(今)

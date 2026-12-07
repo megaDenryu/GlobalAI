@@ -14,12 +14,22 @@ from datetime import datetime
 from typing import ClassVar, Literal, get_args
 
 import 結果の履歴
-from 保存先 import 形式のバージョン, 時刻の欄, 欄, 状態のファイルのreadError, 数の欄, 結果の履歴のフォルダー
-from 合図を待つ import 応答の終わりの待ち, 秒数の設定
+from 保存先 import 形式のバージョン, 時刻の欄, 欄, 状態のファイルのreadError, 数の欄, 結果の履歴のフォルダー, parse区分
+from 合図を待つ import 応答の終わりの待ち, 応答の終わりの秒数
 from 応答の終わり import 終わりの根拠Kind, 静かな秒数
 
 終わり方Kind = Literal["送り終えた", "前提が足りない", "送る手段が無い", "応答の終わりが来ない", "compactを送れなかった",
                   "コンパクションの終わりが来ない", "再開の指示を送れなかった"]
+終わり方List: tuple[終わり方Kind, ...] = get_args(終わり方Kind)
+根拠List: tuple[終わりの根拠Kind, ...] = get_args(終わりの根拠Kind)
+
+
+@dataclass(frozen=True)
+class 秒数の設定:
+    """自分をコンパクトする道具の待ち方の秒数。引数で変えられ、結果の履歴の行に書く"""
+    応答の終わり: 応答の終わりの秒数
+    コンパクションの上限: float
+    見る間隔: float
 
 
 @dataclass(frozen=True)
@@ -32,7 +42,7 @@ class コンパクトした回:
     コンパクションを待った秒: float | None  # /compact を送る前に終わったら None
     秒数の設定: 秒数の設定
 
-    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=2)
+    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=3)
 
     def to中身(self) -> dict[str, object]:
         return {**self.バージョン.to中身(), **asdict(self), "時刻": self.時刻.isoformat(timespec="seconds")}
@@ -42,7 +52,7 @@ class コンパクトした回:
         """読めなければ 状態のファイルのreadError を出す"""
         cls.バージョン.checkそろっているか(中身, "「コンパクト」の行")
         return cls(時刻=時刻の欄(中身, "時刻"), セッション=parse文字か無し(中身, "セッション"),
-                   終わり方=parse終わり方(欄(中身, "終わり方", str)), 送り手=parse文字か無し(中身, "送り手"),
+                   終わり方=parse区分(欄(中身, "終わり方", str), 終わり方List, "終わり方"), 送り手=parse文字か無し(中身, "送り手"),
                    応答の終わり=parse応答の終わり(中身.get("応答の終わり")),
                    コンパクションを待った秒=None if 中身.get("コンパクションを待った秒") is None else 数の欄(中身, "コンパクションを待った秒"),
                    秒数の設定=parse秒数の設定(中身.get("秒数の設定")))
@@ -50,20 +60,6 @@ class コンパクトした回:
 
 def parse文字か無し(中身: dict[str, object], 鍵: str) -> str | None:
     return None if 中身.get(鍵) is None else 欄(中身, 鍵, str)
-
-
-def parse終わり方(文字: str) -> 終わり方Kind:
-    for 終わり方 in get_args(終わり方Kind):
-        if 文字 == 終わり方:
-            return 終わり方
-    raise 状態のファイルのreadError(f"終わり方 `{文字}` を知らない")
-
-
-def parse根拠(文字: str) -> 終わりの根拠Kind:
-    for 根拠 in get_args(終わりの根拠Kind):
-        if 文字 == 根拠:
-            return 根拠
-    raise 状態のファイルのreadError(f"終わりの根拠 `{文字}` を知らない")
 
 
 def 入れ子の中身(値: object, 名前: str) -> dict[str, object]:
@@ -78,15 +74,16 @@ def parse応答の終わり(値: object) -> 応答の終わりの待ち | None:
     中身 = 入れ子の中身(値, "応答の終わり")
     return 応答の終わりの待ち(待った秒=数の欄(中身, "待った秒"), 待ち直しの回数=欄(中身, "待ち直しの回数", int),
                        読めなかった行の数=欄(中身, "読めなかった行の数", int),
-                       根拠=None if 中身.get("根拠") is None else parse根拠(欄(中身, "根拠", str)))
+                       根拠=None if 中身.get("根拠") is None else parse区分(欄(中身, "根拠", str), 根拠List, "終わりの根拠"))
 
 
 def parse秒数の設定(値: object) -> 秒数の設定:
     中身 = 入れ子の中身(値, "秒数の設定")
-    静か = 入れ子の中身(中身.get("静か"), "秒数の設定.静か")
-    return 秒数の設定(静か=静かな秒数(turn_durationの後=数の欄(静か, "turn_durationの後"), turn_durationが無いとき=数の欄(静か, "turn_durationが無いとき")),
-                 応答の終わりの上限=数の欄(中身, "応答の終わりの上限"), コンパクションの上限=数の欄(中身, "コンパクションの上限"),
-                 見る間隔=数の欄(中身, "見る間隔"))
+    応答 = 入れ子の中身(中身.get("応答の終わり"), "秒数の設定.応答の終わり")
+    静か = 入れ子の中身(応答.get("静か"), "秒数の設定.応答の終わり.静か")
+    return 秒数の設定(応答の終わり=応答の終わりの秒数(
+        静か=静かな秒数(turn_durationの後=数の欄(静か, "turn_durationの後"), turn_durationが無いとき=数の欄(静か, "turn_durationが無いとき")),
+        上限=数の欄(応答, "上限")), コンパクションの上限=数の欄(中身, "コンパクションの上限"), 見る間隔=数の欄(中身, "見る間隔"))
 
 
 @dataclass(frozen=True)

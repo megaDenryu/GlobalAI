@@ -1,5 +1,6 @@
-"""自分のコンパクションの仕組みがファイルを置くフォルダーと、そこへ置く JSON の読み書き。合図・知らせた大きさ・結果の履歴の部品と、
-待つ側(scripts/自分をコンパクトする.py と scripts/自分のコンパクション/)が使う部品。
+"""自分のコンパクションの仕組みがファイルを置くフォルダーと、そこへ置く JSON の読み書きの決まり。合図・知らせた大きさ・結果の履歴の部品と、
+待つ側(scripts/自分をコンパクトする.py と scripts/自分のコンパクション/)が使う。読み書きの決まり(バージョンの組・欄の読み替え・置き換えて書く)は、
+自分を再起動する道具(scripts/自分の再起動/)も使う。再起動の道具は、合図のフォルダーの席も共有する(合図.py)。
 
 仕様
 - 目的: 置くフォルダーの全体の形を1か所で見えるようにし、どのファイルの形にも同じ読み書きの決まりを使う。
@@ -24,6 +25,7 @@ from typing import TypeVar
 結果の履歴のフォルダー = ルート / "結果"
 
 欄の型 = TypeVar("欄の型", str, int)
+区分の型 = TypeVar("区分の型", bound=str)
 
 
 class 状態のファイルのreadError(Exception):
@@ -96,3 +98,11 @@ def 時刻の欄(中身: dict[str, object], 鍵: str) -> datetime:
         return datetime.fromisoformat(欄(中身, 鍵, str))
     except ValueError as 誤り:
         raise 状態のファイルのreadError(f"欄 `{鍵}` を時刻として読めなかった: {誤り}") from 誤り
+
+
+def parse区分(文字: str, 候補List: tuple[区分の型, ...], 名前: str) -> 区分の型:
+    """決まった区分(Literal の値)のどれかに読み替える。候補List は `get_args(区分Kind)` を、型を書いた定数にして渡す"""
+    for 候補 in 候補List:
+        if 文字 == 候補:
+            return 候補
+    raise 状態のファイルのreadError(f"{名前} `{文字}` を知らない。知っているのは {'・'.join(候補List)}")

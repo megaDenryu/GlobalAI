@@ -1,32 +1,33 @@
-"""Orca(複数の端末のペインでエージェントを動かすデスクトップのアプリ)の CLI で、端末.py の約束を満たす。
+"""Orca(複数の端末のペインでエージェントを動かすデスクトップのアプリ)の CLI で、端末の約束.py の約束を満たす。
 
 仕様
-- 目的: 自分を再起動する道具が使う Orca の CLI の形(引数・返事の JSON)を、このファイルの1か所に置く。Orca の CLI を、ほかの用途のために
-  包む層は作らない(前もって全部を包まない。GlobalAI issue #44)。送れたかの判定は、自分をコンパクトする道具の送り手
-  (scripts/自分のコンパクション/Orcaのペイン.py の 受け取ったか)と同じものを使う
+- 目的: GlobalAI の道具が使う Orca の CLI の知識(orca の探し方・Orca が入れる環境変数・起動の仕方・返事の JSON の読み方・使うサブコマンドの形)を、
+  このファイルの1か所に置く。使う側は2つある(自分をコンパクトする道具・自分を再起動する道具)。GlobalAI issue #44 が「使い道が2つ目に増えたら
+  共通の層へ出す」と決めていたので、ここへまとめた。使っていない Orca の CLI まで前もって包むことはしない
 - 使える条件: PATH に `orca` があり、環境変数 `ORCA_TERMINAL_HANDLE`(Orca が自分のペインのハンドルを入れる)がある。無ければ
-  `from環境` が 端末のアプリが無い を返す
-- 起動の仕方: `orca` を Python から直接起動する。Git Bash を通すと、MSYS が `/exit` を `C:/Program Files/Git/exit` に書き換える
-  (2026-12-07 に、試しのタブで Claude Code に届いた文がこの形になった)ためである
+  `from環境` が 端末のアプリが無い を返す。自分の作業場所は環境変数 `ORCA_WORKTREE_ID` である
+- 起動の仕方: `orca` を Python から直接起動する。Git Bash を通すと、MSYS が `/exit` や `/compact` を `C:/Program Files/Git/exit` の形に
+  書き換える(2026-12-03 と 2026-12-07 に、届いた文がこの形になった)ためである
+- 送れたかの判定: 返事の JSON の `ok` が真で、`result.send.accepted` が真なら送れた。受け取りの証しであり、ターンが始まった証しではない。
+  `terminal_handle_stale`(Orca を起動し直してハンドルが変わった)などの誤りは、返事の本文ごと 操作できなかった で返す
 - 使う CLI(2026-12-07、Orca 1.4.272 で見た形):
-  - 画面: `orca terminal read --terminal <h> --screen --json`。`result.terminal.tail` が描かれた行、`draft` が Claude Code の入力欄に
-    打たれた文(tail からは除かれる)、`status` が running・exited・unknown
+  - 画面: `orca terminal read --terminal <h> --screen --json`。`result.terminal.tail` が描かれた行、`status` が running・exited・unknown。
+    `draft`(Claude Code の入力欄に打たれた文。tail からは除かれる)は、空にした後も前の文を返し続けることがあった(2026-12-07)ので読まない
   - 送る: `orca terminal send --terminal <h> --text <文> --enter --json`。動いているエージェントへは括弧付きの貼り付けで送るので、
     複数行の文も1つの入力になる。`--enter` を付けないと、文はそのまま端末へ書かれるので、制御の文字(Ctrl+C など)を送れる
-  - `--wait-submit` は使わない。手で起動した Claude Code では、ターンが始まっても `turn_started` が出なかった(2026-12-07)。
-    入力が届いたかは、段階を進める部品がトランスクリプトで見る
+  - `--wait-submit` は使わない。手で起動した Claude Code では、ターンが始まっても `turn_started` が出なかった(2026-12-07)
   - 開く: `orca terminal create --worktree id:<作業場所> --title <題> --command <コマンド> --json`。コマンドはタブのシェルに打たれる。
-    `orca agent launch` を使わないのは、端末で起こすと `--dangerously-skip-permissions` が付き、Claude Code が Bypass Permissions の
-    警告のメニューで止まる(既定の選択は「No, exit」)ためである
+    Orca は、シェルに打たれた `claude` を、Orca が入れた `claude` の包みの関数(`--plugin-dir` を足す)で起動する
   - 閉じる: `orca terminal close --terminal <h> --tab --json`
+  - `orca agent launch` は使わない。端末で起こすと `--dangerously-skip-permissions` が付き、Claude Code が Bypass Permissions の
+    警告のメニューで止まる(既定の選択は「No, exit」)。チャットで起こすと、CLI で閉じられないタブが残る(2026-12-07)
 """
 import json
 import os
 import shutil
 import subprocess
 
-from Orcaのペイン import 受け取ったか
-from 端末 import キーKind, 操作の結果, 操作できた, 操作できなかった, 画面, 端末のアプリが無い, 開いたタブ
+from 端末の約束 import キーKind, 操作の結果, 操作できた, 操作できなかった, 画面, 端末のアプリが無い, 端末の様子Kind, 開いたタブ
 
 操作の時間の上限秒 = 60
 
@@ -34,13 +35,23 @@ from 端末 import キーKind, 操作の結果, 操作できた, 操作できな
     "Enter": "\r", "Esc": "\x1b", "CtrlC": "\x03", "CtrlU": "\x15", "上": "\x1b[A", "下": "\x1b[B",
     "1": "1", "2": "2", "3": "3", "4": "4", "5": "5", "6": "6", "7": "7", "8": "8", "9": "9"}
 
+様子Map: dict[str, 端末の様子Kind] = {"running": 端末の様子Kind.動いている, "exited": 端末の様子Kind.終わった}
 
-def 結果の欄(返事: object, 鍵List: list[str]) -> object:
+
+def 結果の欄(返事: dict[str, object], 鍵List: list[str]) -> object:
     """返事の JSON の `result` の下を、鍵List の順にたどる。途中が無ければ None"""
-    値 = 返事.get("result") if isinstance(返事, dict) and 返事.get("ok") is True else None
+    値: object = 返事.get("result")
     for 鍵 in 鍵List:
         値 = 値.get(鍵) if isinstance(値, dict) else None
     return 値
+
+
+def 受け取ったか(返事: dict[str, object]) -> bool:
+    return 結果の欄(返事, ["send", "accepted"]) is True
+
+
+def 返事の抜粋(返事: dict[str, object]) -> str:
+    return json.dumps(返事, ensure_ascii=False)[:2000]
 
 
 class Orcaの端末:
@@ -49,8 +60,8 @@ class Orcaの端末:
     def __init__(self, orcaのパス: str) -> None:
         self.orcaのパス = orcaのパス
 
-    def 走らせる(self, 引数List: list[str]) -> object | 操作できなかった:
-        """orca を走らせ、返事の JSON を返す。走らないか、返事が JSON でないか、ok が真でなければ 操作できなかった を返す"""
+    def 走らせる(self, 引数List: list[str]) -> dict[str, object] | 操作できなかった:
+        """orca を走らせ、返事の JSON を返す。走らないか、返事が JSON のオブジェクトでないか、ok が真でなければ 操作できなかった を返す"""
         try:
             結果 = subprocess.run([self.orcaのパス, *引数List, "--json"], capture_output=True, text=True, encoding="utf-8",
                                 errors="replace", timeout=操作の時間の上限秒)
@@ -69,18 +80,19 @@ class Orcaの端末:
         返事 = self.走らせる(["terminal", "read", "--terminal", ハンドル, "--screen"])
         if isinstance(返事, 操作できなかった):
             return 返事
-        行List, 入力欄, 状態 = (結果の欄(返事, ["terminal", 鍵]) for 鍵 in ("tail", "draft", "status"))
+        行List = 結果の欄(返事, ["terminal", "tail"])
         if not isinstance(行List, list) or not all(isinstance(行, str) for 行 in 行List):
-            return 操作できなかった(理由="orca の返事に result.terminal.tail の行が無い", 返事の本文=json.dumps(返事, ensure_ascii=False)[:2000])
-        return 画面(行List=[str(行) for 行 in 行List], 入力欄の文=入力欄 if isinstance(入力欄, str) else "", 動いているか=状態 != "exited")
+            return 操作できなかった(理由="orca の返事に result.terminal.tail の行が無い", 返事の本文=返事の抜粋(返事))
+        状態 = 結果の欄(返事, ["terminal", "status"])
+        様子 = 様子Map.get(状態, 端末の様子Kind.分からない) if isinstance(状態, str) else 端末の様子Kind.分からない
+        return 画面(行List=[str(行) for 行 in 行List], 様子=様子)
 
     def 送る文字(self, ハンドル: str, 文字: str, enterを押すか: bool) -> 操作の結果:
         返事 = self.走らせる(["terminal", "send", "--terminal", ハンドル, "--text", 文字, *(["--enter"] if enterを押すか else [])])
         if isinstance(返事, 操作できなかった):
             return 返事
         if not 受け取ったか(返事):
-            return 操作できなかった(理由="orca が入力を受け取ったと返さなかった(result.send.accepted が真でない)",
-                             返事の本文=json.dumps(返事, ensure_ascii=False)[:2000])
+            return 操作できなかった(理由="orca が入力を受け取ったと返さなかった(result.send.accepted が真でない)", 返事の本文=返事の抜粋(返事))
         return 操作できた()
 
     def 送る(self, ハンドル: str, 文: str) -> 操作の結果:
@@ -95,7 +107,7 @@ class Orcaの端末:
             return 返事
         ハンドル = 結果の欄(返事, ["terminal", "handle"])
         if not isinstance(ハンドル, str) or not ハンドル:
-            return 操作できなかった(理由="orca の返事に開いたタブのハンドルが無い", 返事の本文=json.dumps(返事, ensure_ascii=False)[:2000])
+            return 操作できなかった(理由="orca の返事に開いたタブのハンドルが無い", 返事の本文=返事の抜粋(返事))
         return 開いたタブ(ハンドル=ハンドル)
 
     def 閉じる(self, ハンドル: str) -> 操作の結果:
