@@ -11,8 +11,9 @@
     `The following will stop when you exit:` の後に、止まる作業が1行に1つずつ書かれ(シェルは `shell · <説明>`)、
     `1. Exit and stop tasks`・`2. Move to background and exit`・`3. Stay` のメニューが出て、`Enter to confirm · Esc to cancel` の行で終わる。
     並ぶ作業が全部シェルで、選ばれているのが1なら「シェルだけ」、シェルでない作業(サブエージェントなど)があれば「シェルのほかもある」である
-  - シェルの入力待ち: 一番下の行が PowerShell の入力待ち(`PS <フォルダー>>`)である。Claude Code が終わると、`Resume this session with:` と
-    戻るコマンドの行の後に、この行が出る。ほかのシェル(bash・zsh)の入力待ちは知らない画面になる
+  - シェルの入力待ち: 一番下の行が PowerShell の入力待ちである。既定の形は `PS <フォルダー>>` で、プロンプトを替えた PowerShell では、ドライブから
+    始まるフォルダーで始まり `>` で終わる行になる(2026-12-07 の試しのタブでは `C:\\devs\\Blitzdrache0_build [(f3a711f...)]>` だった)。
+    Claude Code が終わると、`Resume this session with:` と戻るコマンドの行の後に、この行が出る。ほかのシェル(bash・zsh)の入力待ちは知らない画面になる
 - 判定は、確認のメニュー → 入力欄 → シェルの入力待ちの順に見る。どれにも当たらなければ「知らない画面」である(Claude Code の立ち上がりの途中も、
   シェルのエラーの表示も、ここに入る)。段階ごとに、どの種類を許すかは 次の手.py が決める
 """
@@ -23,7 +24,7 @@ from 端末の約束 import 画面, 端末の様子Kind
 
 見る行の数 = 40
 入力欄の下の行の上限 = 4
-PowerShellの入力待ち = re.compile(r"^PS .*>\s*$")
+PowerShellの入力待ち = re.compile(r"^(PS )?[A-Za-z]:[\\/].*>\s*$")
 
 
 class 画面Kind(Enum):
