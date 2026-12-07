@@ -12,7 +12,10 @@
   `terminal_handle_stale`(Orca を起動し直してハンドルが変わった)などの誤りは、返事の本文ごと 操作できなかった で返す
 - 使う CLI(2026-12-07、Orca 1.4.272 で見た形):
   - 画面: `orca terminal read --terminal <h> --screen --json`。`result.terminal.tail` が描かれた行、`status` が running・exited・unknown。
-    `draft`(Claude Code の入力欄に打たれた文。tail からは除かれる)は、空にした後も前の文を返し続けることがあった(2026-12-07)ので読まない
+    `draft`(Claude Code の入力欄に打たれた文)は、tail から除かれる。入力欄に文があるかは、画面の行から読めず、`draft` だけが知っている。
+    `draft` が空でない文字列なら「文がある」、`draft` が無く `source` が `screen` なら「空」、それ以外は「分からない」とする。
+    空にした後も前の文を返し続けることが以前あった(2026-12-07)ので、「文がある」を、文を送らないことにだけ使う(誤って文があると見ても、送らない側に倒れる)。
+    同じ日の試しでは、Ctrl+U・Backspace・Enter の後に `draft` が消えた
   - 送る: `orca terminal send --terminal <h> --text <文> --enter --json`。動いているエージェントへは括弧付きの貼り付けで送るので、
     複数行の文も1つの入力になる。`--enter` を付けないと、文はそのまま端末へ書かれるので、制御の文字(Ctrl+C など)を送れる
   - `--wait-submit` は使わない。手で起動した Claude Code では、ターンが始まっても `turn_started` が出なかった(2026-12-07)
@@ -27,7 +30,7 @@ import os
 import shutil
 import subprocess
 
-from 端末の約束 import キーKind, 操作の結果, 操作できた, 操作できなかった, 画面, 端末のアプリが無い, 端末の様子Kind, 開いたタブ
+from 端末の約束 import キーKind, 操作の結果, 操作できた, 操作できなかった, 画面, 端末のアプリが無い, 端末の様子Kind, 入力欄の様子Kind, 開いたタブ
 
 操作の時間の上限秒 = 60
 
@@ -52,6 +55,15 @@ def 受け取ったか(返事: dict[str, object]) -> bool:
 
 def 返事の抜粋(返事: dict[str, object]) -> str:
     return json.dumps(返事, ensure_ascii=False)[:2000]
+
+
+def 入力欄の様子を判定する(返事: dict[str, object]) -> 入力欄の様子Kind:
+    下書き = 結果の欄(返事, ["terminal", "draft"])
+    if isinstance(下書き, str) and 下書き.strip():
+        return 入力欄の様子Kind.文がある
+    if 結果の欄(返事, ["terminal", "source"]) == "screen":
+        return 入力欄の様子Kind.空
+    return 入力欄の様子Kind.分からない
 
 
 class Orcaの端末:
@@ -85,7 +97,7 @@ class Orcaの端末:
             return 操作できなかった(理由="orca の返事に result.terminal.tail の行が無い", 返事の本文=返事の抜粋(返事))
         状態 = 結果の欄(返事, ["terminal", "status"])
         様子 = 様子Map.get(状態, 端末の様子Kind.分からない) if isinstance(状態, str) else 端末の様子Kind.分からない
-        return 画面(行List=[str(行) for 行 in 行List], 様子=様子)
+        return 画面(行List=[str(行) for 行 in 行List], 様子=様子, 入力欄=入力欄の様子を判定する(返事))
 
     def 送る文字(self, ハンドル: str, 文字: str, enterを押すか: bool) -> 操作の結果:
         返事 = self.走らせる(["terminal", "send", "--terminal", ハンドル, "--text", 文字, *(["--enter"] if enterを押すか else [])])
