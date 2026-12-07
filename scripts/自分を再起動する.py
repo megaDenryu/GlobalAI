@@ -1,4 +1,4 @@
-"""メインセッションが、自分の Claude Code を起動し直して同じ会話に戻るために、再起動の依頼を書き、再起動係を別のタブに起こす入口。
+"""メインセッションが、自分の Claude Code を起動し直して同じ会話に戻るために、再起動の依頼を書き、再起動係を別のタブに起こし、見張りを起こす入口。
 
 仕様
 - 目的: ハーネスを変えた後や settings.json の hook を足した後に、メインセッションが、オーナーに頼まずに自分で Claude Code を起動し直し、
@@ -6,19 +6,23 @@
   オーナーの言葉(2026-12-07): 「セルフコンパッションと同様にセルフ再起動の仕組みも欲しいな。これは再起動をしてくれる別セッションを使うみたいな
   方法が良いと思ってる。」「セッションを指定して再起動はできると思うけど、exitするときにイレギュラーが結構多い印象なので。」
   「オルカに依存する部分と依存しない部分があると思うので、なんかそういう感じで、スクリプトを分解して、適切に設計してほしいですね。」
-- 受け持つ範囲: 前提を見る・合図の席を取る・依頼を書く・再起動係を起こす。再起動そのもの(応答の終わりを待ってから /exit を送り、
-  再開のコマンドを打ち、再開の指示を送る)は、再起動係が `scripts/再起動係の道具.py` で行う。区切りを選ぶこと・引き継ぎと再開の指示を書くことは、
-  メインセッションがスキル `self-restart` に従って行う
+- 受け持つ範囲: 前提を見る・進行中の再起動(依頼・進み具合・合図の席)を作る・再起動係を起こす・見張りを起こす。再起動そのもの(応答の終わりを
+  待ってから /exit を送り、再開のコマンドを打ち、再開の指示を送り、届いたのを見る)は、再起動係が `scripts/再起動係の道具.py` で行う。
+  区切りを選ぶこと・引き継ぎと再開の指示を書くことは、メインセッションがスキル `self-restart` に従って行う
 - なぜ別のタブの再起動係か: Claude Code の Bash のバックグラウンドで走らせた子のプロセスは、Claude Code が終わると一緒に終わる(2026-12-07 に、
-  run_in_background で起こした Python が `/exit` の確認で止められて終わった)。DETACHED_PROCESS で切り離した子は残ったが、exit の
-  イレギュラーは画面を読んで判断する場面がある(オーナーの印象)ので、判断のできる LLM のセッションを自分の外に置く
-- 端末のアプリに頼る部分: 自分のペインのハンドルと作業場所を知ること・再起動係のタブを開くこと(`自分の再起動/端末.py` の約束。今は Orca だけ)。
-  依頼・合図・プロセスの問い合わせ・結果の履歴は、端末のアプリに頼らない
-- 再起動係の起こし方: 同じ作業場所の新しいタブのシェルに `claude --model <再起動係のモデル> --effort <effort> --append-system-prompt-file
-  <自分の再起動/再起動係への指示.md> "<最初の文>"` を打つ。シェルに打つので、Orca が入れた `claude` の包みの関数を通り、設定の既定の
-  権限の動作(この PC では auto)で動く。作業場所の CLAUDE.md は読み込まれるが、指示が、メインセッションの手順をしないよう書く
+  run_in_background で起こした Python が `/exit` の確認で止められて終わった)。exit のイレギュラーは画面を読んで判断する場面があるので、
+  判断のできる LLM のセッション(Haiku)を自分の外に置く。毎回 Haiku を立てる形は、オーナーが決めた(原文: 「じゃあ自明だろHiakuないとあかんやん」)
+- なぜ見張りか: この入口はタブを開いた時点で終わる。その後に再起動係が起きないか黙ると、メインセッションは入力待ちのまま誰にも気付かれない。
+  切り離したプロセスの見張り(`自分の再起動/見張り.py`)が、それを見つけて打ち切り、メインセッションのペインか声で知らせる
+- 端末のアプリに頼る部分: 自分のペインのハンドルと作業場所を知ること・再起動係のタブを開くこと(`端末のアプリ/` の約束。今は Orca だけ)。
+  依頼・合図・プロセスの問い合わせ・結果の履歴・見張りの判断・声の知らせは、端末のアプリに頼らない
+- 再起動係の起こし方: 同じ作業場所の新しいタブのシェルに `claude --model <再起動係のモデル> --effort <effort> --permission-mode dontAsk
+  --allowedTools "Bash(python <道具のパス> *)" --append-system-prompt-file <自分の再起動/再起動係への指示.md> "<最初の文>"` を打つ。
+  権限の動作は設定に頼らず、引数で決める。dontAsk は、許していない道具を確認を出さずに断るので、再起動係が権限の確認で止まらず、道具のほかは何もできない。
+  作業場所の CLAUDE.md は読み込まれるが、指示が、メインセッションの手順をしないよう書く
 - 再開の引数: メインセッションの Claude Code の起動の引数の `--model` を引き継ぎ(無ければ付けない)、effort は環境変数 `CLAUDE_EFFORT`
-  を付け、`--resume <セッション>` を付ける。ほかの起動の引数(`--dangerously-skip-permissions` など)は引き継がない。依頼に記録だけする
+  を付け、`--resume <セッション>` を付ける。ほかの起動の引数(`--dangerously-skip-permissions` など)は引き継がない。依頼に記録だけする。
+  起動の引数を問い合わせられなかったときと、`--model` も effort も無いときは、出力の「注意」に書く
 - 任せ方・良いの物差し・測るもの・見つける者・改善の流れ: 再起動係の道具(scripts/再起動係の道具.py)の説明文にある。この入口が再起動係を
   起こす前に終わった回も、同じ結果の履歴に1行書く
 - 遡る材料: 受け止められずに落ちた例外と、再起動係のタブを開けなかった返事の本文を、`hooks/ハーネスの記録の集め/遡る材料.py` で書く
@@ -31,128 +35,167 @@ Bash で普通に(バックグラウンドでなく)走らせ、終了コード 
   `--effort`: 既定は環境変数 `CLAUDE_EFFORT`
 
 終了コードと、出力の「次にすること」:
-- 0 再起動係を起こした: ほかの道具を呼ばずに応答を終える
-- 2 前提が足りない(セッションの ID・プロセス・再開の指示のファイルが無い・同じセッションで別の待つ側か再起動が進んでいる): 出力に従って直す
-- 3 端末のアプリが無い: オーナーに、Claude Code を終えて `claude <再開の引数>` で起動し直し、再開の指示を入力するよう頼む
-- 4 再起動係を起こせなかった: 3 と同じくオーナーに頼む
+- 0 再起動係と見張りを起こした: ほかの道具を呼ばずに応答を終える。打ち切られたときは、道具か見張りがこのペインへ知らせを送る
+- 2 前提が足りない(セッションの ID・プロセス・再開の指示のファイルが無い・同じセッションで別の待つ側か再起動が進んでいる・前の依頼を読めない):
+  出力の「次にすること」に従って直し、走らせ直す
+- 3 端末のアプリが無い / 4 再起動係か見張りを起こせなかった: オーナーに、Claude Code を終えて `claude <再開の引数>` で起動し直し、
+  再開の指示を入力するよう頼む
 - 1 受け止められなかった例外(遡る材料に書く)
 """
 import argparse
 import io
 import os
+import subprocess
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "自分の再起動"))
 sys.path.append(str(Path(__file__).resolve().parent / "自分のコンパクション"))
+sys.path.append(str(Path(__file__).resolve().parent / "端末のアプリ"))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "自分のコンパクション"))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
 
 import 遡る材料  # noqa: E402
 
-from 保存先 import UTCの今, 状態のファイルのreadError  # noqa: E402
-from 合図 import セッションの合図フォルダー, 待っていること, 古いフォルダーを消す  # noqa: E402
-from 待つ側の席 import プロセスが生きているか, 席を取る, 別の待つ側がいる, 待っているファイルを読めない  # noqa: E402
-from 端末 import 端末のアプリ, 端末のアプリが無い, 操作できなかった, find端末のアプリ  # noqa: E402
-from 再起動の依頼 import 再起動の依頼, セッションの依頼ファイル, 古い依頼を消す  # noqa: E402
+from 保存先 import UTCの今  # noqa: E402
+from 待つ側の席 import プロセスが生きているか  # noqa: E402
+from 端末の約束 import 端末のアプリ, 端末のアプリが無い, 操作できなかった  # noqa: E402
+from 端末を選ぶ import find端末のアプリ  # noqa: E402
+from 再起動の依頼 import 再起動の依頼  # noqa: E402
+from 進行中の再起動 import 進行中の再起動, 作れなかった, 作る, 古い残りを消す  # noqa: E402
 from 再起動した回 import 再起動した回, 終わり方Kind, write回, read履歴, calc直近の要約  # noqa: E402
-from claudeのプロセス import read起動の引数, calc再開の引数  # noqa: E402
+from claudeのプロセス import 問い合わせられなかった, read起動の引数, calc再開の引数, find引数の値  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("自分を再起動する")
 前置き = "[自分を再起動する]"
 道具のパス = Path(__file__).resolve().parent / "再起動係の道具.py"
 指示のパス = Path(__file__).resolve().parent / "自分の再起動" / "再起動係への指示.md"
-シェルで使えない文字 = set("\"'$`%")
+見張りのパス = Path(__file__).resolve().parent / "自分の再起動" / "見張り.py"
+シェルで使えない文字 = set("\"'$`%() ")
+終了コードMap: dict[終わり方Kind, int] = {"前提が足りない": 2, "端末のアプリが無い": 3, "再起動係を起こせなかった": 4}
 
 
 class 再起動の前提の確認Error(Exception):
-    def __init__(self, 理由: str, 次にすること: str, 終了コード: int = 2) -> None:
+    def __init__(self, 終わり方: 終わり方Kind, 理由: str, 次にすること: str) -> None:
         super().__init__(理由)
+        self.終わり方 = 終わり方
         self.理由 = 理由
         self.次にすること = 次にすること
-        self.終了コード = 終了コード
+
+
+@dataclass(frozen=True)
+class 作った依頼:
+    依頼: 再起動の依頼
+    注意List: list[str]  # 再開のときにモデルや effort が引き継がれないかもしれないこと
 
 
 def calc再起動係のコマンド(セッション: str, モデル: str, effort: str) -> str:
     for パス in (道具のパス, 指示のパス):
         if シェルで使えない文字 & set(str(パス)):
-            raise 再起動の前提の確認Error(f"GlobalAI のパスに、シェルの引用で使えない文字がある: {パス}", "GlobalAI を引用符や $ % を含まないフォルダーに置く")
-    最初の文 = f"再起動係として動いてください。セッション: {セッション}。道具: python {道具のパス.as_posix()}"
-    return (f"claude --model {モデル} --effort {effort} --append-system-prompt-file \"{指示のパス.as_posix()}\" \"{最初の文}\"")
+            raise 再起動の前提の確認Error("前提が足りない", f"GlobalAI のパスに、シェルの引用か道具の許可の書き方で使えない文字がある: {パス}",
+                                   "GlobalAI を空白・引用符・括弧・$ % を含まないフォルダーに置く")
+    道具 = f"python {道具のパス.as_posix()}"
+    最初の文 = f"再起動係として動いてください。セッション: {セッション}。道具: {道具}"
+    return (f"claude --model {モデル} --effort {effort} --permission-mode dontAsk --allowedTools \"Bash({道具} *)\" "
+            f"--append-system-prompt-file \"{指示のパス.as_posix()}\" \"{最初の文}\"")
 
 
 def check再開の指示のファイル(パス: Path) -> None:
     if not パス.is_file() or not パス.read_text(encoding="utf-8").strip():
-        raise 再起動の前提の確認Error(f"再開の指示のファイルが無いか空である: {パス.as_posix()}", "再開の指示のファイルを書いて走らせ直す")
+        raise 再起動の前提の確認Error("前提が足りない", f"再開の指示のファイルが無いか空である: {パス.as_posix()}", "再開の指示のファイルを書いて走らせ直す")
 
 
 def parseプロセスの番号(値: str | None, 名前: str) -> int:
     if not 値 or not 値.isdigit():
-        raise 再起動の前提の確認Error(f"{名前} が無いか数でない: {値!r}", f"--{名前} を渡すか、Claude Code の Bash から走らせる")
+        raise 再起動の前提の確認Error("前提が足りない", f"{名前} が無いか数でない: {値!r}", f"--{名前} を渡すか、Claude Code の Bash から走らせる")
     return int(値)
 
 
-def 依頼を作る(引数: argparse.Namespace, アプリ: 端末のアプリ) -> 再起動の依頼:
-    セッション: str = 引数.セッション
+def calc引き継ぎの注意(起動の引数: list[str] | 問い合わせられなかった, effort: str | None) -> list[str]:
+    if isinstance(起動の引数, 問い合わせられなかった):
+        return [f"メインセッションの起動の引数を問い合わせられなかった({起動の引数.理由})。再開では --model を付けないので、設定の既定のモデルで起動する"]
+    注意List = []
+    if find引数の値(起動の引数, "--model") is None:
+        注意List.append("起動の引数に --model が無い。再開では設定の既定のモデルで起動する(セッションの途中で /model で替えていれば、それは引き継がれない)")
+    if not effort and find引数の値(起動の引数, "--effort") is None:
+        注意List.append("effort が分からない(環境変数 CLAUDE_EFFORT も起動の引数の --effort も無い)。再開では設定の既定の effort で起動する")
+    return 注意List
+
+
+def 依頼を作る(引数: argparse.Namespace, アプリ: 端末のアプリ) -> 作った依頼:
+    セッション: str | None = 引数.セッション
     if not セッション:
-        raise 再起動の前提の確認Error("セッションの ID が無い(--セッション も環境変数 CLAUDE_CODE_SESSION_ID も無い)", "Claude Code の Bash から走らせる")
+        raise 再起動の前提の確認Error("前提が足りない", "セッションの ID が無い(--セッション も環境変数 CLAUDE_CODE_SESSION_ID も無い)", "Claude Code の Bash から走らせる")
     pid = parseプロセスの番号(引数.claudeのプロセス, "claudeのプロセス")
     if not プロセスが生きているか(pid):
-        raise 再起動の前提の確認Error(f"Claude Code のプロセス {pid} が動いていない", "Claude Code の Bash から走らせる(環境変数 CLAUDE_PID を使う)")
+        raise 再起動の前提の確認Error("前提が足りない", f"Claude Code のプロセス {pid} が動いていない", "Claude Code の Bash から走らせる(環境変数 CLAUDE_PID を使う)")
     check再開の指示のファイル(引数.再開の指示のファイル)
     ハンドル, 作業場所 = アプリ.自分のハンドル(), アプリ.自分の作業場所()
     if ハンドル is None or 作業場所 is None:
-        raise 再起動の前提の確認Error(f"{アプリ.名前} のペインのハンドルか作業場所が分からない", "オーナーに再起動を頼む", 終了コード=3)
+        raise 再起動の前提の確認Error("端末のアプリが無い", f"{アプリ.名前} のペインのハンドルか作業場所が分からない", "オーナーに再起動を頼む")
     起動の引数 = read起動の引数(pid)
-    return 再起動の依頼(セッション=セッション, ハンドル=ハンドル, claudeのプロセス=pid, 作業場所=作業場所,
-                  再開の引数List=calc再開の引数(セッション, 起動の引数, 引数.effort or None),
-                  再開の指示のファイル=引数.再開の指示のファイル.resolve(), 時刻=UTCの今(), 起動の引数List=起動の引数)
+    読めた引数 = None if isinstance(起動の引数, 問い合わせられなかった) else 起動の引数
+    依頼 = 再起動の依頼(セッション=セッション, ハンドル=ハンドル, claudeのプロセス=pid, 作業場所=作業場所,
+                  再開の引数List=calc再開の引数(セッション, 読めた引数, 引数.effort), 再開の指示のファイル=引数.再開の指示のファイル.resolve(),
+                  時刻=UTCの今(), 起動の引数List=読めた引数)
+    return 作った依頼(依頼=依頼, 注意List=calc引き継ぎの注意(起動の引数, 引数.effort))
 
 
-def 席を取って依頼を書く(依頼: 再起動の依頼) -> セッションの依頼ファイル:
-    ファイル = セッションの依頼ファイル(依頼.セッション)
-    try:
-        前の依頼 = ファイル.read依頼()
-    except 状態のファイルのreadError:
-        前の依頼 = None
-    if 前の依頼 is not None:
-        raise 再起動の前提の確認Error(f"同じセッションの再起動が {前の依頼.時刻.isoformat()} から進んでいる",
-                       f"その再起動係のタブがもう無いと分かっていれば、{ファイル.依頼のパス.as_posix()} を消して走らせ直す")
-    フォルダー = セッションの合図フォルダー(依頼.セッション)
-    席 = 席を取る(フォルダー, 待っていること(時刻=依頼.時刻, プロセス=依頼.claudeのプロセス))
-    if isinstance(席, 別の待つ側がいる):
-        raise 再起動の前提の確認Error(f"同じセッションで、別の待つ側(PID {席.前.プロセス})が待っている(自分をコンパクトする道具など)", "その待つ側が終わってから走らせ直す")
-    if isinstance(席, 待っているファイルを読めない):
-        raise 再起動の前提の確認Error(f"合図の席を読めなかった: {席.理由}", f"待つ側がいないと分かっていれば {フォルダー.パス.as_posix()} を消して走らせ直す")
-    ファイル.write依頼(依頼)
-    return ファイル
+def 見張りを起こす(セッション: str, 再起動係のタブ: str) -> str | None:
+    """メインセッションの Claude Code から切り離して起こす。起こせなければ理由を返す"""
+    コマンド = [sys.executable, str(見張りのパス), "--セッション", セッション, "--再起動係のタブ", 再起動係のタブ]
+    if os.name != "nt":
+        try:
+            subprocess.Popen(コマンド, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
+        except OSError as 誤り:
+            return str(誤り)
+        return None
+    切り離す = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
+    誤りList = []
+    for フラグ in (切り離す | subprocess.CREATE_BREAKAWAY_FROM_JOB, 切り離す):  # ジョブが抜けるのを許さなければ、抜けずに切り離す
+        try:
+            subprocess.Popen(コマンド, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=フラグ)
+        except OSError as 誤り:
+            誤りList.append(str(誤り))
+            continue
+        return None
+    return " / ".join(誤りList)
 
 
-def 再起動係を起こす(引数: argparse.Namespace, アプリ: 端末のアプリ) -> 再起動の依頼:
-    依頼 = 依頼を作る(引数, アプリ)
+def 再起動係を起こす(引数: argparse.Namespace, アプリ: 端末のアプリ) -> 作った依頼:
+    作った = 依頼を作る(引数, アプリ)
+    依頼 = 作った.依頼
     コマンド = calc再起動係のコマンド(依頼.セッション, 引数.再起動係のモデル, 引数.再起動係のeffort)
-    ファイル = 席を取って依頼を書く(依頼)
+    再起動 = 作る(依頼)
+    if isinstance(再起動, 作れなかった):
+        raise 再起動の前提の確認Error("前提が足りない", 再起動.理由, 再起動.次にすること)
     タブ = アプリ.開く(依頼.作業場所, "再起動係", コマンド)
     if isinstance(タブ, 操作できなかった):
         遡る材料の書き手.書く("再起動係を起こせなかった", f"{タブ.理由}\n{タブ.返事の本文}")
-        セッションの合図フォルダー(依頼.セッション).消す()
-        ファイル.消す()
-        raise 再起動の前提の確認Error(f"再起動係のタブを開けなかった: {タブ.理由}", "オーナーに再起動を頼む", 終了コード=4)
-    print(f"{前置き} 再起動係を起こした(タブ {タブ.ハンドル})。再開のコマンド: {依頼.to再開のコマンド()}")
-    return 依頼
+        再起動.片付ける()
+        raise 再起動の前提の確認Error("再起動係を起こせなかった", f"再起動係のタブを開けなかった: {タブ.理由}", "オーナーに再起動を頼む")
+    見張りの誤り = 見張りを起こす(依頼.セッション, タブ.ハンドル)
+    if 見張りの誤り is not None:
+        遡る材料の書き手.書く("見張りを起こせなかった", 見張りの誤り)
+        アプリ.閉じる(タブ.ハンドル)
+        再起動.片付ける()
+        raise 再起動の前提の確認Error("再起動係を起こせなかった", f"見張りを起こせなかった: {見張りの誤り}", "オーナーに再起動を頼む")
+    print(f"{前置き} 再起動係(タブ {タブ.ハンドル})と見張りを起こした。再開のコマンド: {依頼.to再開のコマンド()}")
+    return 作った
 
 
 def write前に終わった回(セッション: str | None, 終わり方: 終わり方Kind, 理由: str, アプリの名前: str | None) -> None:
-    write回(再起動した回(時刻=UTCの今(), セッション=セッション, 終わり方=終わり方, 理由=理由, 端末のアプリ=アプリの名前, かかった秒=None,
-                    出来事List=[], 進み具合の読めなかった行の数=0))
+    write回(再起動した回(時刻=UTCの今(), セッション=セッション, 終わり方=終わり方, 理由=理由, 知らせ方=None, 端末のアプリ=アプリの名前,
+                    かかった秒=None, 出来事List=[], 進み具合の読めなかった行の数=0))
 
 
 def parse引数() -> argparse.Namespace:
-    解析器 = argparse.ArgumentParser(description="再起動の依頼を書き、再起動係を別のタブに起こす")
+    解析器 = argparse.ArgumentParser(description="再起動の依頼を書き、再起動係を別のタブに起こし、見張りを起こす")
     解析器.add_argument("再開の指示のファイル", type=Path)
-    解析器.add_argument("--セッション", default=os.environ.get("CLAUDE_CODE_SESSION_ID", ""))
-    解析器.add_argument("--claudeのプロセス", default=os.environ.get("CLAUDE_PID", ""))
-    解析器.add_argument("--effort", default=os.environ.get("CLAUDE_EFFORT", ""))
+    解析器.add_argument("--セッション", default=os.environ.get("CLAUDE_CODE_SESSION_ID") or None)
+    解析器.add_argument("--claudeのプロセス", default=os.environ.get("CLAUDE_PID") or None)
+    解析器.add_argument("--effort", default=os.environ.get("CLAUDE_EFFORT") or None)
     解析器.add_argument("--再起動係のモデル", default="haiku")
     解析器.add_argument("--再起動係のeffort", default="medium")
     return 解析器.parse_args()
@@ -162,22 +205,23 @@ def main() -> int:
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")  # Windows の既定の文字コードでは、Claude Code の Bash で日本語が化ける
     引数 = parse引数()
-    古い依頼を消す()
-    古いフォルダーを消す()
+    古い残りを消す()
     アプリ = find端末のアプリ()
     try:
         if isinstance(アプリ, 端末のアプリが無い):
-            raise 再起動の前提の確認Error(f"端末のアプリが無い: {アプリ.理由}", f"オーナーに、Claude Code を終えて `claude --resume {引数.セッション or '<セッション>'}` "
-                           f"で起動し直し、再開の指示({引数.再開の指示のファイル.as_posix()})を入力するよう頼む", 終了コード=3)
-        依頼 = 再起動係を起こす(引数, アプリ)
+            raise 再起動の前提の確認Error("端末のアプリが無い", f"端末のアプリが無い: {アプリ.理由}",
+                                   f"オーナーに、Claude Code を終えて `claude --resume {引数.セッション or '<セッション>'}` で起動し直し、"
+                                   f"再開の指示({引数.再開の指示のファイル.as_posix()})を入力するよう頼む")
+        作った = 再起動係を起こす(引数, アプリ)
     except 再起動の前提の確認Error as 誤り:
-        終わり方: 終わり方Kind = "再起動係を起こせなかった" if 誤り.終了コード == 4 else "前提が足りない"
-        write前に終わった回(引数.セッション or None, 終わり方, 誤り.理由, None if isinstance(アプリ, 端末のアプリが無い) else アプリ.名前)
-        print(f"{前置き} 終わり方: {終わり方}(終了コード {誤り.終了コード})。{誤り.理由}")
+        write前に終わった回(引数.セッション, 誤り.終わり方, 誤り.理由, None if isinstance(アプリ, 端末のアプリが無い) else アプリ.名前)
+        print(f"{前置き} 終わり方: {誤り.終わり方}(終了コード {終了コードMap[誤り.終わり方]})。{誤り.理由}")
         print(f"{前置き} 次にすること: {誤り.次にすること}")
-        return 誤り.終了コード
+        return 終了コードMap[誤り.終わり方]
+    for 注意 in 作った.注意List:
+        print(f"{前置き} 注意: {注意}")
     print(f"{前置き} 次にすること: ほかの道具を呼ばずに応答を終える。再起動係が応答の終わりを待ってから /exit を送り、"
-          f"再開の指示({依頼.再開の指示のファイル.as_posix()})を送る")
+          f"再開の指示({作った.依頼.再開の指示のファイル.as_posix()})を送る。打ち切られたときは、このペインへ知らせが届く")
     for 行 in calc直近の要約(read履歴()):
         print(f"{前置き} {行}")
     return 0

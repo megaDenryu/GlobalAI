@@ -4,7 +4,8 @@
 - 起動の引数: Windows では PowerShell の `Get-CimInstance Win32_Process` でコマンドラインを読み、`CommandLineToArgvW` で引数に分ける。
   ほかの OS では `ps -o args=` を空白で分ける(引用符の中の空白は分けられないが、使うのは `--model`・`--effort` の値だけである)
 - 再開したプロセス: 名前が claude のプロセスのうち、引数に `--resume` とセッションの ID の両方を持つもの
-- 問い合わせに失敗したら、引数は None、再開したプロセスは見つからなかったとして返す。呼ぶ側は、見つからないことを時間切れで扱う
+- 問い合わせに失敗したら(起動できない・時間切れ・返事を読めない・終了コードが 0 でない)、「無い」とは分けて 問い合わせられなかった を
+  理由つきで返す。呼ぶ側は、失敗を「プロセスが無い」と見なさない(再開のコマンドを二重に打つ方へ倒れないため)
 """
 import ctypes
 import json
@@ -21,6 +22,11 @@ class claudeのプロセス:
     引数List: list[str]
 
 
+@dataclass(frozen=True)
+class 問い合わせられなかった:
+    理由: str
+
+
 def parseWindowsのコマンドライン(コマンドライン: str) -> list[str]:
     数 = ctypes.c_int()
     分け方 = ctypes.windll.shell32.CommandLineToArgvW
@@ -34,27 +40,37 @@ def parseWindowsのコマンドライン(コマンドライン: str) -> list[str
         ctypes.windll.kernel32.LocalFree(結果)
 
 
-def readWindowsのプロセスList(絞り込み: str) -> list[claudeのプロセス]:
+def readWindowsのプロセスList(絞り込み: str) -> list[claudeのプロセス] | 問い合わせられなかった:
+    """CommandLine が無い行(権限が足りずに読めないプロセス)は、引数の無いプロセスとして返す"""
     スクリプト = (f"Get-CimInstance Win32_Process -Filter \"{絞り込み}\" | Select-Object ProcessId,CommandLine | ConvertTo-Json -Compress")
     try:
         結果 = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", スクリプト], capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=問い合わせの上限秒)
+    except (OSError, subprocess.TimeoutExpired) as 誤り:
+        return 問い合わせられなかった(理由=f"PowerShell を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {誤り}")
+    if 結果.returncode != 0:
+        return 問い合わせられなかった(理由=f"PowerShell の終了コードが {結果.returncode}: {結果.stderr.strip()[:500]}")
+    try:
         中身: object = json.loads(結果.stdout) if 結果.stdout.strip() else []
-    except (OSError, subprocess.TimeoutExpired, ValueError):
-        return []
-    行List = 中身 if isinstance(中身, list) else [中身]
+    except ValueError as 誤り:
+        return 問い合わせられなかった(理由=f"PowerShell の返事を JSON として読めなかった: {誤り}")
     プロセスList = []
-    for 行 in 行List:
-        if isinstance(行, dict) and isinstance(行.get("ProcessId"), int) and isinstance(行.get("CommandLine"), str):
-            プロセスList.append(claudeのプロセス(pid=行["ProcessId"], 引数List=parseWindowsのコマンドライン(行["CommandLine"])))
+    for 行 in 中身 if isinstance(中身, list) else [中身]:
+        if not isinstance(行, dict) or not isinstance(行.get("ProcessId"), int):
+            return 問い合わせられなかった(理由=f"PowerShell の返事に ProcessId の無い行がある: {str(行)[:200]}")
+        コマンドライン = 行.get("CommandLine")
+        引数List = parseWindowsのコマンドライン(コマンドライン) if isinstance(コマンドライン, str) else []
+        プロセスList.append(claudeのプロセス(pid=行["ProcessId"], 引数List=引数List))
     return プロセスList
 
 
-def readPOSIXのプロセスList() -> list[claudeのプロセス]:
+def readPOSIXのプロセスList() -> list[claudeのプロセス] | 問い合わせられなかった:
     try:
         結果 = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=問い合わせの上限秒)
-    except (OSError, subprocess.TimeoutExpired):
-        return []
+    except (OSError, subprocess.TimeoutExpired) as 誤り:
+        return 問い合わせられなかった(理由=f"ps を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {誤り}")
+    if 結果.returncode != 0:
+        return 問い合わせられなかった(理由=f"ps の終了コードが {結果.returncode}")
     プロセスList = []
     for 行 in 結果.stdout.splitlines():
         部分 = 行.split()
@@ -63,17 +79,22 @@ def readPOSIXのプロセスList() -> list[claudeのプロセス]:
     return プロセスList
 
 
-def read起動の引数(pid: int) -> list[str] | None:
-    """そのプロセスの起動の引数(先頭はプログラムのパス)。読めなければ None"""
-    if os.name == "nt":
-        プロセスList = readWindowsのプロセスList(f"ProcessId={pid}")
-    else:
-        プロセスList = [プロセス for プロセス in readPOSIXのプロセスList() if プロセス.pid == pid]
-    return プロセスList[0].引数List if プロセスList else None
+def read起動の引数(pid: int) -> list[str] | 問い合わせられなかった:
+    """そのプロセスの起動の引数(先頭はプログラムのパス)"""
+    プロセスList = readWindowsのプロセスList(f"ProcessId={pid}") if os.name == "nt" else readPOSIXのプロセスList()
+    if isinstance(プロセスList, 問い合わせられなかった):
+        return プロセスList
+    for プロセス in プロセスList:
+        if プロセス.pid == pid and プロセス.引数List:
+            return プロセス.引数List
+    return 問い合わせられなかった(理由=f"プロセス {pid} の起動の引数が見つからなかった(終わったか、権限が足りない)")
 
 
-def find再開したプロセス(セッション: str) -> int | None:
+def find再開したプロセス(セッション: str) -> int | None | 問い合わせられなかった:
+    """引数に `--resume` とセッションの ID の両方を持つ claude のプロセスの PID。無ければ None"""
     プロセスList = readWindowsのプロセスList("Name='claude.exe'") if os.name == "nt" else readPOSIXのプロセスList()
+    if isinstance(プロセスList, 問い合わせられなかった):
+        return プロセスList
     for プロセス in プロセスList:
         if "--resume" in プロセス.引数List and セッション in プロセス.引数List:
             return プロセス.pid

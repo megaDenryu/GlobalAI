@@ -1,32 +1,47 @@
-"""メインセッションのペインの画面が、今どの状態かを判定する。外とやりとりしない、判断だけの部品。
+"""メインセッションのペインの画面が、今どの種類かを判定する。外とやりとりしない、判断だけの部品。
 
 仕様
 - 見るのは画面の下の行だけである。Claude Code は画面を描き直さずに下へ足していくので、上には前の Claude Code の入力欄も残っている
-- 判定に使う文言は、2026-12-07(Claude Code 2.1.337、Orca 1.4.272)の試しのタブで見たものである。公式の説明には無い。
-  Claude Code が文言を変えたら、ここを直す。変わったことは、段階を進める部品が「知らない画面」で止まり、再起動係が「記録する」で残すので、
-  結果の履歴の要約で気付く
-  - 入力欄: 罫線(`─` だけの行)・`❯` で始まる行・罫線の3行の後に、状態の行が1〜4行続く。入力欄に打たれた文は、Orca が画面の行から除いて
-    `画面.入力欄の文` に分けて返す。ただし入力欄が空のとき、Orca は前に打たれた文を返し続けることがあった(2026-12-07。Ctrl+U で空にした後も
-    同じ文が返った)。そのため、入力欄に文があるかは判定に使わない
+- 判定に使う文言は、2026-12-07(Claude Code 2.1.337、Orca 1.4.272、シェルは PowerShell)の試しのタブで見たものである。公式の説明には無い。
+  Claude Code が文言を変えたら、ここを直す。変わったことは、段階を進める部品が「知らない画面」で止まり、結果の履歴の要約に
+  「再起動係がさばいた」として段階と画面の種類が出るので、気付く
+  - 入力待ち: 罫線(`─` だけの行)・`❯` で始まる行・罫線の3行の後に、状態の行が1〜4行続く
   - 応答の途中: 入力欄の下の状態の行に `esc to interrupt` が出る
-  - 終わる前の確認: バックグラウンドの作業が動いているときに `/exit` を送ると、`Background work is running` と、
-    `1. Exit and stop tasks`・`2. Move to background and exit`・`3. Stay` のメニューが出る。`Enter to confirm · Esc to cancel` の行で終わる
-  - 終わった後: `Resume this session with:` と、続けて打てば戻れるコマンドの行が出て、シェルの入力待ちに戻る
+  - 終わる前の確認: バックグラウンドの作業が動いているときに `/exit` を送ると、`Background work is running`・
+    `The following will stop when you exit:` の後に、止まる作業が1行に1つずつ書かれ(シェルは `shell · <説明>`)、
+    `1. Exit and stop tasks`・`2. Move to background and exit`・`3. Stay` のメニューが出て、`Enter to confirm · Esc to cancel` の行で終わる。
+    並ぶ作業が全部シェルで、選ばれているのが1なら「シェルだけ」、シェルでない作業(サブエージェントなど)があれば「シェルのほかもある」である
+  - シェルの入力待ち: 一番下の行が PowerShell の入力待ち(`PS <フォルダー>>`)である。Claude Code が終わると、`Resume this session with:` と
+    戻るコマンドの行の後に、この行が出る。ほかのシェル(bash・zsh)の入力待ちは知らない画面になる
+- 判定は、確認のメニュー → 入力欄 → シェルの入力待ちの順に見る。どれにも当たらなければ「知らない画面」である(Claude Code の立ち上がりの途中も、
+  シェルのエラーの表示も、ここに入る)。段階ごとに、どの種類を許すかは 次の手.py が決める
 """
-from dataclasses import dataclass
-from typing import Literal
+import re
+from enum import Enum
 
-from 端末 import 画面
+from 端末の約束 import 画面, 端末の様子Kind
 
-画面Kind = Literal["入力待ち", "応答の途中", "止めて終わるが選ばれた確認", "知らない確認", "Claude Codeでない", "端末が閉じた"]
-
-見る行の数 = 14
+見る行の数 = 40
 入力欄の下の行の上限 = 4
+PowerShellの入力待ち = re.compile(r"^PS .*>\s*$")
 
 
-@dataclass(frozen=True)
-class 入力欄の位置:
-    下の行List: list[str]  # 入力欄の閉じる罫線より下の行(状態の行)
+class 画面Kind(Enum):
+    入力待ち = "入力待ち"
+    応答の途中 = "応答の途中"
+    終わる前の確認でシェルだけ = "終わる前の確認でシェルだけ"
+    終わる前の確認でシェルのほかもある = "終わる前の確認でシェルのほかもある"
+    知らない確認 = "知らない確認"
+    シェルの入力待ち = "シェルの入力待ち"
+    端末が閉じた = "端末が閉じた"
+    知らない画面 = "知らない画面"
+
+
+画面KindList: tuple[画面Kind, ...] = tuple(画面Kind)
+
+
+def 下の行(画面_: 画面) -> list[str]:
+    return [行.rstrip() for 行 in 画面_.行List if 行.strip()][-見る行の数:]
 
 
 def 罫線か(行: str) -> bool:
@@ -34,37 +49,54 @@ def 罫線か(行: str) -> bool:
     return len(中身) >= 10 and set(中身) == {"─"}
 
 
-def 下の行(画面_: 画面) -> list[str]:
-    return [行.rstrip() for 行 in 画面_.行List if 行.strip()][-見る行の数:]
-
-
-def find入力欄(行List: list[str]) -> 入力欄の位置 | None:
-    """罫線・❯ の行・罫線の3行が続く所のうち、一番下のものを探す。閉じる罫線より下が 入力欄の下の行の上限 より多いか、終わった後の行があれば、
-    それは前の Claude Code の入力欄なので None を返す"""
+def find入力欄の下の行(行List: list[str]) -> list[str] | None:
+    """一番下の入力欄(罫線・❯ の行・罫線の3行)の、閉じる罫線より下の行。入力欄が無いか、閉じる罫線より下が 入力欄の下の行の上限 より
+    多いか、終わった後の行(Resume)があれば、それは前の Claude Code の入力欄なので None を返す"""
     for 位置 in range(len(行List) - 2, 0, -1):
         if 罫線か(行List[位置 - 1]) and 行List[位置].lstrip().startswith("❯") and 罫線か(行List[位置 + 1]):
             下 = 行List[位置 + 2:]
             if len(下) > 入力欄の下の行の上限 or any("Resume this session" in 行 or "--resume" in 行 for 行 in 下):
                 return None
-            return 入力欄の位置(下の行List=下)
+            return 下
     return None
 
 
-def 止めて終わるが選ばれているか(行List: list[str]) -> bool:
-    return any(行.lstrip().startswith("❯") and "Exit and stop tasks" in 行 for 行 in 行List)
+def 終わる前の確認の作業List(行List: list[str]) -> list[str] | None:
+    """終わる前の確認に並ぶ、止まる作業の行。確認の見出しが無ければ None"""
+    for 位置, 行 in enumerate(行List):
+        if "The following will stop when you exit" in 行:
+            作業List: list[str] = []
+            for 続き in 行List[位置 + 1:]:
+                中身 = 続き.strip().lstrip("❯").strip()
+                if re.match(r"^\d+\.", 中身):
+                    return 作業List
+                作業List.append(中身)
+            return 作業List
+    return None
+
+
+def 終わる前の確認を判定する(行List: list[str]) -> 画面Kind:
+    作業List = 終わる前の確認の作業List(行List)
+    if not 作業List:
+        return 画面Kind.知らない確認
+    if not all(作業.startswith("shell ·") for 作業 in 作業List):
+        return 画面Kind.終わる前の確認でシェルのほかもある
+    if any(行.lstrip().startswith("❯") and "Exit and stop tasks" in 行 for 行 in 行List):
+        return 画面Kind.終わる前の確認でシェルだけ
+    return 画面Kind.知らない確認
 
 
 def 画面を判定する(画面_: 画面) -> 画面Kind:
-    if not 画面_.動いているか:
-        return "端末が閉じた"
+    if 画面_.様子 == 端末の様子Kind.終わった:
+        return 画面Kind.端末が閉じた
     行List = 下の行(画面_)
     if any("Enter to confirm" in 行 or "Esc to cancel" in 行 for 行 in 行List[-3:]):
-        if any("Background work is running" in 行 for 行 in 行List) and 止めて終わるが選ばれているか(行List):
-            return "止めて終わるが選ばれた確認"
-        return "知らない確認"
-    入力欄 = find入力欄(行List)
-    if 入力欄 is None:
-        return "Claude Codeでない"
-    if any("esc to interrupt" in 行 for 行 in 入力欄.下の行List):
-        return "応答の途中"
-    return "入力待ち"
+        if any("Background work is running" in 行 for 行 in 行List):
+            return 終わる前の確認を判定する(行List)
+        return 画面Kind.知らない確認
+    入力欄の下 = find入力欄の下の行(行List)
+    if 入力欄の下 is not None:
+        return 画面Kind.応答の途中 if any("esc to interrupt" in 行 for 行 in 入力欄の下) else 画面Kind.入力待ち
+    if 行List and PowerShellの入力待ち.match(行List[-1].strip()):
+        return 画面Kind.シェルの入力待ち
+    return 画面Kind.知らない画面
