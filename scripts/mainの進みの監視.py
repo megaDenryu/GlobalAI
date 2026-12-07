@@ -7,13 +7,14 @@
   「なんか常時 GitHub を監視するスクリプトでも書いて、変更が起きたら、なんかあなたに伝える感じにした方がいいかもしれないね。」
 - 受け持つ範囲: 引数で渡したローカルのクローンの、`origin` の `refs/heads/main` の先頭のコミット(読む)を、手元のクローンの `refs/remotes/origin/main`(基準)と比べること。
   基準を手元の `origin/main` にするのは、知らせを受けて取り込み、走らせ直すまでの間に進んだ分を取りこぼさないためである(起動した時点でもう進んでいれば、すぐ知らせて終わる)。
-  メインセッションが `git fetch` か `git pull` で取り込むと基準が進む。fetch・pull・checkout はこのスクリプトでしない。状態のファイルは作らない。GitHub の API を使わない(回数の上限に当たらない)
+  手元の値は、起動したときに1回だけ読んで固定する。周ごとに読み直すと、見張っている途中に誰かが fetch したとき(メインセッション自身・最新確認・エディターの自動 fetch・同じクローンの別のセッション)、進みが知らされずに消えるため。
+  取り込んだら、走らせ直して基準を取り直す。fetch・pull・checkout はこのスクリプトでしない。状態のファイルは作らない。GitHub の API を使わない(回数の上限に当たらない)
 - 入力: 引数にクローンのパス(1つ以上)。`--間隔 <秒>` で見る間隔を変える(既定は `既定の間隔の秒`)。読むのは `git ls-remote origin refs/heads/main` と `git rev-parse refs/remotes/origin/main`
 - 出力: どれかのクローンで先頭が進んでいたら、進んだクローンごとに、1行(クローンのパス・手元の `origin/main`・今の先頭)と、そのクローンの次にすることの1行を標準出力へ書いて、終了コード 0 で終わる。
   進んでいないあいだは終わらない。次にすることは、クローンの中身で分ける(`クローンの種類`)。
-  - GlobalAI のクローン(`tools/generate_agent_skills.py` がある): `git pull --ff-only` し、`tools/update_claude_config.py --claude-dir <設定フォルダ>` で設定フォルダを更新する
-  - `.claude/GlobalAI` のサブモジュールを持つクローン: `git fetch` して main を取り込み、サブモジュールは規約 `GlobalAIをサブモジュールで持つとき` の「最新へ進める」に従う
-  - どちらでもないクローン: `git fetch` して main を取り込む
+  - GlobalAI のクローン(`tools/generate_agent_skills.py` がある): `tools/update_claude_config.py --claude-dir <設定フォルダ>` で設定フォルダを更新する(自分で fetch と fast-forward をする)。
+    そのうえで、作業中のリポジトリの `.claude/GlobalAI` を規約 `GlobalAIをサブモジュールで持つとき` の「最新へ進める」で進める
+  - それ以外のクローン(`.claude/GlobalAI` のサブモジュールを持つものを含む): `git fetch` して main を取り込む。サブモジュールの更新のきっかけは GlobalAI のクローンの進みなので、ここでは触れない
   どの場合も、取り込んだら作業中の大佐と兵士へ、ブランチが触るファイルと重なる変更を知らせ、このスクリプトを走らせ直す。
   メインセッションは、Bash のバックグラウンドで走らせ、終わった知らせで起きて、取り込みと知らせをして、走らせ直す
 - 終了コード: 0 は、先頭が進んで終わった。2 は、クローンが渡されていないか、パスが git のクローンでない。4 は、失敗で終わった(一時的でない誤りか、一時的な誤りが続いた)
@@ -74,7 +75,6 @@ class リモートの読み取りError(RuntimeError):
 
 class クローンの種類(Enum):
     GlobalAI = "GlobalAI"
-    サブモジュールを持つ = "サブモジュールを持つ"
     それ以外 = "それ以外"
 
 
@@ -149,21 +149,18 @@ def 先頭が進んだか(手元: コミットの名前, 今: コミットの名
     return 手元 != 今
 
 
-def クローンの種類を決める(*, GlobalAIの道具がある: bool, サブモジュールがある: bool) -> クローンの種類:
+def クローンの種類を決める(*, GlobalAIの道具がある: bool) -> クローンの種類:
     """クローンの中身から、取り込み方の区別を決める。外とやりとりせず、渡された値だけで決める。"""
-    if GlobalAIの道具がある:
-        return クローンの種類.GlobalAI
-    return クローンの種類.サブモジュールを持つ if サブモジュールがある else クローンの種類.それ以外
+    return クローンの種類.GlobalAI if GlobalAIの道具がある else クローンの種類.それ以外
 
 
 def 次にすること(種類: クローンの種類) -> str:
     取り込んだ後 = "取り込んだら、作業中の大佐と兵士へ、ブランチが触るファイルと重なる変更を知らせ、このスクリプトを走らせ直す"
     match 種類:
         case クローンの種類.GlobalAI:
-            return ("`git pull --ff-only` し、`tools/update_claude_config.py --claude-dir <設定フォルダ>` で設定フォルダを更新する"
-                    f"(規約 `GlobalAIをサブモジュールで持つとき`・共通の CLAUDE.md の最新確認の手順)。{取り込んだ後}")
-        case クローンの種類.サブモジュールを持つ:
-            return f"`git fetch` して main を取り込み、サブモジュールは規約 `GlobalAIをサブモジュールで持つとき` の「最新へ進める」に従う。{取り込んだ後}"
+            return ("`tools/update_claude_config.py --claude-dir <設定フォルダ>` で設定フォルダを更新し(共通の CLAUDE.md の最新確認の手順)、"
+                    "そのうえで、作業中のリポジトリの `.claude/GlobalAI` を規約 `GlobalAIをサブモジュールで持つとき` の「最新へ進める」で進める。"
+                    f"{取り込んだ後}")
         case クローンの種類.それ以外:
             return f"`git fetch` して main を取り込む。{取り込んだ後}"
 
@@ -174,11 +171,13 @@ class クローンの見張り:
     def __init__(self, クローンのパス: Path) -> None:
         self.クローンのパス = クローンのパス
         self.種類 = クローンの種類を決める(
-            GlobalAIの道具がある=(クローンのパス / "tools" / "generate_agent_skills.py").is_file(),
-            サブモジュールがある=(クローンのパス / ".claude" / "GlobalAI").exists())
+            GlobalAIの道具がある=(クローンのパス / "tools" / "generate_agent_skills.py").is_file())
+        self.手元: コミットの名前 | None = None
 
     def 一周(self) -> 先頭の進み | None:
-        手元 = 手元のoriginのmainを読む(self.クローンのパス)
+        if self.手元 is None:
+            self.手元 = 手元のoriginのmainを読む(self.クローンのパス)
+        手元 = self.手元
         今 = mainの先頭を読む(self.クローンのパス)
         return 先頭の進み(self.クローンのパス, self.種類, 手元, 今) if 先頭が進んだか(手元, 今) else None
 
