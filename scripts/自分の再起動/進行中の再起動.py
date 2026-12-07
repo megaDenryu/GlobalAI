@@ -19,6 +19,7 @@
 - 消し損ねた残り(最後に書き換えてから1日を超えたもの)は、入口が次に走るときに `古い残りを消す` で消す
 """
 from dataclasses import dataclass
+from datetime import datetime
 
 from 合図 import セッションの合図フォルダー, 待っていること, 古いフォルダーを消す
 from 保存先 import UTCの今, 状態のファイルのreadError, 置き換えて書く, read組のそろった中身, parse組のそろったJSON
@@ -63,10 +64,10 @@ class 進行中の再起動:
         return self.依頼のパス.is_file()
 
     def 足す(self, 段階: 段階Kind | None, 種類: 出来事Kind, 文: str, 画面: 画面Kind | None = None,
-           理由: 止まった理由Kind | None = None, 画面の下の行List: list[str] | None = None) -> 出来事:
+           理由: 止まった理由Kind | None = None, 画面の下の行List: list[str] | None = None, 時刻: datetime | None = None) -> 出来事:
         """足した出来事を返す。依頼が無ければ(引き取られた後か、片付けた後)、ファイルには書かず、出来事だけを返す(呼ぶ側は時刻を使う)。
-        画面の下の行List は、再起動係へ回した・再起動係がさばいた出来事だけが渡す"""
-        足した = 出来事(時刻=UTCの今(), 段階=段階, 種類=種類, 画面=画面, 理由=理由, 文=文, 画面の下の行List=画面の下の行List or [])
+        画面の下の行List は、再起動係へ回した・再起動係がさばいた出来事だけが渡す。時刻は、送った出来事が送り始めた時刻を渡す(既定は今)"""
+        足した = 出来事(時刻=時刻 or UTCの今(), 段階=段階, 種類=種類, 画面=画面, 理由=理由, 文=文, 画面の下の行List=画面の下の行List or [])
         if not self.まだあるか():
             return 足した
         self.進み具合のパス.parent.mkdir(parents=True, exist_ok=True)
