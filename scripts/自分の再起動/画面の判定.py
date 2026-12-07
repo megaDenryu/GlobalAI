@@ -49,8 +49,10 @@ def 下の行(画面_: 画面) -> list[str]:
 
 
 def 罫線か(行: str) -> bool:
+    """名前を付けたセッションでは、入力欄の上の罫線にセッションの名前が埋め込まれる(`──── <名前> ─`。2026-12-07、マイドライブ)。
+    両端が `─` で、`─` が10個以上あれば罫線と見なす"""
     中身 = 行.strip()
-    return len(中身) >= 10 and set(中身) == {"─"}
+    return 中身.startswith("─") and 中身.endswith("─") and 中身.count("─") >= 10
 
 
 def find入力欄の下の行(行List: list[str]) -> list[str] | None:
