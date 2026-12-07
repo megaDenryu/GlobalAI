@@ -195,6 +195,8 @@ python .\tools\generate_agent_skills.py --claude-dir "$HOME\.claude-personal"
 
 `tools/claude-config-switch.ps1` は、作業フォルダに応じて `CLAUDE_CONFIG_DIR` を付けて `claude` を起動する関数を定義する。PowerShellのプロファイルで、先に `$ClaudeConfigMap`(作業フォルダから設定フォルダへの対応)を定義してから、このファイルを読み込む。書き方は、ファイルの冒頭に書いてある。対応に無いフォルダでは、環境変数を変えずに起動する。
 
+`tools/claude-config-switch.sh` は、その bash 版である(bash 専用であり、zsh では動かない)。複数の鍵に当たるときは、いちばん深いフォルダの鍵を選ぶ(`.ps1` は最初に当たった鍵を選ぶ)。パスの大文字と小文字は区別する。
+
 設定フォルダを変えると、認証情報も別になる。フォルダごとに1回、`claude auth login` でログインする。
 
 ## Codex用のスキルと組になる設定フォルダ
@@ -408,3 +410,13 @@ python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-work" --resto
 ```
 
 無人で回すには、このスクリプトをタスクスケジューラなどから定期的に呼ぶ。止まった理由は標準出力と終了コード(0 以外)に出る。
+
+## Linux での利用
+
+生成器と tools の Python はパスを `pathlib` で扱うため、Linux でもそのまま動く(要 Python 3.11 以上。`tomllib` を使うため)。
+
+Linux のマシンで使うときの決めごとの例:
+
+- 機能の目印は、そのマシンに無い道具を外す。例えば Antigravity CLI(agy)が無いマシンでは、設定フォルダの `globalai-features.toml` に `agy = false` と書き、agy に関わる文書と、agy を使うスクリプト(`scripts/gemini-japanese-check.sh` など)を使わない。opencode を使うマシンでは、`~/.config/opencode/globalai-opencode.toml` に組を書き、opencode のエージェントを生成する。Codex を使わないマシンでは、Codex の組のファイルは置かない。
+- hooks は設定フォルダの `settings.json` に、そのマシンの GlobalAI のパスで `python3` を指して登録する。登録するもの: Stop に `非推奨語の検査/入口.py`、PostToolUse(Write|Edit|MultiEdit)に `非推奨語の検査/コードの入口.py` と `ハーネスの変更の知らせ/入口.py`、SessionStart に `ハーネスの記録の集め/入口.py`。
+- `自分のコンパクション` の hooks は登録しない。端末のアプリ(Orca など)のペインを操作する仕組みに依存するためである。自分のコンパクション・自分の再起動のスキルも、端末のアプリが無いマシンでは使えない。
