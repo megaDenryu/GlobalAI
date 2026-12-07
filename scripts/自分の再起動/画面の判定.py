@@ -5,7 +5,9 @@
 - 判定に使う文言は、2026-12-07(Claude Code 2.1.337、Orca 1.4.272、シェルは PowerShell)の試しのタブで見たものである。公式の説明には無い。
   Claude Code が文言を変えたら、ここを直す。変わったことは、段階を進める部品が「知らない画面」で止まり、結果の履歴の要約に
   「再起動係がさばいた」として段階と画面の種類が出るので、気付く
-  - 入力待ち: 罫線(`─` だけの行)・`❯` で始まる行・罫線の3行の後に、状態の行が1〜4行続く
+  - 入力待ち: 罫線(`─` だけの行)・`❯` で始まる行・罫線の3行の後に、状態の行が続く
+  - サブエージェントを待っている: 入力待ちのうち、入力欄の下に動いているサブエージェントの行(`◯ ` で始まる)があるか、
+    `Waiting for <数> background agent` の行がある。メインの応答は終わっているが、区切りではない
   - 応答の途中: 入力欄の下の状態の行に `esc to interrupt` が出る
   - 終わる前の確認: バックグラウンドの作業が動いているときに `/exit` を送ると、`Background work is running`・
     `The following will stop when you exit:` の後に、止まる作業が1行に1つずつ書かれ(シェルは `shell · <説明>`)、
@@ -23,13 +25,14 @@ from enum import Enum
 from 端末の約束 import 画面, 端末の様子Kind
 
 見る行の数 = 40
-入力欄の下の行の上限 = 4
+入力欄の下の行の上限 = 12  # 状態の行と、バックグラウンドの作業の一覧の行
 PowerShellの入力待ち = re.compile(r"^(PS )?[A-Za-z]:[\\/].*>\s*$")
 
 
 class 画面Kind(Enum):
     入力待ち = "入力待ち"
     応答の途中 = "応答の途中"
+    サブエージェントを待っている = "サブエージェントを待っている"
     終わる前の確認でシェルだけ = "終わる前の確認でシェルだけ"
     終わる前の確認でシェルのほかもある = "終わる前の確認でシェルのほかもある"
     知らない確認 = "知らない確認"
@@ -97,7 +100,11 @@ def 画面を判定する(画面_: 画面) -> 画面Kind:
         return 画面Kind.知らない確認
     入力欄の下 = find入力欄の下の行(行List)
     if 入力欄の下 is not None:
-        return 画面Kind.応答の途中 if any("esc to interrupt" in 行 for 行 in 入力欄の下) else 画面Kind.入力待ち
+        if any("esc to interrupt" in 行 for 行 in 入力欄の下):
+            return 画面Kind.応答の途中
+        if any(行.lstrip().startswith("◯ ") for 行 in 入力欄の下) or any("Waiting for" in 行 and "background agent" in 行 for 行 in 行List):
+            return 画面Kind.サブエージェントを待っている
+        return 画面Kind.入力待ち
     if 行List and PowerShellの入力待ち.match(行List[-1].strip()):
         return 画面Kind.シェルの入力待ち
     return 画面Kind.知らない画面
