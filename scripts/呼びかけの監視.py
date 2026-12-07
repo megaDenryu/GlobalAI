@@ -78,7 +78,7 @@ class 議論の発言(TypedDict):
     author: NotRequired[書いた者 | None]
 
 呼びかけ = "@megadenryuclaude"
-Claudeの書き手の印 = re.compile(r"^(?:>[ 	]?)?書き手: Claude Code")
+Claudeの書き手の印 = re.compile(r"^(?:>[ \t]?)?書き手: Claude Code")
 Claudeの生成の印 = "Generated with [Claude Code]"
 生成の印を探す末尾の行数 = 3
 間隔の秒 = 60
