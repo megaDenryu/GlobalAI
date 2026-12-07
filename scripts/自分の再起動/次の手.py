@@ -278,7 +278,8 @@ def calc任せ方(理由: 止まった理由Kind) -> 任せ方Kind:
 
 答えない確認 = ("オーナーの承認が要る確認(権限の承認・フォルダーの信頼・Bypass Permissions の警告・「Move to background and exit」)には"
           "答えず、`終える` を打つ")
-入力待ちの形 = ("入力待ち(罫線・`❯` の行・罫線と、その下の状態の行だけがあり、メニューも `Enter to confirm` の確認も出ていない。"
+入力待ちの形 = ("入力待ち(罫線・`❯` の行・罫線と、その下の状態の行だけがあり、メニューも `Enter to confirm` の確認も、"
+          "応答の途中の印(`esc to interrupt`・`◯ ` で始まる行・`Waiting for … background agent`)も出ていない。"
           "罫線の中にセッションの名前などの文字が入っていてもよい)")
 
 

@@ -18,11 +18,16 @@
   - シェルの入力待ち: 一番下の行が PowerShell の入力待ちである。既定の形は `PS <フォルダー>>` で、プロンプトを替えた PowerShell では、ドライブから
     始まるフォルダーで始まり `>` で終わる行になる(2026-12-07 の試しのタブでは `C:\\devs\\Blitzdrache0_build [(f3a711f...)]>` だった)。
     Claude Code が終わると、`Resume this session with:` と戻るコマンドの行の後に、この行が出る。ほかのシェル(bash・zsh)の入力待ちは知らない画面になる
-- 判定は、確認のメニュー → 入力欄 → シェルの入力待ちの順に見る。どれにも当たらなければ「知らない画面」である(Claude Code の立ち上がりの途中も、
-  シェルのエラーの表示も、ここに入る)。段階ごとに、どの種類を許すかは 次の手.py が決める
+- 判定は、確認のメニュー → 入力欄 → シェルの入力待ち → 動いている印の順に見る。入力欄の罫線を見つけられないときも、最後の `❯` の行から下
+  (`❯` が無ければ最後の12行)に `esc to interrupt` があれば「応答の途中」、`◯ ` で始まる行か `Waiting for <数> background agent` があれば
+  「サブエージェントを待っている」とする。罫線の形を知らないだけで、応答の途中の画面が「知らない画面」になり、再起動係の読みで入力待ちに
+  置き換えられるのを防ぐためである。どれにも当たらなければ「知らない画面」である(Claude Code の立ち上がりの途中も、シェルのエラーの表示も、
+  ここに入る)。段階ごとに、どの種類を許すかは 次の手.py が決める
 - 再起動係の読み: 道具が知らない種類(知らない画面・終わる前の確認で知らない作業もある)で止まったとき、再起動係は画面を読んで、道具の知っている
   種類のどれと同じかを道具に伝えられる(`進める --画面`)。どの読みを、道具のどの判定を置き換えてよいかは `calc読みで置き換える判定` が決める。
-  `Enter to confirm` の出ている確認を入力待ちと読むことは許さない。この文言は機械で確かに読めるので、道具の判定を優先する
+  `Enter to confirm` の出ている確認を入力待ちと読むことは許さない。この文言は機械で確かに読めるので、道具の判定を優先する。
+  再起動係の読みは、読んだ画面(道具が止まったときの画面)と同じ画面のときだけ使う(`calc読みの可否`)。画面が変わった後の読みは古いので、
+  道具の判定どおりに進め、また知らない画面なら、今の画面で再起動係へ回す。数字の並びは同じと見なす(状態の行の数字は、画面が同じでも変わるため)
 """
 import re
 from enum import Enum
@@ -59,6 +64,24 @@ def 下の行(画面_: 画面) -> list[str]:
 def 残す下の行(画面_: 画面) -> list[str]:
     """止まったときに、再起動係への出力と結果の履歴に残す行。後で道具の側の判定へ移すときの材料になる"""
     return 下の行(画面_)[-残す行の数:]
+
+
+def 入力欄より下の行(行List: list[str]) -> list[str]:
+    """入力欄の罫線を見つけられないときに、入力欄より下と見なす行。最後の `❯` の行から下。`❯` が無ければ最後の 入力欄の下の行の上限 行"""
+    for 位置 in range(len(行List) - 1, -1, -1):
+        if 行List[位置].lstrip().startswith("❯"):
+            return 行List[位置:]
+    return 行List[-入力欄の下の行の上限:]
+
+
+def 動いている印の画面(下: list[str], 行List: list[str]) -> 画面Kind | None:
+    """入力欄より下の行 `下` に、応答の途中の印(`esc to interrupt`)かサブエージェントを待っている印があれば、その画面の種類。
+    `Waiting for … background agent` は 行List の中から探す(入力欄の下でなく、入力欄の上に出ることがあるため)"""
+    if any("esc to interrupt" in 行 for 行 in 下):
+        return 画面Kind.応答の途中
+    if any(行.lstrip().startswith("◯ ") for 行 in 下) or any("Waiting for" in 行 and "background agent" in 行 for 行 in 行List):
+        return 画面Kind.サブエージェントを待っている
+    return None
 
 
 def 罫線か(行: str) -> bool:
@@ -117,14 +140,11 @@ def 画面を判定する(画面_: 画面) -> 画面Kind:
         return 画面Kind.知らない確認
     入力欄の下 = find入力欄の下の行(行List)
     if 入力欄の下 is not None:
-        if any("esc to interrupt" in 行 for 行 in 入力欄の下):
-            return 画面Kind.応答の途中
-        if any(行.lstrip().startswith("◯ ") for 行 in 入力欄の下) or any("Waiting for" in 行 and "background agent" in 行 for 行 in 行List):
-            return 画面Kind.サブエージェントを待っている
-        return 画面Kind.入力待ち
+        return 動いている印の画面(入力欄の下, 行List) or 画面Kind.入力待ち
     if 行List and PowerShellの入力待ち.match(行List[-1].strip()):
         return 画面Kind.シェルの入力待ち
-    return 画面Kind.知らない画面
+    下 = 入力欄より下の行(行List)
+    return 動いている印の画面(下, 下) or 画面Kind.知らない画面
 
 
 def calc読みで置き換える判定(読んだ: 画面Kind) -> tuple[画面Kind, ...]:
@@ -149,3 +169,24 @@ def calc使う画面の種類(判定した: 画面Kind, 読んだ: 画面Kind | 
     if 読んだ is not None and 判定した in calc読みで置き換える判定(読んだ):
         return 読んだ
     return 判定した
+
+
+class 読みの可否Kind(Enum):
+    """再起動係の読みを、今の画面に使ってよいか"""
+    使える = "使える"
+    止まったときの画面と違う = "止まったときの画面と違う"
+    比べる画面が無い = "比べる画面が無い"
+
+
+def 比べる形(行List: list[str]) -> list[str]:
+    return [re.sub(r"\d+", "0", 行.strip()) for 行 in 行List]
+
+
+def calc読みの可否(画面_: 画面, 止まったときの下の行: list[str]) -> 読みの可否Kind:
+    """再起動係が読んだ画面は、道具が止まったときの画面である。今の画面がそれと同じ(数字の並びを除いて)ときだけ、読みを使ってよい。
+    止まったときの画面が残っていなければ、同じかを確かめられないので使わない"""
+    if not 止まったときの下の行:
+        return 読みの可否Kind.比べる画面が無い
+    if 比べる形(残す下の行(画面_)) != 比べる形(止まったときの下の行):
+        return 読みの可否Kind.止まったときの画面と違う
+    return 読みの可否Kind.使える
