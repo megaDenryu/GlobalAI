@@ -9,6 +9,8 @@
   道具がさばいた(画面の種類で決まった手を道具が打った)・止まった(道具が止まった理由)・再起動係がさばいた(道具が止まり、再起動係が画面を読んで
   手を打った)。止まった理由と画面の種類は、道具が決まった区分(次の手.py と 画面の判定.py の列挙)で書く。再起動係が書くのは説明の文だけで、
   再起動係がさばいた出来事の理由と画面は、道具が、直前の止まった出来事と同じものを書く。結果の履歴の要約が、同じ区分を数えるためである
+- 画面の下の行: 再起動係へ回して止まった出来事・再起動係がさばいた出来事・打ち切った出来事は、そのときの画面の下の行を持つ。再起動係が
+  どの画面をどう読んだかを、後で道具の側の判定へ移す材料にするためである。ほかの出来事は空にする(結果の履歴を大きくしないため)
 """
 import json
 from dataclasses import dataclass
@@ -23,7 +25,7 @@ from 次の手 import 段階Kind, 止まった理由Kind
 
 出来事Kind = Literal["進め始めた", "進んだ", "道具がさばいた", "止まった", "再起動係がさばいた"]
 出来事KindList: tuple[出来事Kind, ...] = get_args(出来事Kind)
-バージョン = 形式のバージョン(リリース=0, 開発=3)
+バージョン = 形式のバージョン(リリース=0, 開発=4)
 
 列挙の型 = TypeVar("列挙の型", bound=Enum)
 
@@ -82,16 +84,19 @@ class 出来事:
     画面: 画面Kind | None  # 画面を見ていない出来事なら None
     理由: 止まった理由Kind | None  # 止まった・再起動係がさばいた の出来事だけが持つ
     文: str  # 何を見て、何をしたか
+    画面の下の行List: list[str]  # 再起動係へ回した・再起動係がさばいた・打ち切った出来事だけが持つ。ほかは空
 
     def to中身(self) -> dict[str, object]:
         return {**バージョン.to中身(), "時刻": self.時刻.isoformat(), "段階": self.段階.value if self.段階 else None,
-                "種類": self.種類, "画面": self.画面.value if self.画面 else None, "理由": self.理由.value if self.理由 else None, "文": self.文}
+                "種類": self.種類, "画面": self.画面.value if self.画面 else None, "理由": self.理由.value if self.理由 else None, "文": self.文,
+                "画面の下の行List": self.画面の下の行List}
 
     @classmethod
     def parse中身(cls, 中身: dict[str, object]) -> "出来事":
         return cls(時刻=時刻の欄(中身, "時刻"), 段階=parse列挙か無し(中身, "段階", 段階Kind),
                    種類=parse区分(欄(中身, "種類", str), 出来事KindList, "出来事の種類"), 画面=parse列挙か無し(中身, "画面", 画面Kind),
-                   理由=parse列挙か無し(中身, "理由", 止まった理由Kind), 文=欄(中身, "文", str))
+                   理由=parse列挙か無し(中身, "理由", 止まった理由Kind), 文=欄(中身, "文", str),
+                   画面の下の行List=parse文字のList(中身.get("画面の下の行List"), "画面の下の行List"))
 
     def toJSONの行(self) -> str:
         return json.dumps(self.to中身(), ensure_ascii=False)

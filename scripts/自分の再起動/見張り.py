@@ -88,7 +88,7 @@ def main() -> int:
         if 打ち切る理由 is None:
             time.sleep(引数.見る間隔秒)
             continue
-        結果 = 打ち切って知らせる(再起動, アプリ, None, 打ち切る理由[0], 打ち切る理由[1], None)
+        結果 = 打ち切って知らせる(再起動, アプリ, None, 打ち切る理由[0], 打ち切る理由[1], None, 画面の下の行List=[])
         if 結果 is not None and 結果.メインが生きているか:
             アプリ.閉じる(引数.再起動係のタブ)
         return 0

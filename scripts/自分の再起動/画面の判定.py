@@ -18,13 +18,18 @@
     Claude Code が終わると、`Resume this session with:` と戻るコマンドの行の後に、この行が出る。ほかのシェル(bash・zsh)の入力待ちは知らない画面になる
 - 判定は、確認のメニュー → 入力欄 → シェルの入力待ちの順に見る。どれにも当たらなければ「知らない画面」である(Claude Code の立ち上がりの途中も、
   シェルのエラーの表示も、ここに入る)。段階ごとに、どの種類を許すかは 次の手.py が決める
+- 再起動係の読み: 道具が知らない種類(知らない画面)で止まったとき、再起動係は画面を読んで、道具の知っている
+  種類のどれと同じかを道具に伝えられる(`進める --画面`)。どの読みを、道具のどの判定に当ててよいかは `calc読みを当てる判定` が決める。
+  `Enter to confirm` の出ている確認を入力待ちと読むことは許さない。この文言は機械で確かに読めるので、道具の判定を優先する
 """
 import re
 from enum import Enum
+from typing import assert_never
 
 from 端末の約束 import 画面, 端末の様子Kind
 
 見る行の数 = 40
+残す行の数 = 20  # 止まったときに、出力と結果の履歴に残す下の行の数
 入力欄の下の行の上限 = 12  # 状態の行と、バックグラウンドの作業の一覧の行
 PowerShellの入力待ち = re.compile(r"^(PS )?[A-Za-z]:[\\/].*>\s*$")
 
@@ -46,6 +51,11 @@ class 画面Kind(Enum):
 
 def 下の行(画面_: 画面) -> list[str]:
     return [行.rstrip() for 行 in 画面_.行List if 行.strip()][-見る行の数:]
+
+
+def 残す下の行(画面_: 画面) -> list[str]:
+    """止まったときに、再起動係への出力と結果の履歴に残す行。後で道具の側の判定へ移すときの材料になる"""
+    return 下の行(画面_)[-残す行の数:]
 
 
 def 罫線か(行: str) -> bool:
@@ -110,3 +120,25 @@ def 画面を判定する(画面_: 画面) -> 画面Kind:
     if 行List and PowerShellの入力待ち.match(行List[-1].strip()):
         return 画面Kind.シェルの入力待ち
     return 画面Kind.知らない画面
+
+
+def calc読みを当てる判定(読んだ: 画面Kind) -> tuple[画面Kind, ...]:
+    """再起動係が画面を「読んだ」種類と読んだとき、道具のどの判定をその種類で置き換えるか。空なら、その種類には読めない"""
+    match 読んだ:
+        case 画面Kind.入力待ち | 画面Kind.シェルの入力待ち:
+            return (画面Kind.知らない画面,)
+        case (画面Kind.応答の途中 | 画面Kind.サブエージェントを待っている | 画面Kind.終わる前の確認でシェルだけ
+              | 画面Kind.終わる前の確認でシェルのほかもある | 画面Kind.知らない確認 | 画面Kind.端末が閉じた | 画面Kind.知らない画面):
+            return ()
+        case _:
+            assert_never(読んだ)
+
+
+再起動係が読める画面KindList: tuple[画面Kind, ...] = tuple(種類 for 種類 in 画面Kind if calc読みを当てる判定(種類))
+
+
+def calc使う画面の種類(判定した: 画面Kind, 読んだ: 画面Kind | None) -> 画面Kind:
+    """道具の判定が、再起動係の読みを当ててよい種類なら読みを、そうでなければ道具の判定を使う(画面が読みの後に変わったときは道具が勝つ)"""
+    if 読んだ is not None and 判定した in calc読みを当てる判定(読んだ):
+        return 読んだ
+    return 判定した

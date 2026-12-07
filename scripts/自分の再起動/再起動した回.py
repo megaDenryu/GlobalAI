@@ -46,7 +46,7 @@ class 再起動した回:
     出来事List: list[出来事]  # 古い順
     進み具合の読めなかった行の数: int
 
-    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=3)
+    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=4)
 
     def to中身(self) -> dict[str, object]:
         return {**self.バージョン.to中身(), "時刻": self.時刻.isoformat(timespec="seconds"), "セッション": self.セッション,
