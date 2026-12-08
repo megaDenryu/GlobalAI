@@ -9,13 +9,12 @@ import json
 import re
 import sys
 from dataclasses import dataclass
-from pathlib import Path
 
 from 体 import 体, 体の鍵, 入力のreadError, 入力の体の欄, 分からない深さ, from欄, read付帯情報, 検問を課す型か, 警察官の型, 付帯情報
 from 入口の流れ import 体ごとに1回だけ書く, 付帯情報が読めなかったと記す, 例外を受ける, read入力
 from 入力 import (エージェントの起動, シェルの実行, メッセージの送信, ファイルの書き込み, 拒みの入力,
                   検問に関わらない呼び出し, parse拒みの入力)
-from 定義の道具 import 定義の道具, read定義の道具, 書く体の起動か
+from 定義の道具 import 定義の道具, read定義の道具, 書く体の起動か, 設定フォルダ
 from 保存先 import 合格の中身, 壊れた合格, 拒みの1件, 検問の保存先, 既定の保存先
 from 材料の書き手 import 検問の強制の材料
 
@@ -83,7 +82,7 @@ def 起動先の定義を読む(入力: 拒みの入力) -> 定義の道具 | No
     """Agent で書く体かを決めるために、起動する型の定義の tools の欄を読む。Agent でなければ、警察官の起動なら、読まない"""
     呼び出し = 入力.呼び出し
     if isinstance(呼び出し, エージェントの起動) and 呼び出し.型 not in (None, 警察官の型):
-        return read定義の道具(呼び出し.型, 入力.作業フォルダ, Path.home() / ".claude")
+        return read定義の道具(呼び出し.型, 入力.作業フォルダ, 設定フォルダ())
     return None
 
 
