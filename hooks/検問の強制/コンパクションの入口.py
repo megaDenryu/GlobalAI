@@ -8,6 +8,7 @@
   `agent_id` の付いた PostCompact は、そのサブエージェントの合格を消す。`agent_id` の無い PostCompact は、メインのものかサブエージェントのものか決められないので読まない
   (メインの合格を、サブエージェントのコンパクションで消してしまうのを避けるため)。サブエージェントのコンパクションは起こせなかったので、
   PostCompact が走るか、`agent_id` が入るかは測っていない。走らないなら、規約の「コンパクションの後に読み直して検問を受ける」に任せる
+  サブエージェントのコンパクションは、`~/.claude/settings.json` の autoCompactWindow が100万であり、大佐と兵士の交代の決まりにより1体の文脈がそこまで育たないので、起きない前提である。起きたときに PostCompact が agent_id 無しで走るかは測っていない(走っても、agent_id の無い PostCompact は読まないので、メインの合格は消えない)
 - 呼び出し側との約束: SessionStart(matcher は `compact`)と PostCompact(matcher 無し)の2つに登録する。標準入力は hook の入力(`hook_event_name`・`source`・`session_id`・`agent_id`)の JSON。
   標準出力は何も出さない。終了コードは常に0
 - 書くファイル: 消すだけ(`~/.claude/検問の強制/合格/<session_id>/<agent_id か メイン>.json`)。合格のファイルが無ければ何もしない
