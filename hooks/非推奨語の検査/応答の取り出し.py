@@ -2,8 +2,9 @@
 
 直前の手番とは、利用者の最後の発言より後に Claude が書いた部分のことである。
 ツールの結果を運ぶ user の行は利用者の発言ではないため、手番の境目として数えない。
-だから何の判定に渡すオーナーの直前の発言は、user の行のうち、ハーネスや道具が入れた文(知らせ・hook の指摘・貼り付け・
-スキルの本文・コマンドの出力)を除いた最後のものである。
+だから何の判定のために、回を始めた相手と、オーナーの直前の発言も読む。会話の記録の user の行は、回を始めた相手を
+欄 `origin.kind` に持つ(オーナーの発言は `human`、背景の作業の知らせは `task-notification`、サブエージェントの報告などは `peer`。
+bot の手順やスラッシュコマンドの行は欄が null)。欄を持たない古い記録では、オーナーの発言を文の頭で見分ける。
 """
 import json
 from pathlib import Path
@@ -38,7 +39,7 @@ def 会話の記録から直前の応答を読む(記録のパス: Path) -> str:
     return "\n".join(文の部品)
 
 
-# オーナーが打った文でない user の行の頭。ハーネスと道具が入れる文の形を、このPCの会話の記録で見て決めた(2026-12-09)
+# 欄 origin を持たない古い記録で、オーナーが打った文でない user の行の頭。このPCの会話の記録で見て決めた(2026-12-09)
 オーナーの発言でない頭 = (
     "<", "[SYSTEM NOTIFICATION", "Stop hook feedback", "Base directory for this skill", "Caveat:",
     "[Request interrupted", "This session is being continued", "Another Claude session",
@@ -47,37 +48,61 @@ def 会話の記録から直前の応答を読む(記録のパス: Path) -> str:
 
 
 def 会話の記録を読む(記録のパス: Path) -> list[dict]:
-    行の並び = []
+    行List = []
     with open(記録のパス, encoding="utf-8") as ファイル:
         for 生の行 in ファイル:
             try:
-                行の並び.append(json.loads(生の行))
+                行List.append(json.loads(生の行))
             except json.JSONDecodeError:
                 continue
-    return 行の並び
+    return 行List
 
 
-def オーナーの発言の文(行: dict) -> str | None:
+def 回を始めた行の文(行: dict) -> str | None:
+    """ツールの結果でない user の行なら、その文を返す。ほかは None"""
     if not 利用者の発言か(行):
         return None
     中身 = 行["message"]["content"]
-    if isinstance(中身, list):
-        if any(isinstance(部品, dict) and 部品.get("type") == "tool_result" for 部品 in 中身):
-            return None
-        中身 = "\n".join(部品.get("text", "") for 部品 in 中身 if isinstance(部品, dict) and 部品.get("type") == "text")
-    文 = 中身.lstrip()
-    return None if not 文 or 文.startswith(オーナーの発言でない頭) else 文
+    if isinstance(中身, str):
+        return 中身
+    if any(isinstance(部品, dict) and 部品.get("type") == "tool_result" for 部品 in 中身):
+        return None
+    return "\n".join(部品.get("text", "") for 部品 in 中身 if isinstance(部品, dict) and 部品.get("type") == "text")
+
+
+def 相手の種類(行: dict) -> str | None:
+    始まり = 行.get("origin")
+    return 始まり.get("kind") if isinstance(始まり, dict) else None
+
+
+def オーナーの発言か(行: dict, 文: str) -> bool:
+    if "origin" in 行:
+        return 相手の種類(行) == "human"
+    頭 = 文.lstrip()
+    return bool(頭) and not 頭.startswith(オーナーの発言でない頭)
+
+
+def 記録の行List(hookの入力: dict) -> list[dict]:
+    記録のパス = hookの入力.get("transcript_path")
+    if not 記録のパス or not Path(記録のパス).is_file():
+        return []
+    return 会話の記録を読む(Path(記録のパス))
+
+
+def 回を始めた相手を読む(hookの入力: dict) -> str | None:
+    """直前の回を始めた user の行の `origin.kind` を返す。記録が無いか、欄が無いか null なら None"""
+    for 行 in reversed(記録の行List(hookの入力)):
+        if 回を始めた行の文(行) is not None:
+            return 相手の種類(行)
+    return None
 
 
 def 直前のオーナーの発言を読む(hookの入力: dict) -> str:
     """会話の記録を後ろから読み、オーナーが打った最後の文を返す。記録が無いか見つからなければ空の文字列を返す"""
-    記録のパス = hookの入力.get("transcript_path")
-    if not 記録のパス or not Path(記録のパス).is_file():
-        return ""
-    for 行 in reversed(会話の記録を読む(Path(記録のパス))):
-        文 = オーナーの発言の文(行)
-        if 文 is not None:
-            return 文
+    for 行 in reversed(記録の行List(hookの入力)):
+        文 = 回を始めた行の文(行)
+        if 文 is not None and オーナーの発言か(行, 文):
+            return 文.lstrip()
     return ""
 
 
