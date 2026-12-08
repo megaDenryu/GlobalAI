@@ -35,8 +35,10 @@ MYPYのバージョン番号 = "2.4.1"
 共通の部品の場所List = [Path("hooks") / "ハーネスの記録の集め",  # どの起点からも import される(遡る材料.py)
                     Path("hooks") / "自分のコンパクション"]  # scripts の自分をコンパクトする・自分を再起動する道具が import する(合図.py など)
 # scripts の検問の材料は、tools の生成器を import する(`sys.path` に tools を足す)ので、scripts の起点に tools を足す。
-# hook の検問の強制は、読み残しの検査で scripts の検問の材料を import するので、その起点に scripts と tools を足す
-起点ごとに足す部品の場所: dict[str, list[Path]] = {"scripts": [Path("tools")], "検問の強制": [Path("scripts"), Path("tools")]}
+# hook の検問の強制は、読み残しの検査で scripts の検問の材料を import するので、その起点に scripts と tools を足す。
+# scripts の検問の材料と hook の検問の強制は、共有する行の区間の部品(hooks/検問の共有の部品)を import するので、両方の起点に足す
+起点ごとに足す部品の場所: dict[str, list[Path]] = {"scripts": [Path("tools"), Path("hooks") / "検問の共有の部品"],
+                                            "検問の強制": [Path("scripts"), Path("tools"), Path("hooks") / "検問の共有の部品"]}
 
 
 def 起点の一覧(ルート: Path) -> list[Path]:

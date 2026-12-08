@@ -92,7 +92,8 @@ def parse道具の呼び出し(道具: str, 引数の欄: object) -> 道具の�
     if 道具 == "Agent":
         return エージェントの起動(文字列か空の欄(引数の欄, "subagent_type"), 文字列か空の欄(引数の欄, "prompt"))
     if 道具 == "SendMessage":
-        return メッセージの送信(文字列か空の欄(引数の欄, "to"), 文字列か空の欄(引数の欄, "message"))
+        本文 = 引数の欄.get("message")
+        return メッセージの送信(文字列か空の欄(引数の欄, "to"), 本文 if isinstance(本文, str) else None)  # 文字列でない本文は、警察官への依頼でないとして運ぶ
     コマンド = 文字列か空の欄(引数の欄, "command")
     if コマンド is None:
         raise 入力のreadError("tool_input.command が無い")

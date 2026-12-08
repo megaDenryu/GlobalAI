@@ -4,7 +4,7 @@
 - 目的: 将軍・大佐・兵士が、読むべき規約を読まずに動くのを防ぐ検問(型 `警察官`)に、役ごとの「必ず読む範囲」と抜き打ちの節を渡す。
   範囲は、正本の `<reads>` の「いつ読むか」が「必ず」で始まる行から、読む先の正本の「必ず」の行だけを再帰で辿って、生成器の関数 `required_read_rows` が1か所で計算する
   (地図の表の「必ず読む」の列は、同じ辿り方の `required_reads` で作る)。ファイルの中の読む範囲は、正本の `<read>` の `<sections>`(この節だけ)・`<skip>`(この節を除く)で決まり、
-  どちらも無ければ全文である。同じファイルを複数の行が求めるときは、範囲の和を取る。リポジトリ側の行は全文である
+  どちらも無ければ全文である。同じファイルを複数の行が求めるときは、各行の範囲を行の区間にしてから和を取る。リポジトリ側の行は全文である
 - hook からの使い方: 拒みの入口(`hooks/検問の強制/読み残しの検査.py`)が、関数 `必ず読む行を決める` を import して、ファイルごとの読まなければならない行の区間を得る
 - 受け持つ範囲: 閉包の計算の呼び出しと、抜き打ちの節の選び方。生成器の正本の読み込みと閉包の関数を import して使い、辿り方を書き直さない。
   機能の目印(feature)は考えない(今、「必ず」の行に目印の付いたものは無い)
@@ -20,8 +20,8 @@
   足したパスが同じなら1つにする。挙げた行がパスの形でない(`/` も拡張子も無い)か、挙げたファイルが無ければ終了コード 3。抜き打ちは GlobalAI の生成物の行だけから選び、足した行は選ばない
 - 標準出力(UTF-8 の JSON):
     {"役": "兵士",
-     "閉包": [{"パス": "~/.claude/skills/ai-dev-education/SKILL.md", "いつ読むか": "必ず。作業の開始時に全文を読む", "読む範囲": "全文"},
-              {"パス": "~/.claude/規約/チームの決まり.md", "いつ読むか": "必ず。…", "読む範囲": "節だけ", "見出し": ["規約を読むことと検問"]}],
+     "閉包": [{"パス": "~/.claude/skills/ai-dev-education/SKILL.md", "いつ読むか": "必ず。作業の開始時に全文を読む", "読む範囲": [{"読む範囲": "全文"}]},
+              {"パス": "~/.claude/規約/チームの決まり.md", "いつ読むか": "必ず。…", "読む範囲": [{"読む範囲": "節だけ", "見出し": ["規約を読むことと検問"]}]}],
      "抜き打ち": {"パス": "~/.claude/規約/文章と語.md", "見出し": "呼称と語の選択", "始め": 29, "終わり": 42}}
   `始め` と `終わり` は、設定フォルダの生成物のファイルを1から数えた行の番号で、見出しの行と、節の最後の行(次の同じか浅い深さの見出しの前の行)である。
   生成物を実際に読んで数えるのは、警察官が Read で読むファイルと同じ行になるようにするためである
@@ -50,7 +50,9 @@ from dataclasses import asdict, dataclass
 from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "tools"))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "検問の共有の部品"))
 import generate_agent_skills as 生成器  # noqa: E402
+from 行の区間 import 必ず読む行, 行の区間, 区間から除く, 区間をまとめる  # noqa: E402  hook の読み残しの検査と共有する
 
 メインセッションの規約の名前 = "メインセッションの仕事"
 役ごとに足す規約の名前: dict[str, str | None] = {"将軍": "将軍", "大佐の役": "大佐", "単独": None}  # None は、足す規約が無いこと
@@ -65,8 +67,6 @@ import generate_agent_skills as 生成器  # noqa: E402
 読むファイルの表の見出し = "読むファイルの表"
 節の本文の行数の下限 = 3
 節の字数の上限 = 6000
-見出しの正規表現 = re.compile(r"^(#{1,6}) (.+)$")
-コードブロックの囲み = ("```", "~~~")
 
 
 class 検問の材料Error(Exception):
@@ -85,96 +85,21 @@ class 節:
     字数: int
 
 
-@dataclass(frozen=True)
-class 全文:
-    """ファイルの全部の行を読む"""
-
-
-@dataclass(frozen=True)
-class 節だけ:
-    """正本の `<sections>`。この見出しの節(見出しの行から、次の同じか浅い深さの見出しの前の行まで)だけを読む"""
-    見出しSet: frozenset[str]
-
-
-@dataclass(frozen=True)
-class 節を除く:
-    """正本の `<skip>`。この見出しの節を除いた全部の行を読む"""
-    見出しSet: frozenset[str]
-
-
-読む範囲 = 全文 | 節だけ | 節を除く
-
-
-def 範囲を合わせる(左: 読む範囲, 右: 読む範囲) -> 読む範囲:
-    """同じファイルを2つの行が求めるときの、両方の行を満たす範囲(行の集合の和)"""
-    match 左, 右:
-        case (全文(), _) | (_, 全文()):
-            return 全文()
-        case (節だけ(見出しSet=甲), 節だけ(見出しSet=乙)):
-            return 節だけ(甲 | 乙)
-        case (節を除く(見出しSet=甲), 節を除く(見出しSet=乙)):
-            残す = 甲 & 乙
-        case (節だけ(見出しSet=読む), 節を除く(見出しSet=除く)) | (節を除く(見出しSet=除く), 節だけ(見出しSet=読む)):
-            残す = 除く - 読む
-    return 節を除く(残す) if 残す else 全文()
-
-
-def 範囲の欄(範囲: 読む範囲) -> dict[str, object]:
+def 範囲の欄(範囲: 生成器.ReadRange) -> dict[str, object]:
     match 範囲:
-        case 全文():
+        case 生成器.WholeFile():
             return {"読む範囲": "全文"}
-        case 節だけ(見出しSet=見出しSet):
-            return {"読む範囲": "節だけ", "見出し": sorted(見出しSet)}
-        case 節を除く(見出しSet=見出しSet):
-            return {"読む範囲": "節を除く", "見出し": sorted(見出しSet)}
-
-
-@dataclass(frozen=True, order=True)
-class 行の区間:
-    """1から数える行の番号の、両端を含む区間"""
-    始めの行: int
-    終わりの行: int
-
-
-def 区間をまとめる(区間List: list[行の区間]) -> tuple[行の区間, ...]:
-    """重なるか隣り合う区間を1つにし、始めの行の順に並べる"""
-    まとめた: list[行の区間] = []
-    for 区間 in sorted(区間List):
-        if まとめた and 区間.始めの行 <= まとめた[-1].終わりの行 + 1:
-            まとめた[-1] = 行の区間(まとめた[-1].始めの行, max(まとめた[-1].終わりの行, 区間.終わりの行))
-        else:
-            まとめた.append(区間)
-    return tuple(まとめた)
-
-
-def 区間から除く(元List: tuple[行の区間, ...], 除く区間List: tuple[行の区間, ...]) -> tuple[行の区間, ...]:
-    """元の区間のうち、除く区間のどれにも入らない行の区間"""
-    残り: list[行の区間] = []
-    for 元 in 元List:
-        次の行 = 元.始めの行
-        for 除く区間 in 除く区間List:
-            if 除く区間.終わりの行 < 次の行 or 除く区間.始めの行 > 元.終わりの行:
-                continue
-            if 除く区間.始めの行 > 次の行:
-                残り.append(行の区間(次の行, 除く区間.始めの行 - 1))
-            次の行 = max(次の行, 除く区間.終わりの行 + 1)
-        if 次の行 <= 元.終わりの行:
-            残り.append(行の区間(次の行, 元.終わりの行))
-    return tuple(残り)
+        case 生成器.OnlySections(headings=見出しの文):
+            return {"読む範囲": "節だけ", "見出し": list(見出しの文)}
+        case 生成器.SkipSections(headings=見出しの文):
+            return {"読む範囲": "節を除く", "見出し": list(見出しの文)}
 
 
 @dataclass(frozen=True)
 class 閉包の行:
     パス: str
     いつ読むか: str
-    範囲: 読む範囲
-
-
-@dataclass(frozen=True)
-class 必ず読む行:
-    """閉包の1つのファイルについて、読まなければならない行の区間。区間は、そのファイルの今の中身から決める"""
-    パス: str  # 閉包の書き方(設定フォルダの下は `~/...`、ほかは絶対パス)
-    区間List: tuple[行の区間, ...]
+    範囲List: tuple[生成器.ReadRange, ...]  # 同じファイルを求める行ごとの範囲。読む行は、各範囲の行の和である
 
 
 @dataclass(frozen=True)
@@ -206,39 +131,15 @@ def 正本を読む(global_root: Path) -> 正本:
     return 正本({agent.name: agent for agent in agents}, {rule.name: rule for rule in rules}, 生成器.build_registry([*skills, *rules, *commands]))
 
 
-@dataclass(frozen=True)
-class 見出し:
-    行番号: int  # 1から数える
-    深さ: int
-    文: str
+def 見出しを集める(行List: list[str]) -> list[生成器.Heading]:
+    """見出しの読み方は、生成器の `markdown_headings` の1か所にある(生成器が `<sections>`・`<skip>` の見出しを検査するのと同じ読み方)"""
+    return 生成器.markdown_headings(行List)
 
 
-def コードブロックの外の行か(行List: list[str]) -> list[bool]:
-    """行ごとに、コードブロックの囲みの行でも中の行でもないかを返す。"""
-    外か: list[bool] = []
-    中か = False
-    for 行 in 行List:
-        囲み = 行.lstrip().startswith(コードブロックの囲み)
-        if 囲み:
-            中か = not 中か
-        外か.append(not 囲み and not 中か)
-    return 外か
-
-
-def 見出しを集める(行List: list[str]) -> list[見出し]:
-    """コードブロックの外の見出しの行を、上から順に集める。見出しの読み方はここだけに置く。"""
-    見出しList: list[見出し] = []
-    for 番号, (行, 外か) in enumerate(zip(行List, コードブロックの外の行か(行List)), start=1):
-        見つけた = 見出しの正規表現.match(行) if 外か else None
-        if 見つけた:
-            見出しList.append(見出し(番号, len(見つけた.group(1)), 見つけた.group(2).strip()))
-    return 見出しList
-
-
-def 節の終わり(見出しList: list[見出し], 位置: int, 行数: int) -> int:
+def 節の終わり(見出しList: list[生成器.Heading], 位置: int, 行数: int) -> int:
     """見出しの節の最後の行(次の同じか浅い深さの見出しの前の行)。"""
     今の見出し = 見出しList[位置]
-    return next((次.行番号 - 1 for 次 in 見出しList[位置 + 1:] if 次.深さ <= 今の見出し.深さ), 行数)
+    return next((次.line - 1 for 次 in 見出しList[位置 + 1:] if 次.depth <= 今の見出し.depth), 行数)
 
 
 def 見出しの節を数える(行List: list[str]) -> list[節]:
@@ -246,25 +147,17 @@ def 見出しの節を数える(行List: list[str]) -> list[節]:
     見出しList = 見出しを集める(行List)
     節List: list[節] = []
     for 位置, 今の見出し in enumerate(見出しList):
-        始め, 終わり = 今の見出し.行番号, 節の終わり(見出しList, 位置, len(行List))
+        始め, 終わり = 今の見出し.line, 節の終わり(見出しList, 位置, len(行List))
         本文 = [行 for 行 in 行List[始め:終わり] if 行.strip()]
         字数 = sum(len(行) for 行 in 行List[始め - 1:終わり])
-        出題できる = 今の見出し.深さ >= 2 and 今の見出し.文 != 読むファイルの表の見出し and len(本文) >= 節の本文の行数の下限 and 字数 <= 節の字数の上限
+        出題できる = 今の見出し.depth >= 2 and 今の見出し.text != 読むファイルの表の見出し and len(本文) >= 節の本文の行数の下限 and 字数 <= 節の字数の上限
         if 出題できる:
-            節List.append(節(今の見出し.文, 始め, 終わり, 字数))
+            節List.append(節(今の見出し.text, 始め, 終わり, 字数))
     return 節List
 
 
-def 範囲from正本の行(行: 生成器.ReadEntry) -> 読む範囲:
-    if 行.sections:
-        return 節だけ(frozenset(行.sections))
-    if 行.skipped:
-        return 節を除く(frozenset(行.skipped))
-    return 全文()
-
-
 def 役の閉包を決める(役: str, 本: 正本) -> list[生成器.ReadEntry]:
-    """役の閉包の「必ず」の行を、閉包の関数で計算する。同じパスの行も重ねて返す(読む範囲を合わせるため)。メインセッションの役は、規約自身も足す。"""
+    """役の閉包の「必ず」の行を、閉包の関数で計算する。同じパスの行も重ねて返す(読む行の和を取るため)。メインセッションの役は、規約自身も足す。"""
     if 役 in 検問を受ける定義の名前 and 役 in 本.定義:
         return 生成器.required_read_rows(本.定義[役], 本.registry)
     if 役 not in 役ごとに足す規約の名前:
@@ -281,18 +174,18 @@ def 役の閉包を決める(役: str, 本: 正本) -> list[生成器.ReadEntry]
 
 
 def 重ねずにまとめる(行List: list[閉包の行]) -> tuple[閉包の行, ...]:
-    """同じパスの行を1つにする。いつ読むかは最初の行のものを残し、読む範囲は合わせる"""
+    """同じパスの行を1つにする。いつ読むかは最初の行のものを残し、読む範囲は並べて持つ(行の和は、読む区間を決めるときに取る)"""
     まとめた: dict[str, 閉包の行] = {}
     for 行 in 行List:
         前 = まとめた.get(行.パス)
-        まとめた[行.パス] = 行 if 前 is None else 閉包の行(前.パス, 前.いつ読むか, 範囲を合わせる(前.範囲, 行.範囲))
+        まとめた[行.パス] = 行 if 前 is None else 閉包の行(前.パス, 前.いつ読むか, (*前.範囲List, *行.範囲List))
     return tuple(まとめた.values())
 
 
 def 閉包を作る(役: str, 設定フォルダ: Path, 作業フォルダ: Path | None, global_root: Path) -> tuple[tuple[閉包の行, ...], tuple[閉包の行, ...]]:
     """GlobalAI の閉包の行と、リポジトリ側の行(固有の事情とそれが挙げたファイル。どれも全文を読む)を返す。抜き打ちは GlobalAI の行だけから選ぶので分けて返す"""
     設定フォルダの書き方 = 生成器.display_prefix(Path.home(), 設定フォルダ)
-    閉包 = [閉包の行(生成器.localize(行.path, 設定フォルダの書き方, global_root), 行.when, 範囲from正本の行(行)) for 行 in 役の閉包を決める(役, 正本を読む(global_root))]
+    閉包 = [閉包の行(生成器.localize(行.path, 設定フォルダの書き方, global_root), 行.when, (行.range,)) for 行 in 役の閉包を決める(役, 正本を読む(global_root))]
     リポジトリ側 = [] if 作業フォルダ is None else リポジトリ側の行を読む(役, 作業フォルダ)
     GlobalAIの行 = 重ねずにまとめる(閉包)
     パスSet = {行.パス for 行 in GlobalAIの行}
@@ -317,22 +210,25 @@ def ファイルの行を読む(パス: str, 設定フォルダ: Path) -> list[s
 def 節の区間を探す(見出しの文: str, 行List: list[str], パス: str) -> 行の区間:
     見出しList = 見出しを集める(行List)
     for 位置, 今の見出し in enumerate(見出しList):
-        if 今の見出し.文 == 見出しの文:
-            return 行の区間(今の見出し.行番号, 節の終わり(見出しList, 位置, len(行List)))
+        if 今の見出し.text == 見出しの文:
+            return 行の区間(今の見出し.line, 節の終わり(見出しList, 位置, len(行List)))
     raise 検問の材料Error(f"{パス} に見出し「{見出しの文}」が無い(正本の <sections>・<skip> と生成物が食い違っている)")
 
 
+def 範囲の区間(範囲: 生成器.ReadRange, 行List: list[str], パス: str) -> tuple[行の区間, ...]:
+    全体 = (行の区間(1, len(行List)),)
+    match 範囲:
+        case 生成器.WholeFile():
+            return 全体
+        case 生成器.OnlySections(headings=見出しの文):
+            return 区間をまとめる([節の区間を探す(文, 行List, パス) for 文 in 見出しの文])
+        case 生成器.SkipSections(headings=見出しの文):
+            return 区間から除く(全体, [節の区間を探す(文, 行List, パス) for 文 in 見出しの文])
+
+
 def 読む区間を決める(行: 閉包の行, 行List: list[str]) -> 必ず読む行:
-    全体: tuple[行の区間, ...] = (行の区間(1, len(行List)),)
-    区間List: tuple[行の区間, ...]
-    match 行.範囲:
-        case 全文():
-            区間List = 全体
-        case 節だけ(見出しSet=見出しSet):
-            区間List = 区間をまとめる([節の区間を探す(文, 行List, 行.パス) for 文 in 見出しSet])
-        case 節を除く(見出しSet=見出しSet):
-            区間List = 区間から除く(全体, 区間をまとめる([節の区間を探す(文, 行List, 行.パス) for 文 in 見出しSet]))
-    return 必ず読む行(行.パス, 区間List)
+    """同じファイルを求める行ごとの範囲を行の区間にしてから、和を取る(見出しが入れ子でも、行で和を取るので正しい)"""
+    return 必ず読む行(行.パス, 区間をまとめる([区間 for 範囲 in 行.範囲List for 区間 in 範囲の区間(範囲, 行List, 行.パス)]))
 
 
 def 必ず読む行を決める(役: str, 設定フォルダ: Path, 作業フォルダ: Path | None, global_root: Path) -> tuple[必ず読む行, ...]:
@@ -371,12 +267,12 @@ def 必ず読むパスを拾う(固有の事情の本文: str, 作業フォル�
     """固有の事情の `## 必ず読む` の節の箇条書きの行から、バッククォートで囲んだパスを全部拾う。
     `~/` で始まらないパスは、作業フォルダからの絶対パスにする。パスの形でない行と、指すファイルが無い行は、依頼の誤りにする。"""
     行List = 固有の事情の本文.split("\n")
-    外か = コードブロックの外の行か(行List)
+    外か = 生成器.outside_code_blocks(行List)
     見出しList = 見出しを集める(行List)
     拾う行: set[int] = set()
     for 位置, 今の見出し in enumerate(見出しList):
-        if 今の見出し.深さ == 2 and 今の見出し.文 == 必ず読む節の見出し:
-            拾う行 |= set(range(今の見出し.行番号 + 1, 節の終わり(見出しList, 位置, len(行List)) + 1))
+        if 今の見出し.depth == 2 and 今の見出し.text == 必ず読む節の見出し:
+            拾う行 |= set(range(今の見出し.line + 1, 節の終わり(見出しList, 位置, len(行List)) + 1))
     結果: list[閉包の行] = []
     for 番号 in sorted(拾う行):
         行 = 行List[番号 - 1]
@@ -388,7 +284,7 @@ def 必ず読むパスを拾う(固有の事情の本文: str, 作業フォル�
             パス = 書いたパス if 書いたパス.startswith("~/") else (作業フォルダ / 書いたパス).as_posix()
             if not Path(パス).expanduser().exists():
                 raise 依頼の誤りError(f"{ファイル} の {番号} 行目が挙げたファイルが無い: {パス}")
-            結果.append(閉包の行(パス, 固有の事情が挙げるファイルのいつ読むか, 全文()))
+            結果.append(閉包の行(パス, 固有の事情が挙げるファイルのいつ読むか, (生成器.WholeFile(),)))
     return 結果
 
 
@@ -399,7 +295,7 @@ def リポジトリ側の行を読む(役: str, 作業フォルダ: Path) -> lis
     ファイル = 作業フォルダ / 固有の事情の置き場 / f"{固有の事情の名前[役]}.md"
     if not ファイル.is_file():
         return []
-    return [閉包の行(ファイル.as_posix(), 固有の事情のいつ読むか, 全文()), *必ず読むパスを拾う(ファイル.read_text(encoding="utf-8-sig"), 作業フォルダ, ファイル.as_posix())]
+    return [閉包の行(ファイル.as_posix(), 固有の事情のいつ読むか, (生成器.WholeFile(),)), *必ず読むパスを拾う(ファイル.read_text(encoding="utf-8-sig"), 作業フォルダ, ファイル.as_posix())]
 
 
 def 材料を作る(役: str, 設定フォルダ: Path, 作業フォルダ: Path | None, global_root: Path, 乱数: random.Random) -> 材料:
@@ -409,7 +305,7 @@ def 材料を作る(役: str, 設定フォルダ: Path, 作業フォルダ: Path
 
 def 材料をJSONにする(材料の値: 材料) -> str:
     """出力の形にする。閉包の行の読む範囲は `範囲の欄` の形で、行の欄に並べる。"""
-    閉包 = [{"パス": 行.パス, "いつ読むか": 行.いつ読むか, **範囲の欄(行.範囲)} for 行 in 材料の値.閉包]
+    閉包 = [{"パス": 行.パス, "いつ読むか": 行.いつ読むか, "読む範囲": [範囲の欄(範囲) for 範囲 in 行.範囲List]} for 行 in 材料の値.閉包]
     return json.dumps({"役": 材料の値.役, "閉包": 閉包, "抜き打ち": asdict(材料の値.抜き打ち)}, ensure_ascii=False, indent=2) + "\n"
 
 

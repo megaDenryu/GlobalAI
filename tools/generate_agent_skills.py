@@ -72,12 +72,31 @@ def is_off(value: str, off: set[str]) -> bool:
 
 
 @dataclass(frozen=True)
+class WholeFile:
+    """A <read> without <sections> or <skip>: every line of the file is to be read."""
+
+
+@dataclass(frozen=True)
+class OnlySections:
+    """<sections>: only the sections under these headings are to be read."""
+    headings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SkipSections:
+    """<skip>: every line except the sections under these headings is to be read."""
+    headings: tuple[str, ...]
+
+
+ReadRange = WholeFile | OnlySections | SkipSections
+
+
+@dataclass(frozen=True)
 class ReadEntry:
     path: str
     when: str
     feature: str = ""
-    sections: tuple[str, ...] = ()  # <sections>: only these headings are to be read. Empty with empty skipped means the whole file
-    skipped: tuple[str, ...] = ()  # <skip>: the whole file except these headings
+    range: ReadRange = WholeFile()
 
 
 @dataclass(frozen=True)
@@ -221,13 +240,14 @@ def read_reads(path: Path, root: ET.Element) -> tuple[ReadEntry, ...]:
         sections, skipped = read_section_names(path, element, "sections"), read_section_names(path, element, "skip")
         if sections and skipped:
             raise ValueError(f"{path}: <read> may have <sections> or <skip>, not both: {values['path']}")
+        read_range: ReadRange = OnlySections(sections) if sections else SkipSections(skipped) if skipped else WholeFile()
         if not values["path"].startswith(READ_PREFIXES) or any(c.isspace() for c in values["path"]):
             raise ValueError(f"{path}: <read><path> must start with {' or '.join(READ_PREFIXES)} and have no whitespace: {values['path']!r}")
         if values["path"].startswith(NOT_READ_PREFIXES):
             raise ValueError(f"{path}: <read><path> must not be an agent or a script (they are launched, not read): {values['path']}")
         if not values["when"] or "\n" in values["when"] or "|" in values["when"]:
             raise ValueError(f"{path}: <read><when> must be non-empty, use one line, and not contain '|': {values['path']}")
-        entries.append(ReadEntry(values["path"], values["when"], feature, sections, skipped))
+        entries.append(ReadEntry(values["path"], values["when"], feature, read_range))
     paths = [entry.path for entry in entries]
     if len(paths) != len(set(paths)):
         raise ValueError(f"{path}: duplicate <read><path> in <reads>")
@@ -356,18 +376,30 @@ def load_documents(root: Path, reader: Callable[[Path], DocumentT], kind: str, r
     return documents
 
 
-def body_headings(body: str) -> set[str]:
-    """The texts of the Markdown headings of a body, outside code blocks (``` and ~~~)."""
-    headings: set[str] = set()
+@dataclass(frozen=True)
+class Heading:
+    line: int  # counted from 1
+    depth: int
+    text: str
+
+
+def outside_code_blocks(lines: list[str]) -> list[bool]:
+    """For each line, whether it is neither a fence of a code block (``` or ~~~) nor inside one."""
+    outside: list[bool] = []
     in_block = False
-    for line in body.splitlines():
-        if line.lstrip().startswith(("```", "~~~")):
+    for line in lines:
+        fence = line.lstrip().startswith(("```", "~~~"))
+        if fence:
             in_block = not in_block
-            continue
-        found = None if in_block else re.match(r"^#{1,6} (.+)$", line)
-        if found:
-            headings.add(found.group(1).strip())
-    return headings
+        outside.append(not fence and not in_block)
+    return outside
+
+
+def markdown_headings(lines: list[str]) -> list[Heading]:
+    """The Markdown headings outside code blocks, top to bottom. The one way to read headings: the 検問 resolves <sections>・<skip> with it too."""
+    return [Heading(number, len(found.group(1)), found.group(2).strip())
+            for number, (line, outside) in enumerate(zip(lines, outside_code_blocks(lines)), start=1)
+            if outside and (found := re.match(r"^(#{1,6}) (.+)$", line))]
 
 
 def check_read_sections(documents: list[Document], registry: dict[str, Document]) -> None:
@@ -376,11 +408,11 @@ def check_read_sections(documents: list[Document], registry: dict[str, Document]
     A row that points outside the registry (a file of a repository or of data) cannot be checked here and is left to the 検問."""
     for item in documents:
         for entry in item.reads:
-            names = entry.sections or entry.skipped
             target = registry.get(entry.path)
-            if not names or target is None:
+            if isinstance(entry.range, WholeFile) or target is None:
                 continue
-            missing = [name for name in names if name not in body_headings(target.body)]
+            headings = {heading.text for heading in markdown_headings(target.body.splitlines())}
+            missing = [name for name in entry.range.headings if name not in headings]
             if missing:
                 raise ValueError(f"{item.source}: <read> of {entry.path} names headings that the file does not have: {', '.join(missing)}")
 
@@ -792,7 +824,7 @@ def main() -> int:
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
         all_documents: list[Document] = [*skills, *agents, *rules, *commands]
         check_read_sections(all_documents, build_registry([*skills, *rules, *commands]))
-        known =set().union(*(features_in(item) for item in all_documents))
+        known = set().union(*(features_in(item) for item in all_documents))
         off = read_feature_switches(claude_dir, known)
         pairing = CodexPairing.read(home)
         opencode_pairing = OpencodePairing.read(home)
