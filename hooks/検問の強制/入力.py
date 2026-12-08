@@ -11,6 +11,7 @@
 """
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 from 体 import 入力のreadError, 入力の体の欄, 判定の入口が読む型List, 警察官の型
 
@@ -53,16 +54,21 @@ class 拒みの入力:
     作業フォルダ: Path | None  # hook の入力の cwd
 
 
+判定の出来事 = Literal["報告を返す呼び出し", "止まったとき"]  # PostToolUse(SubagentHandback) と SubagentStop
+
+
 @dataclass(frozen=True)
 class 警察官の返事:
     欄: 入力の体の欄
     本文: str
+    出来事: 判定の出来事
 
 
 @dataclass(frozen=True)
 class 大佐か兵士の報告:
     欄: 入力の体の欄
     本文: str
+    出来事: 判定の出来事
 
 
 判定の入力 = 警察官の返事 | 大佐か兵士の報告
@@ -114,18 +120,21 @@ def parse判定の入力(入力: dict[str, object]) -> 判定の入力 | None:
     if 欄.型 not in 判定の入口が読む型List:
         return None
     出来事 = 入力.get("hook_event_name")
+    判定の出来事_: 判定の出来事
     if 出来事 == "PostToolUse" and 入力.get("tool_name") == "SubagentHandback":
         引数の欄 = 入力.get("tool_input")
         本文 = 引数の欄.get("message") if isinstance(引数の欄, dict) else None
         if not isinstance(本文, str):
             raise 入力のreadError("SubagentHandback の tool_input.message が無いか文字列でない")
+        判定の出来事_ = "報告を返す呼び出し"
     elif 出来事 == "SubagentStop":
         本文 = 入力.get("last_assistant_message")
         if not isinstance(本文, str):
             return None
+        判定の出来事_ = "止まったとき"
     else:
         return None
-    return 警察官の返事(欄, 本文) if 欄.型 == 警察官の型 else 大佐か兵士の報告(欄, 本文)
+    return 警察官の返事(欄, 本文, 判定の出来事_) if 欄.型 == 警察官の型 else 大佐か兵士の報告(欄, 本文, 判定の出来事_)
 
 
 def parseコンパクションの入力(入力: dict[str, object]) -> コンパクションの入力 | None:
