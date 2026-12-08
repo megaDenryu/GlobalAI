@@ -100,15 +100,18 @@ def 材料を数える(状態: 件数の状態, 出どころ: str, フォルダ�
         位置の鍵 = f"{出どころ}/{ファイル.name}"
         現在のファイル.add(位置の鍵)
         行List = ファイル.read_bytes().decode("utf-8", "replace").splitlines()
-        for 行の文 in 行List[状態.位置.get(位置の鍵, 0):]:
+        数え終えた = len(行List)
+        for 番号 in range(状態.位置.get(位置の鍵, 0), len(行List)):
             try:
-                行 = json.loads(行の文)
+                行 = json.loads(行List[番号])
             except ValueError:
+                if 番号 == len(行List) - 1:
+                    数え終えた = 番号  # 書きかけの最後の行は、位置を進めず、次に数えるときに読み直す
                 continue
             鍵 = 行の鍵(出どころ, 行) if isinstance(行, dict) else None
             if 鍵 is not None:
                 状態.数える(ファイル.stem, 鍵)
-        状態.位置[位置の鍵] = len(行List)
+        状態.位置[位置の鍵] = 数え終えた
     for 消えた in [鍵 for 鍵 in 状態.位置 if 鍵.startswith(f"{出どころ}/") and 鍵 not in 現在のファイル]:
         del 状態.位置[消えた]  # 期限で消えたファイル。数え終えた件数は、日ごとに残っている
 
