@@ -8,7 +8,7 @@
 - 入力: hook の入力の `session_id`・`agent_id`・`agent_type`・`transcript_path`(公式の説明にある欄)と、付帯情報のファイル
   `<transcript_path から .jsonl を除いたパス>/subagents/agent-<agent_id>.meta.json` の `agentType`・`parentAgentId`・`spawnDepth`
 - 付帯情報のファイルは、公式の説明に無い形である。Claude Code の更新で形が変わりうる。読めないときは、拒まずに通す側へ倒し、
-  遡る材料(種類 `付帯情報が読めない`)に書く。読めなかった回数は、この遡る材料の行数で数えられる。深さが分からない体は、深さを 0 や -1 で代用せず、
+  遡る材料(種類 `付帯情報が読めない`。書く所は入口の側)に書く。読めなかった回数は、この遡る材料の行数で数えられる。深さが分からない体は、深さを 0 や -1 で代用せず、
   `分からない深さ` で運ぶ。読めた場合も、親の欄が無く spawnDepth が1でないものは、形が崩れたと見て読めなかったものとして扱う
 - 出力: 値(体の鍵・体・付帯情報)。`session_id` と `agent_id` がパスに使えない形(英数字とハイフン以外)のときは、`入力のreadError`
 - 任せ方: 全部 Python だけで決める。Jev・Haiku は使わない(設計書の判断9)
@@ -18,16 +18,16 @@ import json
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 メインの名前 = "メイン"
 大佐の型 = "大佐"
 兵士の型 = "兵士"
 警察官の型 = "警察官"
 検問を課す型List = (大佐の型, 兵士の型)
+判定の入口が読む型List = (警察官の型, 大佐の型, 兵士の型)
 検問を課す深さの上限 = 2
 識別子の形 = re.compile(r"[A-Za-z0-9-]+")
-付帯情報が読めない種類 = "付帯情報が読めない"
-入力が読めない種類 = "入力が読めない"
 
 
 class 入力のreadError(Exception):
@@ -60,6 +60,7 @@ class 分からない深さ:
 
 
 深さ = 分かる深さ | 分からない深さ
+検問の課し方 = Literal["課す", "課さない", "深さが分からない"]
 
 
 @dataclass(frozen=True)
@@ -68,15 +69,15 @@ class 体:
     型: str  # メインの名前か、hook の入力の agent_type の値
     深さ: 深さ
 
-    def 検問を課すか(self) -> bool:
-        """深さが分からない型 `大佐` と型 `兵士` には課す。通すかどうかは、呼び出す側が深さの不明を見て決める"""
+    def 検問を課すか(self) -> 検問の課し方:
+        """課す・課さない(型が違うか、深さが上限を超える)・深さが分からない(付帯情報のファイルが読めない型 `大佐` と型 `兵士`)の3つで答える"""
         if not 検問を課す型か(self.型):
-            return False
+            return "課さない"
         match self.深さ:
             case 分かる深さ(値=値):
-                return 値 <= 検問を課す深さの上限
-            case _:
-                return True
+                return "課す" if 値 <= 検問を課す深さの上限 else "課さない"
+            case 分からない深さ():
+                return "深さが分からない"
 
 
 @dataclass(frozen=True)
