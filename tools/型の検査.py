@@ -8,6 +8,7 @@
   2つの hook がどちらも `入口.py` を持つので、1回の mypy に全部を渡すと、同じ名前のモジュールの重複で止まる。
   そこで起点ごとに1回ずつ mypy を走らせ、起点を MYPYPATH に入れる。起点の下のフォルダー(`試験/` など)も MYPYPATH に足す。
   遡る材料を書く `hooks/ハーネスの記録の集め/遡る材料.py` は、どの起点からも import されるので、そのフォルダーをどの起点の MYPYPATH にも足す
+  scripts の検問の材料は tools の生成器を import するので、scripts の起点にだけ `tools/` を足す
   scripts の自分をコンパクトする道具と自分を再起動する道具は、hook と共有する合図・トランスクリプトの読み方・結果の履歴の部品を
   `hooks/自分のコンパクション/` から import するので、そのフォルダーもどの起点の MYPYPATH にも足す
 - 任せ方: 型の誤りはコードから機械で決まるので、mypy だけで判定する。Jev・Haiku は使わない。mypy は PC に入れず、
@@ -32,6 +33,8 @@ from pathlib import Path
 MYPYのバージョン番号 = "2.4.1"
 共通の部品の場所List = [Path("hooks") / "ハーネスの記録の集め",  # どの起点からも import される(遡る材料.py)
                     Path("hooks") / "自分のコンパクション"]  # scripts の自分をコンパクトする・自分を再起動する道具が import する(合図.py など)
+# scripts の検問の材料は、tools の生成器を import する(`sys.path` に tools を足す)ので、scripts の起点にだけ tools を足す
+起点ごとに足す部品の場所: dict[str, list[Path]] = {"scripts": [Path("tools")]}
 
 
 def 起点の一覧(ルート: Path) -> list[Path]:
@@ -43,7 +46,8 @@ def 起点を検査する(ルート: Path, 起点: Path) -> bool:
     ファイル = sorted(p for p in 起点.rglob("*.py") if "__pycache__" not in p.parts)
     if not ファイル:
         return True
-    下のフォルダー = sorted({p.parent for p in ファイル} | {ルート / 場所 for 場所 in 共通の部品の場所List})
+    足す場所 = 共通の部品の場所List + 起点ごとに足す部品の場所.get(起点.name, [])
+    下のフォルダー = sorted({p.parent for p in ファイル} | {ルート / 場所 for 場所 in 足す場所})
     環境 = {**os.environ, "MYPYPATH": os.pathsep.join(str(p) for p in 下のフォルダー)}
     print(f"== {起点.relative_to(ルート).as_posix()}", flush=True)
     結果 = subprocess.run(["uvx", f"mypy=={MYPYのバージョン番号}", "--config-file", str(ルート / "pyproject.toml"),
