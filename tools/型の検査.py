@@ -8,7 +8,8 @@
   2つの hook がどちらも `入口.py` を持つので、1回の mypy に全部を渡すと、同じ名前のモジュールの重複で止まる。
   そこで起点ごとに1回ずつ mypy を走らせ、起点を MYPYPATH に入れる。起点の下のフォルダー(`試験/` など)も MYPYPATH に足す。
   遡る材料を書く `hooks/ハーネスの記録の集め/遡る材料.py` は、どの起点からも import されるので、そのフォルダーをどの起点の MYPYPATH にも足す
-  scripts の検問の材料は tools の生成器を import するので、scripts の起点にだけ `tools/` を足す
+  scripts の検問の材料は tools の生成器を import するので、scripts の起点に `tools/` を足す。hook の検問の強制は、読み残しの検査で検問の材料を import するので、
+  その起点に `scripts/` と `tools/` を足す
   scripts の自分をコンパクトする道具と自分を再起動する道具は、hook と共有する合図・トランスクリプトの読み方・結果の履歴の部品を
   `hooks/自分のコンパクション/` から import するので、そのフォルダーもどの起点の MYPYPATH にも足す
 - 任せ方: 型の誤りはコードから機械で決まるので、mypy だけで判定する。Jev・Haiku は使わない。mypy は PC に入れず、
@@ -33,8 +34,11 @@ from pathlib import Path
 MYPYのバージョン番号 = "2.4.1"
 共通の部品の場所List = [Path("hooks") / "ハーネスの記録の集め",  # どの起点からも import される(遡る材料.py)
                     Path("hooks") / "自分のコンパクション"]  # scripts の自分をコンパクトする・自分を再起動する道具が import する(合図.py など)
-# scripts の検問の材料は、tools の生成器を import する(`sys.path` に tools を足す)ので、scripts の起点にだけ tools を足す
-起点ごとに足す部品の場所: dict[str, list[Path]] = {"scripts": [Path("tools")]}
+# scripts の検問の材料は、tools の生成器を import する(`sys.path` に tools を足す)ので、scripts の起点に tools を足す。
+# hook の検問の強制は、読み残しの検査で scripts の検問の材料を import するので、その起点に scripts と tools を足す。
+# scripts の検問の材料と hook の検問の強制は、共有する行の区間の部品(hooks/検問の共有の部品)を import するので、両方の起点に足す
+起点ごとに足す部品の場所: dict[str, list[Path]] = {"scripts": [Path("tools"), Path("hooks") / "検問の共有の部品"],
+                                            "検問の強制": [Path("scripts"), Path("tools"), Path("hooks") / "検問の共有の部品"]}
 
 
 def 起点の一覧(ルート: Path) -> list[Path]:

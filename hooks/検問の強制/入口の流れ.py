@@ -3,12 +3,13 @@
 仕様
 - 目的: 入口ごとに複製していた「標準入力を UTF-8 で読み、例外を全部受け止めて遡る材料に書き、終了コード0で終える」流れを1か所に置く
   (設計書 `hooks/検問の強制/設計書.md` の判断7)。入口の本体の import 失敗は `起動.py` が受け持つ
-- 受け持つ範囲: `read入力`(標準入力 → dict)・`例外を受ける`(with で挟む。入力の読み替えの失敗は遡る材料の `入力が読めない`、それ以外の例外は例外の型の名前で書く)・
+- 受け持つ範囲: `read入力`(標準入力 → dict)・`拒みを出力する`(拒みの入口と読み残しの検査が共有する)・`例外を受ける`(with で挟む。入力の読み替えの失敗は遡る材料の `入力が読めない`、それ以外の例外は例外の型の名前で書く)・
   `体ごとに1回だけ書く`・`付帯情報が読めなかったと記す`
 - 入力が読めなかったときの遡る材料は、体ごとに1回だけ書く。体の鍵が作れなければセッションごとに1回、session_id もパスに使えなければ
   「セッション不明」に1回だけ書く(呼び出しのたびに書くと、集める役の issue と遡る材料のファイルが膨らむため)
 - 任せ方: Python だけで行う。Jev・Haiku は使わない
 """
+import io
 import json
 import sys
 from contextlib import contextmanager
@@ -33,6 +34,15 @@ def read入力() -> dict[str, object]:
     if not isinstance(中身, dict):
         raise 入力のreadError("標準入力の JSON がオブジェクトでない")
     return 中身
+
+
+def 拒みを出力する(理由: str) -> None:
+    """PreToolUse の拒みを標準出力へ書く。日本語の理由が文字化けしないよう、UTF-8 にしてから書く(規約 `ハーネスの仕組み` の実測)"""
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
+    print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
+                                             "permissionDecisionReason": 理由}}, ensure_ascii=False))
+    sys.stdout.flush()
 
 
 def 体ごとに1回だけ書く(保存先: 検問の保存先, 鍵: 体の鍵, 目印: 体の目印, 種類: 遡る材料の種類, 本文: str) -> None:

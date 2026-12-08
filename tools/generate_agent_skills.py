@@ -72,10 +72,31 @@ def is_off(value: str, off: set[str]) -> bool:
 
 
 @dataclass(frozen=True)
+class WholeFile:
+    """A <read> without <sections> or <skip>: every line of the file is to be read."""
+
+
+@dataclass(frozen=True)
+class OnlySections:
+    """<sections>: only the sections under these headings are to be read."""
+    headings: tuple[str, ...]
+
+
+@dataclass(frozen=True)
+class SkipSections:
+    """<skip>: every line except the sections under these headings is to be read."""
+    headings: tuple[str, ...]
+
+
+ReadRange = WholeFile | OnlySections | SkipSections
+
+
+@dataclass(frozen=True)
 class ReadEntry:
     path: str
     when: str
     feature: str = ""
+    range: ReadRange = WholeFile()
 
 
 @dataclass(frozen=True)
@@ -187,6 +208,22 @@ def check_common(path: Path, kind: str, supported: set[str], values: dict[str, s
         raise ValueError(f"{path}: <when_to_use> must be non-empty and use one line")
 
 
+def read_section_names(path: Path, read: ET.Element, tag: str) -> tuple[str, ...]:
+    """Read <sections> or <skip> of a <read>: one-line <section> children, each the text of a heading of the file to read (without the leading #)."""
+    element = read.find(tag)
+    if element is None:
+        return ()
+    names = []
+    for section in element:
+        name = (section.text or "").strip()
+        if section.tag != "section" or section.attrib or len(section) or not name or "\n" in name:
+            raise ValueError(f"{path}: <{tag}> must contain only one-line <section> elements")
+        names.append(name)
+    if not names or (element.text or "").strip() or len(names) != len(set(names)):
+        raise ValueError(f"{path}: <{tag}> must contain at least one <section>, no text of its own, and no duplicate")
+    return tuple(names)
+
+
 def read_reads(path: Path, root: ET.Element) -> tuple[ReadEntry, ...]:
     """Read <reads><read><path/><when/></read>...</reads>: the files that the body tells the reader to read."""
     reads = root.find("reads")
@@ -199,14 +236,18 @@ def read_reads(path: Path, root: ET.Element) -> tuple[ReadEntry, ...]:
         feature = element.attrib.get("feature", "")
         if any(not FEATURE_NAME_PATTERN.fullmatch(name) for name in split_features(feature)):
             raise ValueError(f"{path}: invalid feature name {feature!r}")
-        values = read_text_elements(path, element, {"path", "when"}, set(), set())
+        values = read_text_elements(path, element, {"path", "when"}, {"sections", "skip"}, {"sections", "skip"})
+        sections, skipped = read_section_names(path, element, "sections"), read_section_names(path, element, "skip")
+        if sections and skipped:
+            raise ValueError(f"{path}: <read> may have <sections> or <skip>, not both: {values['path']}")
+        read_range: ReadRange = OnlySections(sections) if sections else SkipSections(skipped) if skipped else WholeFile()
         if not values["path"].startswith(READ_PREFIXES) or any(c.isspace() for c in values["path"]):
             raise ValueError(f"{path}: <read><path> must start with {' or '.join(READ_PREFIXES)} and have no whitespace: {values['path']!r}")
         if values["path"].startswith(NOT_READ_PREFIXES):
             raise ValueError(f"{path}: <read><path> must not be an agent or a script (they are launched, not read): {values['path']}")
         if not values["when"] or "\n" in values["when"] or "|" in values["when"]:
             raise ValueError(f"{path}: <read><when> must be non-empty, use one line, and not contain '|': {values['path']}")
-        entries.append(ReadEntry(values["path"], values["when"], feature))
+        entries.append(ReadEntry(values["path"], values["when"], feature, read_range))
     paths = [entry.path for entry in entries]
     if len(paths) != len(set(paths)):
         raise ValueError(f"{path}: duplicate <read><path> in <reads>")
@@ -335,6 +376,47 @@ def load_documents(root: Path, reader: Callable[[Path], DocumentT], kind: str, r
     return documents
 
 
+@dataclass(frozen=True)
+class Heading:
+    line: int  # counted from 1
+    depth: int
+    text: str
+
+
+def outside_code_blocks(lines: list[str]) -> list[bool]:
+    """For each line, whether it is neither a fence of a code block (``` or ~~~) nor inside one."""
+    outside: list[bool] = []
+    in_block = False
+    for line in lines:
+        fence = line.lstrip().startswith(("```", "~~~"))
+        if fence:
+            in_block = not in_block
+        outside.append(not fence and not in_block)
+    return outside
+
+
+def markdown_headings(lines: list[str]) -> list[Heading]:
+    """The Markdown headings outside code blocks, top to bottom. The one way to read headings: the 検問 resolves <sections>・<skip> with it too."""
+    return [Heading(number, len(found.group(1)), found.group(2).strip())
+            for number, (line, outside) in enumerate(zip(lines, outside_code_blocks(lines)), start=1)
+            if outside and (found := re.match(r"^(#{1,6}) (.+)$", line))]
+
+
+def check_read_sections(documents: list[Document], registry: dict[str, Document]) -> None:
+    """Stop when a <sections> or <skip> of a <read> names a heading that the source of the file to read does not have.
+    The read check of the 検問 resolves the names to lines of the generated file, and a wrong name would make it unable to check the row.
+    A row that points outside the registry (a file of a repository or of data) cannot be checked here and is left to the 検問."""
+    for item in documents:
+        for entry in item.reads:
+            target = registry.get(entry.path)
+            if isinstance(entry.range, WholeFile) or target is None:
+                continue
+            headings = {heading.text for heading in markdown_headings(target.body.splitlines())}
+            missing = [name for name in entry.range.headings if name not in headings]
+            if missing:
+                raise ValueError(f"{item.source}: <read> of {entry.path} names headings that the file does not have: {', '.join(missing)}")
+
+
 def build_registry(documents: list[Document]) -> dict[str, Document]:
     """Name each document that a reading table can point to by the path that the table writes."""
     return {document_path(item): item for item in documents}
@@ -386,15 +468,26 @@ def required_reads(item: Document, registry: dict[str, Document]) -> list[ReadEn
     """The closure of the files to always read: the rows of the item's reading table whose condition starts with 必ず, then, recursively, only the 必ず rows of the files they name.
     A path is followed once, so a cycle ends. The item itself is not in the result.
     The rows of a file that only a conditional row names are left out, because they apply only when that condition holds."""
+    rows: dict[str, ReadEntry] = {}
+    for entry in required_read_rows(item, registry):
+        rows.setdefault(entry.path, entry)
+    return list(rows.values())
+
+
+def required_read_rows(item: Document, registry: dict[str, Document]) -> list[ReadEntry]:
+    """Every 必ず row of the closure that `required_reads` computes, keeping a second row for a path that another file also names.
+    A path is followed once, so a cycle ends. The read check of the 検問 joins the ranges (<sections>・<skip>) of the rows of one path."""
     rows: list[ReadEntry] = []
-    seen = {document_path(item)}
+    followed = {document_path(item)}
     pending = [entry for entry in item.reads if entry.when.startswith(REQUIRED_PREFIX)]
     while pending:
         entry = pending.pop(0)
-        if entry.path in seen:
+        if entry.path == document_path(item):
             continue
-        seen.add(entry.path)
         rows.append(entry)
+        if entry.path in followed:
+            continue
+        followed.add(entry.path)
         target = registry.get(entry.path)
         if target is not None:
             pending += [sub for sub in target.reads if sub.when.startswith(REQUIRED_PREFIX)]
@@ -730,6 +823,7 @@ def main() -> int:
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
         all_documents: list[Document] = [*skills, *agents, *rules, *commands]
+        check_read_sections(all_documents, build_registry([*skills, *rules, *commands]))
         known = set().union(*(features_in(item) for item in all_documents))
         off = read_feature_switches(claude_dir, known)
         pairing = CodexPairing.read(home)
