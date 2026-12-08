@@ -3,7 +3,7 @@
 仕様
 - 目的: hook の入力の欄の名前(`tool_name`・`tool_input`・`hook_event_name`・`last_assistant_message` など)を読む所を、このファイルだけにする。
   Claude Code の更新で欄の名前が変わったとき、直す所を1か所にし、直し漏れた欄が黙って無いものとして扱われるのを防ぐ(規約 `スクリプトのコード` の「型」)
-- 入力: hook の入力の dict。出力: 拒みの入力・判定の入力(警察官の返事か `大佐`・`兵士` の最後の報告。読まずに終えるものは `None`)・コンパクションの入力(読まずに終えるものは `None`)
+- 入力: hook の入力の dict。Agent は `subagent_type` と `prompt`、SendMessage は `to` と `message` を読む(prompt と message は、警察官への依頼を読み残しの検査が読むため)。出力: 拒みの入力・判定の入力(警察官の返事か `大佐`・`兵士` の最後の報告。読まずに終えるものは `None`)・コンパクションの入力(読まずに終えるものは `None`)
 - 読めなかったとき: `入力のreadError`。入口の流れが、拒まずに通して、遡る材料(種類 `入力が読めない`)に書く。
   auto mode の SubagentStop のように、`last_assistant_message` の欄が無いのは正常なので、読めなかったことにせず `None` を返す
   (同じ返事を SubagentHandback の PostToolUse で拾っているため)。SubagentHandback の PostToolUse で `tool_input.message` が無いのは、形が崩れたので `入力のreadError`
@@ -18,11 +18,13 @@ from 体 import 入力のreadError, 入力の体の欄, 判定の入口が読む
 @dataclass(frozen=True)
 class エージェントの起動:
     型: str | None  # subagent_type。無ければ None
+    依頼文: str | None  # prompt。警察官への依頼の「役:」「作業フォルダ:」を読み残しの検査が読む
 
 
 @dataclass(frozen=True)
 class メッセージの送信:
     宛先: str | None  # to(agentId)。無ければ None
+    本文: str | None  # message。警察官へ依頼を送り直すときの本文を、読み残しの検査が読む
 
 
 @dataclass(frozen=True)
@@ -88,9 +90,9 @@ def parse道具の呼び出し(道具: str, 引数の欄: object) -> 道具の�
     if not isinstance(引数の欄, dict):
         raise 入力のreadError("tool_input が無いか、オブジェクトでない")
     if 道具 == "Agent":
-        return エージェントの起動(文字列か空の欄(引数の欄, "subagent_type"))
+        return エージェントの起動(文字列か空の欄(引数の欄, "subagent_type"), 文字列か空の欄(引数の欄, "prompt"))
     if 道具 == "SendMessage":
-        return メッセージの送信(文字列か空の欄(引数の欄, "to"))
+        return メッセージの送信(文字列か空の欄(引数の欄, "to"), 文字列か空の欄(引数の欄, "message"))
     コマンド = 文字列か空の欄(引数の欄, "command")
     if コマンド is None:
         raise 入力のreadError("tool_input.command が無い")

@@ -183,3 +183,15 @@ def find起動した体(付帯: 付帯情報, トランスクリプト: Path | N
             return 体(親の鍵, 型, 分かる深さ(深さの値))
         case 付帯情報が読めない(理由=理由):
             return 素性が分からない体(理由)
+
+
+def 警察官へ送るか(欄: 入力の体の欄, 宛先: str | None) -> bool:
+    """SendMessage の宛先(agentId)の付帯情報のファイルの型が、警察官か。宛先が無いか、パスに使えない形か、付帯情報が読めなければ False"""
+    if 宛先 is None:
+        return False
+    try:
+        宛先の鍵 = 体の鍵(欄.鍵.セッション, 宛先)
+    except 入力のreadError:
+        return False
+    付帯 = read付帯情報(欄.トランスクリプト, 宛先の鍵)
+    return isinstance(付帯, 付帯情報) and 付帯.型 == 警察官の型
