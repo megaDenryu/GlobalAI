@@ -88,7 +88,7 @@ class 素性が分からない体:
 @dataclass(frozen=True)
 class 入力の体の欄:
     鍵: 体の鍵
-    型: str
+    型: str  # agent_type が空文字の体(コンパクションの要約を作る内部のサブエージェントなど)は、読めた入力として、検問に関わらない型 "" で運ぶ
     トランスクリプト: Path | None
 
     @classmethod
@@ -102,7 +102,7 @@ class 入力の体の欄:
         if エージェント is None:
             return cls(体の鍵(セッション, メインの名前), メインの名前, パス)
         型 = 入力.get("agent_type")
-        if not isinstance(エージェント, str) or not isinstance(型, str) or not 型:
+        if not isinstance(エージェント, str) or not isinstance(型, str):
             raise 入力のreadError("agent_id があるのに agent_type が無いか、文字列でない")
         return cls(体の鍵(セッション, エージェント), 型, パス)
 
