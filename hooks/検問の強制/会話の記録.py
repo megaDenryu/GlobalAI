@@ -36,7 +36,8 @@ from 行の区間 import 行の区間
 
 
 def to比べるパス(パス: str) -> 比べるパス:
-    return 比べるパス(os.path.normcase(os.path.abspath(Path(パス).expanduser())))
+    """必ず読む側も読んだ側も、この1つの関数で比べる形にする(シンボリックリンク・ジャンクションを解決し、区切りと大文字小文字をそろえる)"""
+    return 比べるパス(os.path.normcase(str(Path(パス).expanduser().resolve(strict=False))))
 
 
 @dataclass(frozen=True)
