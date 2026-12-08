@@ -265,7 +265,7 @@ claude-dir = "~/.claude-personal"
 
 ## 機能の目印(feature)
 
-特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は、`codex`(Codexに関わるもの全部)と `agy`(agy = Antigravity CLI に関わるもの全部)と `opencode`(opencode2 に関わるもの全部。スキル `opencode2の使い方` と、opencodeのエージェント)の3つである。`GlobalClaudeSetting` から agy に関わる文書(コマンド・スクリプト・スキル・規約)を移すときは、`agy` の目印を付ける。
+特定の機能に関わる部分を、PCごとに、まとめてオンかオフにできる。今ある目印は、`codex`(Codexに関わるもの全部)と `agy`(agy = Antigravity CLI に関わるもの全部)と `opencode`(opencode2 に関わるもの全部。スキル `opencode2の使い方` と、opencodeのエージェント)と `vm`(Muse の VM の中だけで当てる例外。規約 `VMで作業するとき`)の4つである。`vm` は既定がオンなので、VM 以外の設定フォルダでは必ず `vm = false` を書く。Muse の VM の設定フォルダでのみオンにする。`GlobalClaudeSetting` から agy に関わる文書(コマンド・スクリプト・スキル・規約)を移すときは、`agy` の目印を付ける。
 
 目印は、`agy,codex` のように、カンマで区切って複数書ける。複数書いたときは、全部がオンのときだけ生成する(例: `外部CLIによるレビュー`)。
 
