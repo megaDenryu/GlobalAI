@@ -17,10 +17,11 @@
 - 呼び出し側との約束: PostToolUse の matcher は `SubagentHandback`、もう1つは SubagentStop(matcher 無し)。標準入力は hook の入力の JSON
   (`session_id`・`agent_id`・`agent_type`・`transcript_path`、PostToolUse では `tool_input.message`、SubagentStop では `last_assistant_message`)。
   標準出力は何も出さない。終了コードは常に0。`last_assistant_message` の欄が無い SubagentStop の入力は、判定を拾わずに終える。
-  SubagentHandback の PostToolUse が来たセッション(auto mode)には目印(合格のフォルダーの `セッション.報告を返す呼び出しがある`)を置き、目印のあるセッションの
-  SubagentStop は読まない。返事は SubagentHandback で拾っているうえ、体が報告を返した後に短いまとめの文を書いて止まると、その文が `last_assistant_message` に
-  入り、同じ返事を2回数えるか、検問の行の無い文で報告の検問の行のファイルを上書きするためである(2026-12-08 に、合格の行を書いた大佐の報告が、8秒後の
-  まとめの文で `行が無い` に上書きされた)。SubagentHandback は同じ体の SubagentStop より先に来るので、セッションの最初の体でも目印が先に置かれる
+  SubagentHandback の PostToolUse で返事をした体には目印(合格のフォルダーの `<agent_id>.報告を返した`)を置き、目印のある体の SubagentStop は読まない。
+  返事は SubagentHandback で拾っているうえ、体が報告を返した後に起こされて短いまとめの文を書いて止まると、その文が `last_assistant_message` に入り、
+  同じ返事を2回数えるか、検問の行の無い文で報告の検問の行のファイルを上書きするためである(2026-12-08 に、合格の行を書いた大佐の報告が、8秒後の
+  まとめの文で `行が無い` に上書きされた)。目印を体ごとにするのは、報告を返さずに止まった体と、報告を返す呼び出しの無い動作の体の文を、今までどおり読むためである。
+  同じ体の中では、SubagentHandback の PostToolUse がその体の SubagentStop より先に来る
 - 付帯情報のファイル(Claude Code が子ごとに書く `agent-<agent_id>.meta.json`)は公式の説明に無い形である。警察官の付帯情報が読めないときは、
   拒まずに通す側へ倒す。そのセッションに目印(合格のフォルダーの `セッション.付帯情報が読めない`)を置き、拒みの入口がそのセッションの全部の体を通す。
   同じ体につき1回だけ、遡る材料(種類 `付帯情報が読めない`)に書く。読めなかった回数は、この行数で数えられる
