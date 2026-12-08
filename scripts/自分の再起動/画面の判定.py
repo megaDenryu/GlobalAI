@@ -12,9 +12,9 @@
   - 終わる前の確認: バックグラウンドの作業が動いているときに `/exit` を送ると、`Background work is running`・
     `The following will stop when you exit:` の後に、止まる作業が1行に1つずつ書かれ(シェルは `shell · <説明>`)、
     `1. Exit and stop tasks`・`2. Move to background and exit`・`3. Stay` のメニューが出て、`Enter to confirm · Esc to cancel` の行で終わる。
-    行の頭の種類(`shell ·`・`subagent ·`)で分ける。`subagent ·` の行が1つでもあれば「サブエージェントもある」(止めるとサブエージェントの
-    作業が壊れる)。選ばれているのが1(`Exit and stop tasks`)でなければ「知らない確認」。1が選ばれていて、全部がシェルなら「止めてよい作業だけ」、
-    ほかの種類の行(cron など。道具が知らない種類)があれば「知らない作業もある」で、止めてよいかは再起動係が一覧を読んで決める
+    行の頭の種類(`shell ·`・`scheduled task ·`・`subagent ·`)で分ける。`scheduled task ·` は cron やセッションの目覚まし(決まった時刻にセッションへ入力を送る予約)で、予定が cron の式(`7,37 * * * *`)でも読める言葉(`every 2 hours at :43`)でも頭は同じであり、`/exit` で消えるだけなので、シェルと同じく止めてよい作業に数える。`subagent ·` の行が1つでもあれば「サブエージェントもある」(止めるとサブエージェントの
+    作業が壊れる)。選ばれているのが1(`Exit and stop tasks`)でなければ「知らない確認」。1が選ばれていて、全部がシェルか予約なら「止めてよい作業だけ」、
+    ほかの種類の行(道具が知らない種類)があれば「知らない作業もある」で、止めてよいかは再起動係が一覧を読んで決める
   - シェルの入力待ち: 一番下の行が PowerShell の入力待ちである。既定の形は `PS <フォルダー>>` で、プロンプトを替えた PowerShell では、ドライブから
     始まるフォルダーで始まり `>` で終わる行になる(2026-12-07 の試しのタブでは `C:\\devs\\Blitzdrache0_build [(f3a711f...)]>` だった)。
     Claude Code が終わると、`Resume this session with:` と戻るコマンドの行の後に、この行が出る。ほかのシェル(bash・zsh)の入力待ちは知らない画面になる
@@ -125,7 +125,7 @@ def 終わる前の確認を判定する(行List: list[str]) -> 画面Kind:
         return 画面Kind.終わる前の確認でサブエージェントもある
     if not any(行.lstrip().startswith("❯") and "Exit and stop tasks" in 行 for 行 in 行List):
         return 画面Kind.知らない確認  # 1 が選ばれていないと、Enter でほかの選択(Move to background など)を決めてしまう
-    if all(作業.startswith("shell ·") for 作業 in 作業List):
+    if all(作業.startswith(("shell ·", "scheduled task ·")) for 作業 in 作業List):
         return 画面Kind.終わる前の確認で止めてよい作業だけ
     return 画面Kind.終わる前の確認で知らない作業もある
 
