@@ -157,14 +157,14 @@ def 要求の本文を作る(出現: 語の出現, 応答の全文: str, 全文�
     ]
 
 
-def 送る(本文: dict, キー: str) -> dict:
+def 送る(本文: dict, キー: str, 待つ秒: float = 20) -> dict:
     要求 = urllib.request.Request(
         接続先,
         data=json.dumps(本文).encode("utf-8"),
         headers={"Authorization": f"Bearer {キー}", "Content-Type": "application/json"},
     )
     try:
-        with urllib.request.urlopen(要求, timeout=20) as 応答:
+        with urllib.request.urlopen(要求, timeout=待つ秒) as 応答:
             return json.loads(応答.read().decode("utf-8"))["answers"]
     except urllib.error.HTTPError as 誤り:
         # 返事の本文に、Jev が要求を拒んだ理由が書かれる。本文が無いと、後から原因を特定できない(2026-11-26 の HTTP 400)
