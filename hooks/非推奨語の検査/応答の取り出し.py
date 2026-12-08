@@ -89,12 +89,23 @@ def 記録の行List(hookの入力: dict) -> list[dict]:
     return 会話の記録を読む(Path(記録のパス))
 
 
+def 回を終えた行か(行: dict) -> bool:
+    return 行.get("type") == "assistant" and not 行.get("isSidechain") and 行.get("message", {}).get("stop_reason") in ("end_turn", "stop_sequence")
+
+
 def 回を始めた相手を読む(hookの入力: dict) -> str | None:
-    """直前の回を始めた user の行の `origin.kind` を返す。記録が無いか、欄が無いか null なら None"""
+    """直前の回を始めた user の行の `origin.kind` を返す。記録が無いか、欄が無いか null なら None。
+
+    回の始まりは、前の回を終えた assistant の行の後の、最初の user の行(ツールの結果でないもの)である。オーナーの発言の後に
+    スキルの本文や貼った画像の行が続いても、始まりの行で決まる。今の回の最後の assistant の行は、user の行より後にあるので数えない
+    """
+    始まり = None
     for 行 in reversed(記録の行List(hookの入力)):
         if 回を始めた行の文(行) is not None:
-            return 相手の種類(行)
-    return None
+            始まり = 行
+        elif 始まり is not None and 回を終えた行か(行):
+            break
+    return 相手の種類(始まり) if 始まり is not None else None
 
 
 def 直前のオーナーの発言を読む(hookの入力: dict) -> str:
