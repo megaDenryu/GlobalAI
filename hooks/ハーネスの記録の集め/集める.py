@@ -6,6 +6,8 @@
   メインセッションが普段見る GitHub の issue へ、エージェントを通さずに機械で書き込む。規約 `メインセッションの仕事` の
   「仕様と自己改善の仕組み」の2「測るもの・残す所」の、問題に気付いた後で原因へ遡る材料を受け持つ(GlobalAI issue #18)
 - 受け持つ範囲: `~/.claude/ハーネスの記録/<部品の名前>/<日付>.jsonl` の行と、登録すべき hook が設定に無いこと。
+  設定フォルダの `globalai-features.toml` で目印 `vm` がオンのとき(端末アプリ Orca が無い Muse の VM。書いていなければオン。生成器と同じ)は、`自分のコンパクション` の hook を
+  登録すべきものに数えない(規約 `VMで作業するとき` の「端末アプリ前提のスキルは使わない」が、この環境では自分のコンパクションを使わないと定めているため。数えると、意図して登録しない hook が毎回「登録されていない」と記録され、issue のノイズになる)
   判断の材料(影の判定など)とリポジトリの道具の記録は受け持たない。例外は検問の強制の件数で、`検問の件数.py` が日ごとに数えて
   `~/.claude/検問の強制/件数.json` に残す(期限の外に残す材料。issue には出さない)。`--検問の件数` で、更新してから直近14日の表を出す
 - 入力の形(部品が書く形。部品は同じフォルダーの `遡る材料.py` で書く。形を変えるときは、あちらとこちらを同じ PR で直す): 1行1件の JSON。`時刻`・`部品`・`種類`(例外の型の名前など、同じ原因をまとめる短い名前)・
@@ -39,6 +41,7 @@ import platform
 import re
 import subprocess
 import sys
+import tomllib
 import traceback
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -61,6 +64,7 @@ import 遡る材料
                   "hooks/ハーネスの変更の知らせ/入口.py", "hooks/ハーネスの記録の集め/入口.py",
                   "hooks/自分のコンパクション/合図の入口.py", "hooks/自分のコンパクション/コンテキストの入口.py",
                   "hooks/検問の強制/拒みの入口.py", "hooks/検問の強制/判定の入口.py", "hooks/検問の強制/コンパクションの入口.py"]
+VMで登録しなくてよい_hook接頭辞 = "hooks/自分のコンパクション/"
 次にすること = ("本文(例外の文と相手の返事)を読み、原因がこちらの要求かコードにあるなら、その部品を直してこの issue を閉じる。"
               "型の誤り(None の属性を読んだ・型の合わない引数を渡したなど)で起きた例外なら、型の検査(`tools/型の検査.py`)で"
               "なぜ見つからなかったかも見て、`pyproject.toml` の [tool.mypy] を厳しくすれば防げたなら、同じ PR で厳しくする。"
@@ -116,11 +120,29 @@ def 状態を書く(状態: dict) -> None:
     一時.replace(状態のファイル)
 
 
+def VMの設定フォルダか(設定フォルダ: Path) -> bool:
+    """設定フォルダの globalai-features.toml で、目印 `vm` がオンか。生成器と同じく、ファイルや書き込みが無ければオンとする(README の「機能の目印」)。
+    TOML として読めないときだけ、VM でないものとして扱う(登録の抜けを見逃さない側へ倒す。生成器はこのとき生成を止めるので、人が気付く)"""
+    try:
+        return tomllib.loads((設定フォルダ / "globalai-features.toml").read_text(encoding="utf-8-sig")).get("vm", True) is not False
+    except FileNotFoundError:
+        return True
+    except (OSError, ValueError):
+        return False
+
+
+def 登録すべき_hookList(設定フォルダ: Path) -> list[str]:
+    if VMの設定フォルダか(設定フォルダ):
+        return [h for h in 登録すべき_hook if not h.startswith(VMで登録しなくてよい_hook接頭辞)]
+    return 登録すべき_hook
+
+
 def 登録の抜けを書く(状態: dict, 書き込まない: bool) -> None:
     """登録すべき hook が設定に無ければ、抜けの組が前回と変わったときだけ1行書く(毎回同じ行を書かない)"""
-    設定 = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude") / "settings.json"
+    設定フォルダ = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
+    設定 = 設定フォルダ / "settings.json"
     中身 = 設定.read_text(encoding="utf-8").replace("\\\\", "/").replace("\\", "/") if 設定.is_file() else ""
-    抜け = [h for h in 登録すべき_hook if h not in 中身]
+    抜け = [h for h in 登録すべき_hookList(設定フォルダ) if h not in 中身]
     if 書き込まない:
         print(f"登録の抜け: {抜け}")
         return
