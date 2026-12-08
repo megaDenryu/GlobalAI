@@ -335,6 +335,26 @@ def load_documents(root: Path, reader: Callable[[Path], DocumentT], kind: str, r
     return documents
 
 
+def build_registry(documents: list[Document]) -> dict[str, Document]:
+    """Name each document that a reading table can point to by the path that the table writes."""
+    return {document_path(item): item for item in documents}
+
+
+def load_sources(global_root: Path) -> tuple[list[Skill], list[Agent], list[Rule], list[Command]]:
+    """Read the source documents of GlobalAI. The agents that borrow the body of a rule get the rule's body and reading-table rows."""
+    skills = load_documents(global_root / "skills", read_skill, "skill", required=True, folder_file="SKILL.md")
+    agents = load_documents(global_root / "agents", read_agent, "agent", required=False)
+    rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
+    agents = attach_rule_bodies(agents, rules)
+    commands = load_documents(global_root / "commands", read_command, "command", required=False)
+    return skills, agents, rules, commands
+
+
+def localize(text: str, prefix: str, global_root: Path) -> str:
+    """Write the paths that the documents name (~/.claude/... and {GlobalAI}/...) as this PC's real directories."""
+    return text.replace(HOME_PREFIX, prefix).replace(GLOBALAI_PREFIX, global_root.as_posix() + "/")
+
+
 def document_path(item: Document) -> str:
     if isinstance(item, Skill):
         return f"{HOME_PREFIX}skills/{item.name}/SKILL.md"
@@ -359,6 +379,25 @@ def expand_reads(item: Document, registry: dict[str, Document]) -> list[tuple[Re
         target = registry.get(entry.path)
         if target is not None:
             pending += [(sub, target.name) for sub in target.reads]
+    return rows
+
+
+def required_reads(item: Document, registry: dict[str, Document]) -> list[ReadEntry]:
+    """The closure of the files to always read: the rows of the item's reading table whose condition starts with 必ず, then, recursively, only the 必ず rows of the files they name.
+    A path is followed once, so a cycle ends. The item itself is not in the result.
+    The rows of a file that only a conditional row names are left out, because they apply only when that condition holds."""
+    rows: list[ReadEntry] = []
+    seen = {document_path(item)}
+    pending = [entry for entry in item.reads if entry.when.startswith(REQUIRED_PREFIX)]
+    while pending:
+        entry = pending.pop(0)
+        if entry.path in seen:
+            continue
+        seen.add(entry.path)
+        rows.append(entry)
+        target = registry.get(entry.path)
+        if target is not None:
+            pending += [sub for sub in target.reads if sub.when.startswith(REQUIRED_PREFIX)]
     return rows
 
 
@@ -432,10 +471,10 @@ def short_read_name(path: str) -> str:
 
 
 def agent_map_rows(agents: list[Agent], registry: dict[str, Document]) -> list[AgentMapRow]:
-    """One row per agent that this PC generates. The files to always read are the rows of the agent's reading table whose condition starts with 必ず, via rows included."""
+    """One row per agent that this PC generates. The files to always read are the closure of its 必ず rows (`required_reads`)."""
     rows = []
     for agent in agents:
-        required = tuple(short_read_name(entry.path) for entry, _ in expand_reads(agent, registry) if entry.when.startswith(REQUIRED_PREFIX))
+        required = tuple(short_read_name(entry.path) for entry in required_reads(agent, registry))
         omits_claude_md = agent.claude_fields.get("omitClaudeMd") == "true"
         rows.append(AgentMapRow(agent.name, omits_claude_md, agent.claude_fields.get("tools"), required))
     return rows
@@ -569,17 +608,14 @@ def planned_files(
     The opencode agents are planned only for the config directory paired with opencode (`opencode_agents_root`), and not when the opencode feature is off."""
     prefix = display_prefix(home, claude_dir)
 
-    def localize(text: str) -> str:
-        return text.replace(HOME_PREFIX, prefix).replace(GLOBALAI_PREFIX, global_root.as_posix() + "/")
-
     files: list[Output] = []
     documents: list[Document] = [*skills, *rules, *commands]
-    registry: dict[str, Document] = {document_path(item): item for item in documents}
+    registry = build_registry(documents)
     insertions = {AGENT_MAP_NAME: render_agent_map(agent_map_rows(agents, registry))}
 
     def text_output(path: Path, text: str) -> Output:
         check_no_target_markers(text, str(path))
-        return Output(path, localize(fill_insertions(text, insertions, str(path))), path)
+        return Output(path, localize(fill_insertions(text, insertions, str(path)), prefix, global_root), path)
 
     for skill_root in skill_roots:
         for skill in skills:
@@ -690,11 +726,7 @@ def main() -> int:
 
     global_root = Path(__file__).resolve().parents[1]
     try:
-        skills = load_documents(global_root / "skills", read_skill, "skill", required=True, folder_file="SKILL.md")
-        agents = load_documents(global_root / "agents", read_agent, "agent", required=False)
-        rules = load_documents(global_root / "rules", read_rule, "rule", required=False)
-        agents = attach_rule_bodies(agents, rules)
-        commands = load_documents(global_root / "commands", read_command, "command", required=False)
+        skills, agents, rules, commands = load_sources(global_root)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
         all_documents: list[Document] = [*skills, *agents, *rules, *commands]
