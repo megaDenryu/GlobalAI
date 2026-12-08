@@ -159,4 +159,4 @@ def 表の文(状態: 件数の状態, 今日: date) -> str:
 
 def 検問の件数を表示する() -> None:
     print(表の文(更新する(), date.today()))
-    print(f"\n日ごとの件数: {件数のファイル}(更新時刻 {datetime.now().isoformat(timespec='seconds')})")
+    print("\n日ごとの件数: ~/.claude/検問の強制/件数.json")
