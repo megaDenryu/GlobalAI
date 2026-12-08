@@ -4,16 +4,22 @@
 - 目的: 規約を読まずに動く体を止める(規約 `チームの決まり` の節「規約を読むことと検問」と、設計書 `hooks/検問の強制/設計書.md` の判断3・5・7・8・12)。
   オーナーの原文(2026-12-08): 「大佐を呼ぶコマンドを実行した瞬間ですね。ここで検問が入ってだめだったら大佐は起動されないみたいな。」
   「大佐が兵士を起動するときも同じ警察官は挟みたい。将軍と同様に、最初の1回だけでいい。」
-- 受け持つ範囲: 検問を課す体(メインセッションと、深さが2以下の型 `大佐` と型 `兵士`)の、下の表の呼び出しだけ。合格のファイル(判定の入口が書く)があれば通す
-  - Agent: `subagent_type` が `警察官` なら通す。ほかと、`subagent_type` が無いときは拒む
+- 受け持つ範囲: 検問を課す体(メインセッションと、深さが2以下の型 `大佐` と型 `兵士`)の、オーナーが頼んだ作業の瞬間(体を動かす・書く・コミットする)だけ。
+  質問への答えと調べは、合格の前でも止めない(規約 `チームの決まり` の節「規約を読むことと検問」)。合格のファイル(判定の入口が書く)があれば通す
+  - Agent: 書く道具を持つ体の起動を拒む。型 `警察官` と、読み取り専任の体の起動は通す。`subagent_type` が無いときは、組み込みの general-purpose(全部の道具を持つ)になるので拒む。
+    読み取り専任の体は、定義の `tools` の欄に Write・Edit・MultiEdit・NotebookEdit も Agent も無い体と、組み込みの Explore・Plan・claude-code-guide・web-fetch。
+    見分け方は `定義の道具.py` の仕様にある(リポジトリの定義を先に、次に設定フォルダの定義を読む。定義が読めないときは拒まない)
   - SendMessage: 相手(`to` の agentId)の付帯情報のファイルの型が `警察官` なら通す。ほかと、相手が分からないときは拒む
   - Write・Edit・MultiEdit・NotebookEdit: 拒む
   - Bash・PowerShell: git のコミットと push・`gh pr` の create/merge/comment/edit・`gh issue` の create/comment/close/edit・
     `gh api` の書き込み(GET 以外のメソッドか、`-f`・`-F`・`--field`・`--raw-field`・`--input`)の形だけ拒む。`git -C <パス>` のような前置きがあっても拒む。
     文字列の解析で書き込みを全部は拾わず、目的は読み忘れを止めることなので、わざと抜ける体は止めない
-  - `mcp__` で始まる道具: 読むだけのものも含めて全部拒む
+  - `mcp__` で始まる道具は拒まない。MCP の道具の中には書き込みをするもの(ファイルの書き換え・メールの送信など)があるが、道具ごとに書くかを見分ける表を持たない。
+    これは仕様の穴であり、合格の前の体が MCP で書き込むのは止められない
   - ほかの道具(Read・Grep・Glob・ToolSearch・SubagentHandback・Monitor・TaskStop・Skill など)は、matcher に無いので hook が走らず、通る
-- 呼び出し側との約束: PreToolUse。matcher は `Agent|SendMessage|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell|mcp__.*`。標準入力は hook の入力の JSON。
+  - 測っていないこと: プラグインの名前空間の付いた型(`プラグイン:型`)と fork が、`agent_type` と Agent の `subagent_type` にどう出るか。
+    名前空間の付いた型は、検問を課す型に当たらない(通る)か、定義が読めない(Agent の起動で拒まない)側に倒れる
+- 呼び出し側との約束: PreToolUse。matcher は `Agent|SendMessage|Write|Edit|MultiEdit|NotebookEdit|Bash|PowerShell`(`mcp__` の道具は拒まないので、matcher に入れない)。標準入力は hook の入力の JSON。
   標準出力は、拒むときだけ `{"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny", "permissionDecisionReason": <理由>}}`(UTF-8)。
   通すときは何も出さない。終了コードは常に0(2は拒みとして扱われるので、例外でも2で終わらない)
 - 通す場合(止める側に倒さない。設計書の判断7・8):

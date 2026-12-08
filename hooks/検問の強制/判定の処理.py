@@ -4,6 +4,8 @@
 - 外とのやりとりと判断を分ける(規約 `スクリプトのコード`): `処置を決める` と `報告の処置を決める` は、読んだ値(付帯情報・合格のファイル・時刻)を引数で受け取り、
   ファイルを読み書きしない。読む所は `警察官の返事を処理する` と `報告を処理する` の前半、書く所は `処置を反映する` と `報告の処置を反映する`
 """
+import re
+import unicodedata
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -40,17 +42,26 @@ def 返事の行List(文: str) -> list[str]:
     return [行.strip() for 行 in 文.splitlines() if 行.strip()]
 
 
+def 判定の行を整える(行: str) -> str:
+    """装飾(`*`・`_`・`` ` ``・`#`・`>`・先頭の `-`)と、全角・半角の違いと、空白と、行末の句読点を除いて、書式の比べやすい形にする"""
+    整えた = unicodedata.normalize("NFKC", 行)
+    整えた = re.sub(r"[*_`~#>]", "", 整えた)
+    整えた = re.sub(r"\s+", "", 整えた).lstrip("-・•")
+    return 整えた.rstrip("。.、,!")
+
+
 def parse警察官の判定(文: str) -> 警察官の判定の結果:
     行List = 返事の行List(文)
     if not 行List:
         return "読めない"
-    if 行List[0] == "判定: 合格":
+    最初の行 = 判定の行を整える(行List[0])
+    if 最初の行 == "判定:合格":
         return "合格"
-    if 行List[0] == "判定: 不合格":
+    if 最初の行 == "判定:不合格":
         return "不合格"
-    if 行List[0] == "判定: 検問できない":
+    if 最初の行 == "判定:検問できない":
         return "検問できない"
-    return "質問" if 行List[0].startswith("質問:") else "読めない"
+    return "質問" if 最初の行.startswith("質問:") else "読めない"
 
 
 def 合格の判定にする(結果: 警察官の判定の結果) -> 合格の判定 | None:

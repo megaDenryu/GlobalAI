@@ -23,6 +23,8 @@
 import json
 import os
 import shutil
+import time
+import uuid
 from dataclasses import dataclass
 from datetime import date, datetime, timedelta
 from pathlib import Path
@@ -35,6 +37,8 @@ from 体 import 体, 体の鍵, 分かる深さ, 分からない深さ, 素性�
 判定の記録のバージョン = (0, 2)
 セッションのフォルダーを残す日数 = 7
 判定の記録を残す日数 = 30
+置き換えをやり直す回数 = 5
+置き換えをやり直す間隔 = 0.05  # 秒
 分からないと書く文字 = "分からない"
 セッション不明の名前 = "セッション不明"  # session_id がパスに使えない形のときの目印のフォルダー
 
@@ -188,10 +192,20 @@ class 検問の保存先:
         return self.合格のフォルダー / 鍵.セッション / f"{鍵.エージェント}.{末尾}"
 
     def 置き換えて書く(self, パス: Path, 欄: dict[str, object]) -> None:
+        """書きかけのファイルの名前は、書くたびに重ならない名前(プロセス番号と乱数)にする。Windows で、ほかのプロセスが置き換え先を開いているときの
+        PermissionError は、少し待ってやり直す"""
         self.セッションのフォルダーを用意する(パス.parent.name)
-        一時 = パス.with_name(パス.name + ".書きかけ")
+        一時 = パス.with_name(f"{パス.name}.{os.getpid()}.{uuid.uuid4().hex[:8]}.書きかけ")
         一時.write_text(json.dumps(欄, ensure_ascii=False), encoding="utf-8")
-        os.replace(一時, パス)
+        for 試行 in range(置き換えをやり直す回数):
+            try:
+                os.replace(一時, パス)
+                return
+            except PermissionError:
+                if 試行 == 置き換えをやり直す回数 - 1:
+                    一時.unlink(missing_ok=True)
+                    raise
+                time.sleep(置き換えをやり直す間隔)
 
     def 目印を置く(self, セッション: str, ファイル名: str) -> bool:
         フォルダー = self.セッションのフォルダーを用意する(セッション)
