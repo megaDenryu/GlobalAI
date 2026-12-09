@@ -1,0 +1,419 @@
+"""GitHub の Discussion 1つを短い間隔で読み、本文・コメント・返信の追加・変更・削除を、1件につき1行で標準出力へ出す。
+
+仕様
+- 目的: 2つの AI(PC 側の Claude Code と、VM 側の muze)が、1つの Discussion を連絡所にして、オーナーの書き込みとお互いの書き込みに
+  すぐ反応して会話できるようにする。オーナーの言葉(2026-12-09。Blitzdrache0 の Discussion #503):
+  「２人ともこのディスカッションを監視するプログラムを実行しメッセージ追加だけでなく削除や既存メッセージの変更も監視してイベント駆動
+  （もしくは短時間のプログラムによるポーリングを使った疑似イベント駆動）でリアルタイムに反応して会話するようにしてください。」
+- 受け持つ範囲: 引数で渡した Discussion 1つの、本文・全部のコメント・全部の返信。ほかの Discussion・issue・PR は見ない
+  (呼びかけの名前で頼む経路は `scripts/呼びかけの監視.py` が受け持つ。こちらは呼びかけの有無を問わず、全部の変化を出す)
+- 入力: gh api graphql(オーナーの認証)。出力: 出来事1件につき標準出力へ1行。形は
+  `[議論の監視] <追加|変更|削除> <本文|コメント|返信> <URL> by <書いた者> | <本文の先頭400文字(空白を詰めたもの)>`。
+  削除は、消える前に見ていた本文の先頭を出す
+- 自分の書き込みを出さない: `--自分の書き手 <文字列>` を渡すと、本文の最初の空でない行が `書き手: <その文字列>…` で始まる書き込み(行頭の引用の `>` は1段まで)の
+  出来事を出さない。自分の返事で自分が起こされないためである。2つの AI が同じ GitHub のアカウントで書くので、書いた者の login では見分けられない。
+  先頭の行で見分けるのは、GitHub への投稿の先頭に書き手を書く決まり(規約 `作業の進め方` の「GitHubへの投稿の規律」)があるためである。複数渡してよい。
+  渡す値は、その AI の書き手の行のうち、書き方が揺れない頭の部分にする(PC 側は `Claude Code`。規約の形は `書き手: Claude Code(親セッション)` で、
+  括弧の中は書く場面で変わるため)。空の文字列は全部の書き込みに当たるので受け付けない
+- 見分け方: 発言の ID と、本文の SHA-256 の先頭16文字の組。ID が前回の読みに無ければ追加、本文が変われば変更、ID が消えたか
+  `deletedAt` が入ったら削除とする(返信の付いたコメントを消すと、GitHub はコメントを消さずに `deletedAt` を入れて残す)
+- 状態: 見た発言の一覧を `~/.claude/議論の監視/<owner>_<repo>_<番号>/見た.json` に残す。止まっている間の変化も、走らせ直した最初の周で出る。
+  状態のファイルが無い最初の起動では、今ある発言を出さずに基準にし、件数を1行出す
+- 同じ PC の2つのセッションが同じ Discussion を見張ると、同じ書き込みに2つが反応するので、Discussion ごとに OS のファイルのロックを取り、
+  取れなければ終わる。別の PC(VM の muze)は、別の状態とロックを持つので、同じ Discussion を見張ってよい
+- 任せ方: 差分は ID と本文で決まるので、Python だけで行う。中身の意味は、出た行を読んだ AI が判断する
+- 間隔: 既定10秒(`--間隔 <秒>`。5以上)。GraphQL の上限は1時間に5000点で、1周は1点前後なので、2つの AI が10秒ごとに読んでも1時間に約720点で収まる
+- 取りこぼさない: コメントは100件ずつ全部の頁を読む。1つのコメントの返信が100件を超えたら、黙って切らずに失敗で終わる(`返信が多すぎるError`)
+- 一時的な誤り: `scripts/呼びかけの監視.py` の `一時的な誤りか` で判定し(HTTP 5xx・429・接続の誤り・90秒の時間切れ)、続いた時間が
+  `一時的な誤りで諦める秒`(300秒)に届くまでは黙ってやり直す。300秒にしたのは、`呼びかけの監視` が GitHub の一時的な失敗を約5分待つのと揃えるためで、
+  周の数でなく秒で持つのは、間隔を変えても待つ時間が変わらないようにするためである。それ以外の失敗と、300秒続いた一時的な誤りは、
+  遡る材料に書き、終わって知らせる(終了コード 4)
+- 遡る材料: 失敗で終わった回を、例外の跡とともに `hooks/ハーネスの記録の集め/遡る材料.py` で書く。集める役が GitHub の issue に書き込む。
+  載りうるものは、引数(リポジトリの名前・Discussion の番号・自分の書き手の文字列)と、例外の文の中の URL と gh の標準エラーである。本文は載らない
+- 状態の保存の形: `見た.json` は `{"保存の形の版": 1, "見た": {...}}`。一時ファイルに書いてから置き換えるので、書く途中で止まっても壊れない。
+  版が違うか読めないときは、止まらずに、そのことを1行出して基準を作り直す(作り直す前の変化は出ない)
+- 判断の材料の残す所: 出した出来事を `出来事.jsonl`(出した時刻・書き込みの時刻・種類・URL・本文の全文)に、`周.log` に起動・成功した周・終わった理由を
+  1行ずつ(`<時刻> <起動|周|終わった:理由>`)残す。読む者は、反応の遅れや取りこぼしを疑ったメインセッションである。
+  消す条件: 30日より古い行は、起動のたびに消す(読めない行は数えて1行出し、消す)
+- 良いの物差し: 書き込まれてから出来事が出るまでの時間(`出来事.jsonl` の出した時刻と書き込みの時刻の差。間隔の秒が上限の目安)と、
+  取りこぼし(変化があったのに出なかった)の数
+- 見つける者: 失敗は、終了コード 4 と出力の行で、走らせているメインセッションが毎回受け取る。遡る材料は、集める役がセッションの始まりに issue に書く。
+  反応の遅れと取りこぼしは、会話の相手(オーナーと相手の AI)が同じスレッドで指摘する
+- 改善の流れ: 指摘を受けたメインセッションは、`周.log` で、そのときに見張りが動いていたか(起動から終わったまでの間か、終わったから次の起動までの間か)を見て、
+  `出来事.jsonl` で、出来事が出たのに反応しなかったのかを見分ける。殺された処理と、道具の誤りで落ちた処理は「終わった」の行を残さないので、
+  その区間は、周の行が途切れてから次の起動の行までとして読む。止まっていたなら、道具か走らせ方(使うリポジトリの決まり)を直し、
+  出たのに反応しなかったなら、そのリポジトリの反応の決まりを直す。良くなったかは、同じ2つのログで、遅れ(書き込みの時刻との差)と取りこぼしの数を比べて見る
+- 2つの見張りの重なり: `呼びかけの監視` も Discussions を見るので、呼びかけの名前を付けた書き込みには両方が反応しうる。どちらが受け持つかは、使うリポジトリの決まりが決める
+- 終了コード: 0 は `--見つけたら終わる` で出来事を出して終わった。2 は引数が正しくない。3 は別のセッションがもう見張っている。4 は失敗で終わった。
+  これ以外(1)は、道具の誤りで落ちたことを示し、遡る材料に書かれる
+使い方: python 議論の監視.py <owner/repo> <Discussion の番号> [--自分の書き手 <文字列>]... [--間隔 <秒>] [--見つけたら終わる]
+--見つけたら終わる: 1周で出来事を1件以上出したら、終わる。Bash のバックグラウンドで走らせ、終わった知らせで起きるときに使う。起きたら同じコマンドで走らせ直す
+"""
+import hashlib
+import io
+import json
+import os
+import re
+import sys
+import time
+from dataclasses import dataclass
+from datetime import datetime, timedelta, timezone
+from enum import Enum
+from pathlib import Path
+from typing import NotRequired, TypedDict
+
+sys.path.append(str(Path(__file__).resolve().parent))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
+import 遡る材料  # noqa: E402
+from 呼びかけの監視 import gh, 一時的な誤りか  # noqa: E402
+
+遡る材料の書き手 = 遡る材料.部品の記録("議論の監視")
+
+既定の間隔の秒 = 10
+最小の間隔の秒 = 5
+本文の先頭の文字数 = 400
+返信の上限 = 100
+ログを残す日数 = 30
+一時的な誤りで諦める秒 = 300
+保存の形の版 = 1
+書き手の行 = re.compile(r"^(?:>[ \t]?)?書き手: (.*)$")
+
+問い = """query($o:String!,$n:String!,$number:Int!,$after:String){repository(owner:$o,name:$n){discussion(number:$number){
+  id url body createdAt lastEditedAt author{login}
+  comments(first:100,after:$after){pageInfo{hasNextPage endCursor} nodes{id url body createdAt lastEditedAt deletedAt author{login}
+    replies(first:100){totalCount nodes{id url body createdAt lastEditedAt deletedAt author{login}}}}}}}}"""
+
+
+class 発言の場所(Enum):
+    本文 = "本文"
+    コメント = "コメント"
+    返信 = "返信"
+
+
+class 出来事Kind(Enum):
+    追加 = "追加"
+    変更 = "変更"
+    削除 = "削除"
+
+
+@dataclass(frozen=True)
+class 発言:
+    """Discussion の本文・コメント・返信の1件。読んだ所で1回だけ作る。"""
+    id: str
+    場所: 発言の場所
+    url: str
+    本文: str
+    書いた者: str
+    書いた時刻: str  # 最後に書き直した時刻。書き直していなければ書いた時刻
+    消えたか: bool
+
+
+@dataclass(frozen=True)
+class 見た発言:
+    """前の周で見た発言の、差分を決めるのに要る分。状態のファイルに残す。"""
+    場所: 発言の場所
+    url: str
+    書いた者: str
+    本文の鍵: str
+    本文の先頭: str
+    自分のか: bool
+
+
+@dataclass(frozen=True)
+class 出来事:
+    種類: 出来事Kind
+    場所: 発言の場所
+    url: str
+    書いた者: str
+    本文: str
+    書いた時刻: str | None  # 削除では、消えた時刻が分からないので無い
+
+
+class 返信が多すぎるError(RuntimeError):
+    """1つのコメントの返信が、1回で読める件数を超えた。黙って切ると、超えた分の変化を取りこぼすので止める。"""
+
+
+class 見た発言の保存の形(TypedDict):
+    場所: str
+    url: str
+    書いた者: str
+    本文の鍵: str
+    本文の先頭: str
+    自分のか: bool
+
+
+class 書いた者の節(TypedDict):
+    login: str
+
+
+class 発言の節(TypedDict):
+    """GraphQL が返す本文・コメント・返信の1件。"""
+    id: str
+    url: str
+    body: NotRequired[str | None]
+    author: NotRequired[書いた者の節 | None]
+    createdAt: str
+    lastEditedAt: NotRequired[str | None]
+    deletedAt: NotRequired[str | None]
+
+
+def calc本文の鍵(本文: str) -> str:
+    return hashlib.sha256(本文.encode("utf-8")).hexdigest()[:16]
+
+
+def 自分の書き込みか(本文: str, 自分の書き手List: list[str]) -> bool:
+    """本文の最初の空でない行が `書き手: <自分の書き手のどれか>…` の形かを答える。行頭の引用の `>` は1段まで許す。
+    2段以上の引用は、ほかの者が自分の書き込みを引用して返したものなので、自分の書き込みとみなさない(`scripts/呼びかけの監視.py` と同じ見方)。"""
+    for 行 in 本文.splitlines():
+        if 行.strip():
+            合った = 書き手の行.match(行.lstrip())
+            return 合った is not None and any(合った.group(1).startswith(書き手) for 書き手 in 自分の書き手List)
+    return False
+
+
+def to見た発言(発: 発言, 自分の書き手List: list[str]) -> 見た発言:
+    return 見た発言(場所=発.場所, url=発.url, 書いた者=発.書いた者, 本文の鍵=calc本文の鍵(発.本文),
+                 本文の先頭=発.本文[:本文の先頭の文字数], 自分のか=自分の書き込みか(発.本文, 自分の書き手List))
+
+
+def calc出来事List(前: dict[str, 見た発言], 今の発言List: list[発言], 自分の書き手List: list[str]) -> tuple[list[出来事], dict[str, 見た発言]]:
+    """前の周に見た発言と今の発言から、出す出来事と次の周の状態を作る。外とやりとりせず、渡された値だけで決める。"""
+    出来事List: list[出来事] = []
+    次: dict[str, 見た発言] = {}
+    for 発 in 今の発言List:
+        if 発.消えたか:
+            continue
+        見た = to見た発言(発, 自分の書き手List)
+        次[発.id] = 見た
+        元 = 前.get(発.id)
+        if 見た.自分のか:
+            continue
+        if 元 is None:
+            出来事List.append(出来事(出来事Kind.追加, 発.場所, 発.url, 発.書いた者, 発.本文, 発.書いた時刻))
+        elif 元.本文の鍵 != 見た.本文の鍵:
+            出来事List.append(出来事(出来事Kind.変更, 発.場所, 発.url, 発.書いた者, 発.本文, 発.書いた時刻))
+    for id, 元 in 前.items():
+        if id not in 次 and not 元.自分のか:
+            出来事List.append(出来事(出来事Kind.削除, 元.場所, 元.url, 元.書いた者, 元.本文の先頭, None))
+    return 出来事List, 次
+
+
+def to行(出: 出来事) -> str:
+    return f"[議論の監視] {出.種類.value} {出.場所.value} {出.url} by {出.書いた者} | {' '.join(出.本文.split())[:本文の先頭の文字数]}"
+
+
+def to発言(節: 発言の節, 場所: 発言の場所) -> 発言:
+    """GraphQL の節を1件の発言へ読み替える。id・url が欠けていれば KeyError で止める(欠けたまま差分を取ると、取りこぼしになるため)。"""
+    者 = 節.get("author")
+    return 発言(id=節["id"], 場所=場所, url=節["url"], 本文=節.get("body") or "",
+              書いた者=者["login"] if 者 else "(消えた利用者)",
+              書いた時刻=節.get("lastEditedAt") or 節["createdAt"], 消えたか=節.get("deletedAt") is not None)
+
+
+def read発言List(リポジトリ: str, 番号: int) -> list[発言]:
+    owner, name = リポジトリ.split("/")
+    発言List: list[発言] = []
+    後: str | None = None
+    while True:
+        引数 = ["graphql", "-f", f"query={問い}", "-F", f"o={owner}", "-F", f"n={name}", "-F", f"number={番号}"]
+        if 後 is not None:
+            引数 += ["-F", f"after={後}"]
+        議論 = json.loads(gh(引数))["data"]["repository"]["discussion"]
+        if 議論 is None:
+            raise RuntimeError(f"{リポジトリ} に Discussion #{番号} が無い")
+        if 後 is None:
+            発言List.append(to発言(議論, 発言の場所.本文))
+        for コメント in 議論["comments"]["nodes"]:
+            発言List.append(to発言(コメント, 発言の場所.コメント))
+            返信 = コメント["replies"]
+            if 返信["totalCount"] > 返信の上限:
+                raise 返信が多すぎるError(f"{コメント['url']} の返信が {返信['totalCount']} 件あり、{返信の上限} 件までしか読めない")
+            発言List += [to発言(r, 発言の場所.返信) for r in 返信["nodes"]]
+        頁 = 議論["comments"]["pageInfo"]
+        if not 頁["hasNextPage"]:
+            return 発言List
+        後 = 頁["endCursor"]
+
+
+def read行の時刻(行: str) -> str | None:
+    """ログの1行の時刻を読む。`出来事.jsonl` の行は "時刻" の欄、`周.log` の行は先頭の20文字。読めなければ無い。"""
+    try:
+        時刻 = json.loads(行)["時刻"] if 行.startswith("{") else 行[:20]
+    except (ValueError, KeyError, TypeError):
+        return None
+    return 時刻 if isinstance(時刻, str) and len(時刻) == 20 and 時刻.endswith("Z") else None
+
+
+class 議論の見張り:
+    """Discussion 1つ分の状態・ロック・ログを持つ。"""
+
+    def __init__(self, リポジトリ: str, 番号: int, 自分の書き手List: list[str]) -> None:
+        self.リポジトリ = リポジトリ
+        self.番号 = 番号
+        self.自分の書き手List = 自分の書き手List
+        self.フォルダー = Path.home() / ".claude" / "議論の監視" / f"{リポジトリ.replace('/', '_')}_{番号}"
+        self.フォルダー.mkdir(parents=True, exist_ok=True)
+        self.状態のファイル = self.フォルダー / "見た.json"
+        self.出来事のログ = self.フォルダー / "出来事.jsonl"
+        self.周のログ = self.フォルダー / "周.log"
+        self.見た: dict[str, 見た発言] | None = self.read状態()
+
+    def read状態(self) -> dict[str, 見た発言] | None:
+        """見た発言を読む。ファイルが無ければ無い。版が違うか読めなければ、そのことを1行出して無いとする(基準を作り直す)。"""
+        if not self.状態のファイル.is_file():
+            return None
+        try:
+            全体 = json.loads(self.状態のファイル.read_text(encoding="utf-8"))
+            if 全体.get("保存の形の版") != 保存の形の版:
+                raise ValueError(f"保存の形の版が {全体.get('保存の形の版')} で、{保存の形の版} でない")
+            保存の形: dict[str, 見た発言の保存の形] = 全体["見た"]
+            return {id: 見た発言(場所=発言の場所(r["場所"]), url=r["url"], 書いた者=r["書いた者"], 本文の鍵=r["本文の鍵"],
+                              本文の先頭=r["本文の先頭"], 自分のか=r["自分のか"]) for id, r in 保存の形.items()}
+        except (ValueError, KeyError, AttributeError) as 誤り:
+            print(f"[議論の監視] 状態のファイルを読めないので、基準を作り直す(作り直す前の変化は出ない): {誤り}", flush=True)
+            return None
+
+    def write状態(self, 見た: dict[str, 見た発言]) -> None:
+        保存の形 = {id: {"場所": m.場所.value, "url": m.url, "書いた者": m.書いた者, "本文の鍵": m.本文の鍵,
+                   "本文の先頭": m.本文の先頭, "自分のか": m.自分のか} for id, m in 見た.items()}
+        一時 = self.状態のファイル.with_suffix(".json.tmp")
+        一時.write_text(json.dumps({"保存の形の版": 保存の形の版, "見た": 保存の形}, ensure_ascii=False), encoding="utf-8")
+        os.replace(一時, self.状態のファイル)
+
+    def write周のログ(self, 中身: str) -> None:
+        with open(self.周のログ, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {中身}\n")
+
+    def ロックを取る(self) -> bool:
+        self.ロックのファイル = open(self.フォルダー / "見張り中.lock", "a+")
+        try:
+            if sys.platform == "win32":
+                import msvcrt
+                msvcrt.locking(self.ロックのファイル.fileno(), msvcrt.LK_NBLCK, 1)
+            else:
+                import fcntl
+                fcntl.flock(self.ロックのファイル, fcntl.LOCK_EX | fcntl.LOCK_NB)
+            return True
+        except OSError:
+            return False
+
+    def 古いログを消す(self) -> None:
+        境 = (datetime.now(timezone.utc) - timedelta(days=ログを残す日数)).strftime("%Y-%m-%dT%H:%M:%SZ")
+        for ログ in (self.出来事のログ, self.周のログ):
+            if ログ.is_file():
+                残す: list[str] = []
+                読めない数 = 0
+                for 行 in ログ.read_text(encoding="utf-8").splitlines():
+                    時刻 = read行の時刻(行)
+                    if 時刻 is None:
+                        読めない数 += 1
+                    elif 時刻 >= 境:
+                        残す.append(行)
+                ログ.write_text("".join(l + "\n" for l in 残す), encoding="utf-8")
+                if 読めない数:
+                    print(f"[議論の監視] {ログ.name} の読めない行 {読めない数} 件を消した", flush=True)
+
+    def 一周(self) -> int:
+        今 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        発言List = read発言List(self.リポジトリ, self.番号)
+        if self.見た is None:
+            _, 次 = calc出来事List({}, 発言List, self.自分の書き手List)
+            print(f"[議論の監視] 見張り始めた: {self.リポジトリ} の Discussion #{self.番号} の {len(次)} 件を基準にした", flush=True)
+            出来事List: list[出来事] = []
+        else:
+            出来事List, 次 = calc出来事List(self.見た, 発言List, self.自分の書き手List)
+        for 出 in 出来事List:
+            print(to行(出), flush=True)
+            with open(self.出来事のログ, "a", encoding="utf-8") as f:
+                f.write(json.dumps({"時刻": 今, "書いた時刻": 出.書いた時刻, "種類": 出.種類.value, "場所": 出.場所.value,
+                                    "URL": 出.url, "本文": 出.本文}, ensure_ascii=False) + "\n")
+        self.write状態(次)
+        self.見た = 次
+        self.write周のログ("周")
+        return len(出来事List)
+
+
+def 周ごとに見張る(見張り: 議論の見張り, 間隔の秒: int, 見つけたら終わる: bool) -> None:
+    見張り.write周のログ("起動")
+    一時的な誤りが始まった時刻: float | None = None
+    while True:
+        try:
+            出した数 = 見張り.一周()
+            一時的な誤りが始まった時刻 = None
+            if 見つけたら終わる and 出した数:
+                見張り.write周のログ("終わった:出来事を出した")
+                return
+        except Exception as 誤り:
+            if 一時的な誤りか(誤り) and 一時的な誤りが始まった時刻 is None:
+                一時的な誤りが始まった時刻 = time.monotonic()
+            諦めるか = not 一時的な誤りか(誤り) or time.monotonic() - (一時的な誤りが始まった時刻 or 0.0) >= 一時的な誤りで諦める秒
+            if 諦めるか:
+                遡る材料の書き手.例外を書く()
+                見張り.write周のログ("終わった:失敗")
+                print(f"[議論の監視] 終わった: 失敗 {str(誤り)[:300]}。次にすること: 原因を見て、同じコマンドで走らせ直す。"
+                      f"GitHub の側の不調なら(https://www.githubstatus.com)、直るまで待つ", flush=True)
+                sys.exit(4)
+        time.sleep(間隔の秒)
+
+
+@dataclass(frozen=True)
+class 起動の指定:
+    リポジトリ: str
+    番号: int
+    自分の書き手List: list[str]
+    間隔の秒: int
+    見つけたら終わる: bool
+
+
+def parse引数(引数List: list[str]) -> 起動の指定 | str:
+    """引数を起動の指定へ読み替える。読めなければ、何が悪いかの文を返す。"""
+    位置: list[str] = []
+    書き手List: list[str] = []
+    間隔 = 既定の間隔の秒
+    見つけたら終わる = False
+    i = 0
+    while i < len(引数List):
+        a = 引数List[i]
+        if a == "--見つけたら終わる":
+            見つけたら終わる = True
+        elif a in ("--自分の書き手", "--間隔"):
+            if i + 1 >= len(引数List):
+                return f"{a} の後に値が無い"
+            値 = 引数List[i + 1]
+            if a == "--自分の書き手":
+                if not 値.strip():
+                    return "--自分の書き手 に空の文字列は渡せない(全部の書き込みに当たるため)"
+                書き手List.append(値)
+            elif not 値.isdigit() or int(値) < 最小の間隔の秒:
+                return f"--間隔 は {最小の間隔の秒} 以上の整数にする(渡された値: {値})"
+            else:
+                間隔 = int(値)
+            i += 1
+        elif a.startswith("--"):
+            return f"知らない指定 {a}"
+        else:
+            位置.append(a)
+        i += 1
+    if len(位置) != 2 or "/" not in 位置[0] or not 位置[1].isdigit():
+        return "<owner/repo> と <Discussion の番号> の2つを渡す"
+    return 起動の指定(位置[0], int(位置[1]), 書き手List, 間隔, 見つけたら終わる)
+
+
+def main() -> None:
+    if isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
+    指定 = parse引数(sys.argv[1:])
+    if isinstance(指定, str):
+        print(f"[議論の監視] 終わった: 引数が正しくない: {指定}。使い方: 議論の監視.py <owner/repo> <番号> [--自分の書き手 <文字列>]... [--間隔 <秒>] [--見つけたら終わる]", flush=True)
+        sys.exit(2)
+    見張り = 議論の見張り(指定.リポジトリ, 指定.番号, 指定.自分の書き手List)
+    if not 見張り.ロックを取る():
+        print(f"[議論の監視] 終わった: {指定.リポジトリ} の Discussion #{指定.番号} は、この PC の別のセッションがもう見張っている。次にすること: このセッションでは見張らない", flush=True)
+        sys.exit(3)
+    見張り.古いログを消す()
+    周ごとに見張る(見張り, 指定.間隔の秒, 指定.見つけたら終わる)
+
+
+if __name__ == "__main__":
+    遡る材料の書き手.落ちたら書く()
+    main()
