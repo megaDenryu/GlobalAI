@@ -44,6 +44,7 @@
   一時的な誤りでやり直した回数は、残さない(読む者がいないため)。残す必要が出たら、ここに残す所と形を書いて足す
 - 終了コード: 0 は、`--見つけたら終わる` で呼びかけを見つけて終わった。2 は、リポジトリが渡されていない。3 は、別のセッションがもう見張っている。
   4 は、失敗で終わった(一時的でない誤りか、一時的な誤りが続いた)
+- ほかの道具から使われる部品: `scripts/議論の監視.py` が `gh` と `一時的な誤りか` を import する。この2つの形と意味を変えるときは、そちらも直す
 使い方: python 呼びかけの監視.py [--見つけたら終わる] <owner/repo>...
 --見つけたら終わる: 1周で1件以上見つけたら、出してから終わる。Bash のバックグラウンドで走らせ、終わった知らせで起きるときに使う
 """
@@ -94,6 +95,7 @@ class ghの呼び出しError(RuntimeError):
 
 
 def gh(引数: list[str]) -> str:
+    """`gh api <引数>` を走らせ、標準出力を返す。0 以外で終われば `ghの呼び出しError`、90秒で終わらなければ `subprocess.TimeoutExpired` を投げる。"""
     結果 = subprocess.run(["gh", "api", *引数], capture_output=True, text=True, encoding="utf-8", timeout=90)
     if 結果.returncode != 0:
         raise ghの呼び出しError(結果.stderr.strip())
