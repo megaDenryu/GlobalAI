@@ -242,6 +242,7 @@ def 標準エラーが一時的な誤りか(標準エラー: str) -> bool:
 
 
 def 一時的な誤りか(誤り: Exception) -> bool:
+    """1回の gh の呼び出しの失敗が、あとでやり直せば通る失敗かを答える。90秒の時間切れと、標準エラーが `標準エラーが一時的な誤りか` に当たる gh の失敗が当たる。"""
     if isinstance(誤り, subprocess.TimeoutExpired):
         return True
     if isinstance(誤り, ghの呼び出しError):
