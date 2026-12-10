@@ -36,7 +36,8 @@ GlobalAIのルート = Path(__file__).resolve().parents[2]
 def GlobalAIのコミット() -> str:
     try:
         結果 = subprocess.run(["git", "-C", str(GlobalAIのルート), "rev-parse", "--short", "HEAD"],
-                            capture_output=True, text=True, timeout=10)
+                            capture_output=True, text=True, timeout=10,
+                            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))  # pythonw(コンソールなし)から呼ばれても、ウインドウを開かない
         return 結果.stdout.strip() or "?"
     except Exception:
         return "?"
