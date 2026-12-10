@@ -15,6 +15,15 @@
 
 遡る材料: 受け止められずに落ちた例外を、引数(台帳と対象のパス・skip の理由の文)と例外の跡とともに `hooks/ハーネスの記録の集め/遡る材料.py` で書く。
 
+出力の先が閉じたとき:
+  `targets ... | head -1` のように、標準出力の受け取り側が途中で閉じることは、利用者が早く読み終えただけで、道具の失敗ではない。
+  標準出力へ書く所(`print行`と、終わりの flush)で、受け取り側が閉じたことを表す OSError(EPIPE。Windows では EINVAL も)を受け止めたら、
+  標準出力を捨て先(os.devnull)へ向け直し(終わるときの flush が、また失敗しないようにする)、遡る材料へ書かずに、終了コード 141 で静かに終わる。
+  141 は、シェルが SIGPIPE で死んだ道具に付ける値(128+13)であり、この道具のほかの終了コード(0・1・2)と重ならない。
+  標準出力以外の OSError(台帳の CSV の書き込みなど)は、これまでどおり遡る材料に書かれて落ちる。
+  なぜ入口の `落ちたら書く` でなくここで扱うか: `落ちたら書く` に届く BrokenPipeError は、標準出力の閉鎖か、サブプロセスやソケットの書き込み失敗かを区別できない。
+  後者は本物の失敗なので、`落ちたら書く` で一律に黙らせると、失敗を黙って捨てる。標準出力へ書く所が分かるのは、書く本人だけである。
+
 CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリポジトリのルートからの相対パス(/ 区切り)、日付は YYYY-MM-DD。パスで並べる。
 指紋はコミット済みの内容(git ls-files -s の値)であり、作業ツリーの未コミットの変更は見ない。記録はコミットの後に行う。
 
@@ -29,15 +38,44 @@ CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリ�
 import argparse
 import csv
 import datetime
+import errno
 import io
+import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 見出し = ["パス", "指紋", "日付"]
 飛ばした一覧の見出し = ["パス", "日付", "理由"]
 既定の拡張子 = "rs,ts,tsx,slang,py"
 ログの頭 = "[gemini-japanese-ledger]"
+出力の先が閉じた終了コード = 141
+出力の先が閉じたことを表すerrno = {errno.EPIPE, errno.EINVAL}  # Windows は、閉じたパイプへの書き込みを EINVAL で返すことがある
+
+
+class 標準出力のprintError(Exception):
+    """標準出力の受け取り側が閉じた。利用者が早く読み終えただけで、道具の失敗ではない。"""
+
+
+def 標準出力へ書く(書く操作: Callable[[], None]) -> None:
+    try:
+        書く操作()
+    except OSError as 誤り:  # BrokenPipeError は OSError の一種
+        if 誤り.errno in 出力の先が閉じたことを表すerrno:
+            raise 標準出力のprintError() from 誤り
+        raise
+
+
+def print行(行: str) -> None:
+    標準出力へ書く(lambda: print(行))
+
+
+def 標準出力を捨て先へ向け直す() -> None:
+    """終わるときの flush が、閉じた先へまた書いて失敗しないようにする。"""
+    捨て先 = os.open(os.devnull, os.O_WRONLY)
+    os.dup2(捨て先, sys.stdout.fileno())
+    os.close(捨て先)
 
 
 def git(リポジトリ: str, *引数: str) -> bytes:
@@ -157,7 +195,7 @@ def targets(引数: argparse.Namespace) -> int:
         if パス not in 台帳 or 台帳[パス][0] != 指紋表[パス]
     ]
     for パス in 対象:
-        print(パス)
+        print行(パス)
     件数を出す("対象", len(対象))
     return 0
 
@@ -267,7 +305,7 @@ def skipped(引数: argparse.Namespace) -> int:
     残り = [パス for パス in sorted(一覧) if パス in 指紋表]
     追わなくなった = [パス for パス in sorted(一覧) if パス not in 指紋表]
     for パス in 残り:
-        print(パス)
+        print行(パス)
     for パス in 追わなくなった:
         sys.stderr.write(f"{ログの頭} 飛ばした一覧にあるが、git が追わなくなった(名前を変えたなら、新しいパスを record 済みでなければ新しいパスで skip し直し、prune する): {パス}\n")
     件数を出す("まだ対処していない飛ばしたもの", len(残り))
@@ -316,7 +354,13 @@ def main() -> int:
     if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(encoding="utf-8")
     引数 = 引数を作る().parse_args()
-    return 引数.実行(引数)
+    try:
+        終了コード = 引数.実行(引数)
+        標準出力へ書く(sys.stdout.flush)
+    except 標準出力のprintError:
+        標準出力を捨て先へ向け直す()
+        return 出力の先が閉じた終了コード
+    return 終了コード
 
 
 if __name__ == "__main__":
