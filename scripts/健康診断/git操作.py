@@ -37,3 +37,9 @@ def 変えたファイル(作業ツリー: Path, 始まり: str, 先端: str) ->
     """`始まり` と `先端` の間で変わったファイルの、作業ツリーのルートからの相対パス"""
     出力 = git(作業ツリー, "-c", "core.quotepath=false", "diff", "--name-only", f"{始まり}...{先端}")
     return [行 for 行 in 出力.splitlines() if 行]
+
+
+def git_の出力(フォルダー: Path, *引数: str) -> str | None:
+    """`フォルダー` で git を打ち、終了コードが 0 なら前後の空白を除いた標準出力を、そうでなければ None を返す(失敗を「止めた」にしない)"""
+    結果 = subprocess.run(["git", "-C", str(フォルダー), *引数], capture_output=True, creationflags=ウインドウを作らない指定)
+    return 結果.stdout.decode("utf-8", "replace").strip() if 結果.returncode == 0 else None

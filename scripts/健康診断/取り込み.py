@@ -8,16 +8,11 @@
 import os
 import subprocess
 from pathlib import Path
-from typing import NewType
 
 from 健康診断.git操作 import git
 from 健康診断.プロセス import ウインドウを作らない指定
-from 健康診断.設定の型 import 準備の項目
+from 健康診断.設定の型 import ビルド専用フォルダーのパス, 取り込み元のパス, 準備の項目
 from 健康診断.例外 import 止めた
-
-ビルド専用フォルダーのパス = NewType("ビルド専用フォルダーのパス", Path)  # 取り込み先。ここだけが書き換わる
-取り込み元のパス = NewType("取り込み元のパス", Path)  # 先端を読むクローン(作業ツリーか、定期ではリポジトリのルート)
-
 
 def 同じパスか(左: Path, 右: Path) -> bool:
     """2つのパスが、解決した先で同じ場所を指すか(大文字小文字は OS の規則に従う)"""

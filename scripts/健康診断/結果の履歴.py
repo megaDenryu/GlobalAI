@@ -17,13 +17,15 @@ import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Literal
 
 リリースバージョン = 0
 開発バージョン = 1
 保つ日数 = 90
+見ていない = Literal["見ていない"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class 結果の行:
     """結果の履歴の1行になる値"""
 
@@ -34,9 +36,9 @@ class 結果の行:
     秒: float
     表: str
     ログ: str
-    コミットされていない追跡ファイル: int | str  # 作業ツリーを見ていなければ「見ていない」
-    コミットされていない未追跡ファイル: int | str
-    ロックを待った秒: float | str  # ロックを取らなかった回は「見ていない」
+    コミットされていない追跡ファイル: int | 見ていない  # 作業ツリーを見ていなければ「見ていない」
+    コミットされていない未追跡ファイル: int | 見ていない
+    ロックを待った秒: float | 見ていない  # ロックを取らなかった回は「見ていない」
 
 
 def 履歴のパス() -> Path:
@@ -44,25 +46,26 @@ def 履歴のパス() -> Path:
     return Path.home() / ".claude" / "区切りの健康診断" / "結果.jsonl"
 
 
-def 古い行か(行: str, 今: datetime.datetime) -> bool:
-    """行の時刻が、保つ日数より前か。時刻を読めない行は古いとしない"""
+def 古い行か(行: bytes, 今: datetime.datetime) -> bool:
+    """行の時刻が、保つ日数より前か。時刻を読めない行(UTF-8 でない・JSON でない・時刻が無い)は古いとしない"""
     try:
-        時刻 = datetime.datetime.fromisoformat(json.loads(行)["時刻"])
+        時刻 = datetime.datetime.fromisoformat(json.loads(行.decode("utf-8"))["時刻"])
     except (ValueError, KeyError, TypeError):
         return False
     return 時刻 < 今 - datetime.timedelta(days=保つ日数)
 
 
 def 古い行を消す(パス: Path, 今: datetime.datetime) -> None:
-    """履歴のファイルから、保つ日数より前の行を消す。消す行が無ければ、ファイルに触らない"""
+    """履歴のファイルから、保つ日数より前の行を消す。消す行が無ければ、ファイルに触らない。
+    行は、バイトのまま残す(読めない行を書き換えない)"""
     if not パス.is_file():
         return
-    行一覧 = パス.read_text(encoding="utf-8").splitlines()
+    行一覧 = パス.read_bytes().splitlines()
     残す = [行 for 行 in 行一覧 if not 古い行か(行, 今)]
     if len(残す) == len(行一覧):
         return
     一時 = パス.with_name(パス.name + ".書きかけ")
-    一時.write_text("".join(行 + "\n" for 行 in 残す), encoding="utf-8")
+    一時.write_bytes(b"".join(行 + b"\n" for 行 in 残す))
     os.replace(一時, パス)
 
 
@@ -78,7 +81,7 @@ def 行の辞書にする(結果: 結果の行, 今: datetime.datetime) -> dict[
 
 
 def 結果の履歴を書き足す(結果: 結果の行, 前置き: str) -> None:
-    """90日より前の行を消してから、結果を1行書き足す。書けなくても例外を出さず、標準エラー出力に1行出す"""
+    """90日より前の行を消してから、結果を1行書き足す。どんな例外でも、例外を出さず、標準エラー出力に1行出す(終了コードの約束を崩さないため)"""
     今 = datetime.datetime.now()
     try:
         パス = 履歴のパス()
@@ -86,5 +89,5 @@ def 結果の履歴を書き足す(結果: 結果の行, 前置き: str) -> None
         古い行を消す(パス, 今)
         with open(パス, "a", encoding="utf-8") as f:
             f.write(json.dumps(行の辞書にする(結果, 今), ensure_ascii=False) + "\n")
-    except OSError as 誤り:
+    except Exception as 誤り:
         print(f"{前置き} 結果の履歴を書けなかった: {誤り}", file=sys.stderr)

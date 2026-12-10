@@ -5,6 +5,7 @@
   設定の「段階の読み方」が、段階ごとにどの読み方を使うかを選ぶ
 - 読み方を足すときは、`読み方の表` に足す。設定は、この表の名前だけを読み方として受け付ける
 """
+import dataclasses
 import re
 from pathlib import Path
 
@@ -34,7 +35,7 @@ def 読み方_conform(行一覧: list[str], 始まり: int, 終わり: int, 段�
             continue
         見つけた = re.match(r"^((?:[A-Za-z]:)?[^\s:]+\.[A-Za-z0-9_]+)(?::(\d+))?: (.+)$", 行)
         if 見つけた:
-            結果.append(場所(段階, パスをそろえる(見つけた.group(1), 前置き), int(見つけた.group(2)) if 見つけた.group(2) else None, 見つけた.group(3).strip(), 番号))
+            結果.append(場所(段階=段階, パス=パスをそろえる(見つけた.group(1), 前置き), 行=int(見つけた.group(2)) if 見つけた.group(2) else None, 見出し=見つけた.group(3).strip(), ログの行=番号))
     return 結果
 
 
@@ -54,7 +55,7 @@ def 読み方_rustc(行一覧: list[str], 始まり: int, 終わり: int, 段階
         if 見出し:
             見つけた = re.match(r"^\s*--> (.+?):(\d+):(\d+)\s*$", 行)
             if 見つけた:
-                結果.append(場所(段階, パスをそろえる(見つけた.group(1), 前置き), int(見つけた.group(2)), 見出し, 見出しの行))
+                結果.append(場所(段階=段階, パス=パスをそろえる(見つけた.group(1), 前置き), 行=int(見つけた.group(2)), 見出し=見出し, ログの行=見出しの行))
                 見出し = None
     return 結果
 
@@ -65,7 +66,7 @@ def 読み方_rustfmt(行一覧: list[str], 始まり: int, 終わり: int, 段�
     for 番号 in range(始まり, 終わり + 1):
         見つけた = re.match(r"^Diff in (.+?):(\d+):\s*$", 行一覧[番号 - 1])
         if 見つけた:
-            結果.append(場所(段階, パスをそろえる(見つけた.group(1), 前置き), int(見つけた.group(2)), "整形の差分", 番号))
+            結果.append(場所(段階=段階, パス=パスをそろえる(見つけた.group(1), 前置き), 行=int(見つけた.group(2)), 見出し="整形の差分", ログの行=番号))
     return 結果
 
 
@@ -85,16 +86,16 @@ def 読み方_cargo_test(行一覧: list[str], 始まり: int, 終わり: int, �
         見出し = re.match(r"^---- (.+) stdout ----$", 行)
         if 見出し:
             if テスト名 and not 場所を取った:
-                結果.append(場所(段階, None, None, f"{テスト名}(クレート {クレート or '不明'})", テスト名の行))
+                結果.append(場所(段階=段階, パス=None, 行=None, 見出し=f"{テスト名}(クレート {クレート or '不明'})", ログの行=テスト名の行))
             テスト名, テスト名の行, 場所を取った = 見出し.group(1), 番号, False
             continue
         if テスト名 and not 場所を取った:
             見つけた = re.search(r"panicked at (.+?):(\d+):(\d+)", 行)
             if 見つけた:
-                結果.append(場所(段階, パスをそろえる(見つけた.group(1), 前置き), int(見つけた.group(2)), テスト名, 番号))
+                結果.append(場所(段階=段階, パス=パスをそろえる(見つけた.group(1), 前置き), 行=int(見つけた.group(2)), 見出し=テスト名, ログの行=番号))
                 場所を取った = True
     if テスト名 and not 場所を取った:
-        結果.append(場所(段階, None, None, f"{テスト名}(クレート {クレート or '不明'})", テスト名の行))
+        結果.append(場所(段階=段階, パス=None, 行=None, 見出し=f"{テスト名}(クレート {クレート or '不明'})", ログの行=テスト名の行))
     return 結果
 
 
@@ -105,7 +106,7 @@ def 読み方_tsc(行一覧: list[str], 始まり: int, 終わり: int, 段階: 
         見つけた = re.match(r"^(.+?)[(:](\d+)[,:](\d+)\)?:? - ?(error TS\d+: .+)$|^(.+?)\((\d+),(\d+)\): (error TS\d+: .+)$", 行一覧[番号 - 1])
         if 見つけた:
             パス, 行, 見出し = (見つけた.group(1), 見つけた.group(2), 見つけた.group(4)) if 見つけた.group(1) else (見つけた.group(5), 見つけた.group(6), 見つけた.group(8))
-            結果.append(場所(段階, パスをそろえる(パス, 前置き), int(行), 見出し.strip(), 番号))
+            結果.append(場所(段階=段階, パス=パスをそろえる(パス, 前置き), 行=int(行), 見出し=見出し.strip(), ログの行=番号))
     return 結果
 
 
@@ -120,7 +121,7 @@ def 読み方_eslint(行一覧: list[str], 始まり: int, 終わり: int, 段�
             continue
         見つけた = re.match(r"^\s+(\d+):(\d+)\s+(error|warning)\s+(.+)$", 行)
         if 見つけた and ファイル:
-            結果.append(場所(段階, パスをそろえる(ファイル, 前置き), int(見つけた.group(1)), f"{見つけた.group(3)} {見つけた.group(4).strip()}", 番号))
+            結果.append(場所(段階=段階, パス=パスをそろえる(ファイル, 前置き), 行=int(見つけた.group(1)), 見出し=f"{見つけた.group(3)} {見つけた.group(4).strip()}", ログの行=番号))
     return 結果
 
 
@@ -147,14 +148,19 @@ def 重なりを除く(場所一覧: list[場所]) -> list[場所]:
     return 結果
 
 
-def パッケージの中から探す(場所一覧: list[場所], 作業ツリー: Path, パッケージの型: list[str]) -> None:
-    """tsc のように、パッケージのフォルダーからの相対でパスを出す道具がある。作業ツリーのルートに無いパスは、
-    そのファイルを持つパッケージが1つだけなら、そのパッケージの前置きを足す"""
-    パッケージ一覧 = [p for 型 in パッケージの型 for p in 作業ツリー.glob(型) if p.is_dir()]
+def パッケージの中から探す(場所一覧: list[場所], 探す木: Path, パッケージの型: list[str]) -> list[場所]:
+    """tsc のように、パッケージのフォルダーからの相対でパスを出す道具がある。`探す木` のルートに無いパスは、
+    そのファイルを持つパッケージが1つだけなら、そのパッケージの前置きを足したパスの場所を返す(元の場所は書き換えない)。
+    `探す木` は、診たコミットが置かれた木(ビルド専用フォルダー)である"""
+    パッケージ一覧 = [p for 型 in パッケージの型 for p in 探す木.glob(型) if p.is_dir()]
+    結果: list[場所] = []
     for 一つ in 場所一覧:
-        if 一つ.パス is None or 一つ.パス.startswith("/") or ":" in 一つ.パス or (作業ツリー / 一つ.パス).exists():
+        if 一つ.パス is None or 一つ.パス.startswith("/") or ":" in 一つ.パス or (探す木 / 一つ.パス).exists():
+            結果.append(一つ)
             continue
         持ち主 = [p for p in パッケージ一覧 if (p / 一つ.パス).exists()]
         if len(持ち主) == 1:
-            一つ.パス = 持ち主[0].relative_to(作業ツリー).as_posix() + "/" + 一つ.パス
-
+            結果.append(dataclasses.replace(一つ, パス=持ち主[0].relative_to(探す木).as_posix() + "/" + 一つ.パス))
+        else:
+            結果.append(一つ)
+    return 結果

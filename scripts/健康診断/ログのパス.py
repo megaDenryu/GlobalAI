@@ -9,8 +9,7 @@ from pathlib import Path
 
 
 def ログのパスを決める(ログの保存先: Path, 作業ツリーの名前: str, 先端: str, 末尾: str) -> Path:
-    """ログの保存先を作り(無ければ)、まだ無いログのパスを返す。ファイルは作らない"""
-    ログの保存先.mkdir(parents=True, exist_ok=True)
+    """まだ無いログのパスを返す。フォルダーもファイルも作らない(作るのは、確認とロックの後に走らせる側)"""
     時刻 = datetime.datetime.now().strftime("%Y%m%d-%H%M%S")
     元 = f"{作業ツリーの名前}_{先端[:9]}_{時刻}_{末尾}"
     パス = ログの保存先 / f"{元}.log"

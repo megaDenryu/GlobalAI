@@ -6,6 +6,10 @@
 import re
 from dataclasses import dataclass
 from pathlib import Path
+from typing import NewType
+
+ビルド専用フォルダーのパス = NewType("ビルド専用フォルダーのパス", Path)  # 取り込み先。ここだけが書き換わる。解決済みの絶対パス
+取り込み元のパス = NewType("取り込み元のパス", Path)  # 先端を読むクローン(作業ツリーか、定期ではリポジトリのルート)
 
 
 @dataclass(frozen=True)
@@ -50,9 +54,9 @@ class 定期の設定:
 
 @dataclass(frozen=True)
 class 設定:
-    """健康診断の設定の全部。`ビルド専用フォルダー` は、本体のチェックアウトのルートを基準に解決した絶対パスである"""
+    """健康診断の設定の全部。`ビルド専用フォルダー` は、設定に書かれたままの相対の文字列である(本体のチェックアウトのルートが基準。解決は `入口の設定.py`)"""
 
-    ビルド専用フォルダー: Path | None
+    ビルド専用フォルダー: str | None
     コマンド: list[str]
     止める指定: str | None
     環境変数: dict[str, str]
@@ -70,8 +74,7 @@ class 設定:
     定期: 定期の設定 | None  # 設定に表 `定期` が無ければ None
 
 
-def 置き換える(文: str, 始まり: str | None, 設定値: 設定) -> str:
+def 置き換える(文: str, 始まり: str | None, ビルド: ビルド専用フォルダーのパス | None) -> str:
     """設定の文の `{始まり}` と `{ビルド専用フォルダー}` を値に置き換える。`始まり` が None なら `{始まり}` は置き換えない"""
-    ビルド = 設定値.ビルド専用フォルダー.as_posix() if 設定値.ビルド専用フォルダー else ""
-    結果 = 文.replace("{ビルド専用フォルダー}", ビルド)
+    結果 = 文.replace("{ビルド専用フォルダー}", ビルド.as_posix() if ビルド else "")
     return 結果 if 始まり is None else 結果.replace("{始まり}", 始まり)

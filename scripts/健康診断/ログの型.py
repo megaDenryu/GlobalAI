@@ -8,9 +8,9 @@ from dataclasses import dataclass
 from typing import Literal
 
 
-@dataclass
+@dataclass(frozen=True, kw_only=True)
 class 場所:
-    """ログから取り出した、落ちた場所の1件。`パス` は作業ツリーのルートからの相対パスに直すことがある(書き換え可)"""
+    """ログから取り出した、落ちた場所の1件。`パス` は、パッケージの前置きを足した後の、リポジトリのルートからの相対パスである(`ログを読む` が足す)"""
 
     段階: str
     パス: str | None
@@ -32,7 +32,7 @@ class 区間:
 結末の種類 = Literal["全部通った", "落ちた", "段階を始めなかった"]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class 取り出せなかった範囲:
     """落ちたことは分かったが、場所を取り出せなかった段階のログの範囲"""
 
@@ -41,7 +41,7 @@ class 取り出せなかった範囲:
     終わりの行: int
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class ログの読み:
     """ログを読んだ結果。入口が表・要約・最後の行を作る材料になる"""
 
@@ -56,7 +56,7 @@ class ログの読み:
     中断した段階: str | None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class 末尾の契約:
     """ログの末尾の行が、全部通った・要約・中断のどれかを示す行。xtask がログの最後に必ず出す約束である"""
 
@@ -70,7 +70,7 @@ class 末尾の契約:
         return self.全部通った or self.要約 is not None or self.中断 is not None
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class 区間の切り分け:
     """ログを段階ごとの区間に切った結果と、飛ばした段階"""
 
@@ -78,7 +78,7 @@ class 区間の切り分け:
     飛ばした段階: list[str]
 
 
-@dataclass(frozen=True)
+@dataclass(frozen=True, kw_only=True)
 class 落ちた段階の場所:
     """落ちた段階ごとに取り出した場所と、場所を取り出せなかった段階"""
 
