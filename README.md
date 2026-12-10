@@ -73,7 +73,7 @@
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
 | [ローラー検査](skills/ローラー検査.md) | `global` | `roller-inspection` | リポジトリ全域を区画へ分け、観点別の検査員で既存コードを調べ、報告と検査済みの範囲を台帳へ残す周回の手順。 |
 | [内面駆動ループ](skills/内面駆動ループ.md) | `global` | `inner-drive-loop` | 内面状態機構でOneOnetのキャラクターを自律駆動する運用手順。 |
-| [大容量資産保管の導入](skills/大容量資産保管の導入.md) | `global` | `large-asset-storage-setup` | gitlfs-tools を対象のGitリポジトリへ導入する手順。 |
+| [大容量資産保管の導入](skills/大容量資産保管の導入.md) | `global` | `large-asset-storage-setup` | gitlfs-tools を対象のGitリポジトリへ導入し、アセットを大きさにかかわらず Git LFS で管理する手順。 |
 | [Google DriveからMovieMaker素材を取り込む](skills/GoogleDriveからMovieMaker素材を取り込む.md) | `global` | `moviemaker-drive-assets` | DriveのMovieMaker連携フォルダから素材を取り込み |
 | [全体WIPからの順次切り出し](skills/全体WIPからの順次切り出し.md) | `global` | `wip-carve-out` | 大量の変更を1つの WIP の MR(PR)で作業してオーナーに確かめてもらい、そこから小さな MR を1つずつ切り出してマージしていくとき |
 
