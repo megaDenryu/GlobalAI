@@ -36,6 +36,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [Text.UTF8Encoding]::new($false)  # `-確認するだけ` の XML の日本語を、リダイレクトしても化けさせない
 $実行の上限 = 'PT8H30M'
 
 function 起こす時刻を読む([string]$文) {
