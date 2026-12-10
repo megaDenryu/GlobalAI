@@ -37,6 +37,18 @@ from 健康診断.表の部品 import 読み方を直す依頼
 終わりの種類 = Literal["説明を出した", "引数の誤り", "止めた", "読めなかった", "成功", "失敗", "例外"]
 
 
+def 例外の終わり方(例外: BaseException) -> tuple[終わりの種類, int]:
+    """with の中で出た例外を、終わりの種類と終了コードに変える規則。入口の終わり方と、定期の入口(結果のテキストの結末)が同じ規則を使う。
+    SystemExit は、コードが 0 か無ければ説明を出した(0)、それ以外は引数の誤り(2)。止めた(の子を含む)は 2、読めなかったは 3、そのほかの例外は 4"""
+    if isinstance(例外, SystemExit):
+        return ("説明を出した", 0) if 例外.code in (0, None) else ("引数の誤り", 2)
+    if isinstance(例外, 止めた):
+        return "止めた", 2
+    if isinstance(例外, 読めなかった):
+        return "読めなかった", 3
+    return "例外", 4
+
+
 class 入口の終わり方:
     """入口1回ぶんの終わり方。種類と終了コードを持ち、表・ログ・コミットされていない変更・ロックを待った秒は、口を通して受ける"""
 
@@ -149,24 +161,19 @@ class 入口の終わり方:
                 self.記録.書く("決めずに終わった", f"引数: {self.argv}\n入口が結末を決めずに with を抜けた(種類は例外・終了コード 4 とした)")
                 print(f"{self.前置き} 結末を決めずに終わった(入口の誤り)。次にすること: この行をそのまま将軍へ伝える。")
             return False
+        種類, 終了コード = 例外の終わり方(例外)
+        self.決める(種類, 終了コード)
         if isinstance(例外, SystemExit):
-            if 例外.code in (0, None):
-                self.決める("説明を出した", 0)
-            else:
-                self.決める("引数の誤り", 2)
             return True
         if isinstance(例外, 止めた):
-            self.決める("止めた", 2)
             print(f"{self.前置き} {例外}")
         elif isinstance(例外, 読めなかった):
-            self.決める("読めなかった", 3)
             print(f"{self.前置き} 読めなかった: {例外}")
             print(読み方を直す依頼(self.ログ) + "結果は、ログを自分で開いて判定する。")
             self.記録.書く("読めなかった", f"引数: {self.argv}\n{例外}")
         elif isinstance(例外, Exception):
             self.例外を受け止める(例外)
         else:
-            self.決める("例外", 4)
             return False
         return True
 
