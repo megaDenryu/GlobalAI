@@ -107,7 +107,7 @@ def 定期の走らせ方を決める(設定値: 設定, ビルド: ビルド専
 def originのmainの先端を取る(ルート: Path) -> str:
     """origin の main を fetch し、先端のハッシュを返す。取り込めなければ「止めた」"""
     try:
-        git(ルート, "fetch", "origin", "main")
+        git(ルート, "fetch", "origin", "main", 時間の上限の秒=600)
         return git(ルート, "rev-parse", "origin/main").strip()
     except 止めた as 誤り:
         raise 止めた(f"止めた: origin の main を取り込めない。\n{誤り}") from 誤り

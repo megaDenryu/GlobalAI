@@ -131,6 +131,7 @@ def 実行する(引数: 定期の引数, 終わり: 入口の終わり方) -> N
 
 def main(argv: list[str]) -> int:
     os.environ.setdefault("GIT_TERMINAL_PROMPT", "0")  # git が認証を聞いて止まらないようにする(pythonw には答える人がいない。取り込みの git と子のコマンドにも引き継がれる)
+    os.environ.setdefault("GCM_INTERACTIVE", "never")  # Git Credential Manager が認証の画面を出して止まらないようにする(同じ理由)
     標準出力をUTF8にする()  # pythonw では、標準出力と標準エラー出力が無い(None)。そのときは何もしない
     try:
         引数 = 引数を読む(argv)
