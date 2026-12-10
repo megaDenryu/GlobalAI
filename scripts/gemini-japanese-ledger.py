@@ -15,6 +15,26 @@
 
 遡る材料: 受け止められずに落ちた例外を、引数(台帳と対象のパス・skip の理由の文)と例外の跡とともに `hooks/ハーネスの記録の集め/遡る材料.py` で書く。
 
+出力の受け取り側が閉じたとき:
+  `targets ... | head -1` や `2>&1 | head` のように、標準出力か標準エラー出力の受け取り側が途中で閉じることは、
+  利用者が早く読み終えただけで、道具の失敗ではない。標準出力と標準エラー出力を `閉じても続ける出力` に替え、受け取り側が閉じたことを表す
+  OSError(EPIPE。Windows だけ EINVAL も。POSIX の EINVAL は本物の失敗なので閉鎖に数えない)を受け止めたら、その先を os.devnull へ向け直し、
+  それ以後の書き込みを捨てて、仕事を最後まで続ける(record の途中で閉じても、台帳と飛ばした一覧は書き終える)。
+  遡る材料へは書かず、仕事を終えたら終了コード 141 を返す。141 は、シェルが SIGPIPE で死んだ道具に付ける値(128+13)であり、
+  この道具のほかの終了コード(0・1・2)と重ならない。標準出力と標準エラー出力以外の失敗(台帳の CSV の書き込みなど)は、これまでどおり遡る材料に書かれて落ちる。
+  なぜ入口の `落ちたら書く` でなくここで扱うか: `落ちたら書く` に届く BrokenPipeError は、標準出力の閉鎖か、サブプロセスやソケットの書き込み失敗かを区別できない。
+  後者は本物の失敗なので、`落ちたら書く` で一律に黙らせると、失敗を黙って捨てる。書く先が標準出力かどうかが分かるのは、書く本人だけである。
+
+仕様
+- 目的: Gemini にリポジトリ全域の日本語を書き換えさせる作業(ローラー)を、途中で止まっても続けられるようにする(オーナーの意向: 日本語の名前の直しを、全域で漏れなく回す)。
+- 受け持つ範囲: 台帳(CSV)と飛ばした一覧の読み書きと、書き換え対象の列挙だけ。Gemini を呼ぶこと・書き換えを検収することは、この道具でなく流れ(スキル japanese-rename-flow)が受け持つ。
+- 入力と出力: 上の使い方と CSV の形のとおり。標準出力はファイルのパスの列(targets・skipped)、標準エラー出力は件数と警告。終了コードは 0(成功)・1(一部を記録せず・足さず)・2(git の誤りなど、続けられない)・141(仕事は全部済んだが、出力の受け取り側が途中で閉じた。仕事が 1 で終わったときは、閉じても 1 を返し、一部を記録しなかったことを隠さない)。
+- 何に任せるか: すべてプログラムが決める。指紋の比較は決まった規則であり、判定に LLM と Jev は要らない。
+- 「良い」の物差し: 台帳の指紋が、コミット済みの中身と食い違わないこと。利用者が早く読み終えたこと(受け取り側の閉鎖)が、失敗として記録されないこと。本物の失敗は、記録されて落ちること。
+- 測るもの・残す所: 受け止められずに落ちた例外が `ハーネスの記録/gemini-japanese-ledger` に残る(上の「遡る材料」)。閉鎖は残さない(材料にならないため)。
+- 見つける者: 集める役(`hooks/ハーネスの記録の集め/集める.py`)が、セッションの始まりに、残った材料を GlobalAI の issue へ書き込む。issue #112 は、閉鎖が失敗として載った件である。
+- 改善の流れ: 閉鎖でない失敗が issue に載ったら、メインセッションが材料の本文から原因を直す。同じ閉鎖の落ち方がほかの入口で載ったら、標準出力と標準エラー出力を包む部品を `遡る材料.py` の近くへ移す案を、issue にして決める。
+
 CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリポジトリのルートからの相対パス(/ 区切り)、日付は YYYY-MM-DD。パスで並べる。
 指紋はコミット済みの内容(git ls-files -s の値)であり、作業ツリーの未コミットの変更は見ない。記録はコミットの後に行う。
 
@@ -29,15 +49,49 @@ CSV の形: UTF-8・改行 LF。見出し `パス,指紋,日付`。パスはリ�
 import argparse
 import csv
 import datetime
+import errno
 import io
+import os
 import subprocess
 import sys
+from collections.abc import Callable
 from pathlib import Path
 
 見出し = ["パス", "指紋", "日付"]
 飛ばした一覧の見出し = ["パス", "日付", "理由"]
 既定の拡張子 = "rs,ts,tsx,slang,py"
 ログの頭 = "[gemini-japanese-ledger]"
+出力の受け取り側が閉じた終了コード = 141
+出力の受け取り側の閉鎖を表すerrno = {errno.EPIPE} | ({errno.EINVAL} if sys.platform == "win32" else set())  # Windows は、閉じたパイプへの書き込みを EINVAL で返す。POSIX の EINVAL は本物の失敗
+
+
+class 閉じても続ける出力(io.TextIOWrapper):
+    """受け取り側が閉じたら、それ以後の書き込みを捨てて、道具の仕事を最後まで続けさせる。台帳を書く前に落ちないようにするためである。"""
+
+    def __init__(self, 元: io.TextIOWrapper) -> None:
+        super().__init__(元.buffer, encoding=元.encoding, errors=元.errors, newline="\n", line_buffering=元.line_buffering)
+        self.元 = 元  # 元が捨てられると、共有している buffer も閉じられるので、持っておく
+        self.閉じた = False
+
+    def write(self, 文字列: str) -> int:
+        return self.閉鎖を受け止めて書く(lambda: super(閉じても続ける出力, self).write(文字列), len(文字列))
+
+    def flush(self) -> None:
+        self.閉鎖を受け止めて書く(lambda: super(閉じても続ける出力, self).flush(), 0)
+
+    def 閉鎖を受け止めて書く(self, 書く操作: Callable[[], int | None], 捨てた長さ: int) -> int:
+        if self.閉じた:
+            return 捨てた長さ
+        try:
+            return 書く操作() or 0
+        except OSError as 誤り:  # BrokenPipeError は OSError の一種
+            if 誤り.errno not in 出力の受け取り側の閉鎖を表すerrno:
+                raise
+            self.閉じた = True
+            捨て先 = os.open(os.devnull, os.O_WRONLY)  # 終わるときの flush が、閉じた先へまた書いて失敗しないようにする
+            os.dup2(捨て先, self.fileno())
+            os.close(捨て先)
+            return 捨てた長さ
 
 
 def git(リポジトリ: str, *引数: str) -> bytes:
@@ -311,10 +365,18 @@ def 引数を作る() -> argparse.ArgumentParser:
 
 
 def main() -> int:
-    if isinstance(sys.stdout, io.TextIOWrapper):
+    if isinstance(sys.stdout, io.TextIOWrapper) and isinstance(sys.stderr, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8", newline="\n")
-    if isinstance(sys.stderr, io.TextIOWrapper):
         sys.stderr.reconfigure(encoding="utf-8")
+        標準出力, 標準エラー出力 = 閉じても続ける出力(sys.stdout), 閉じても続ける出力(sys.stderr)
+        sys.stdout, sys.stderr = 標準出力, 標準エラー出力
+        引数 = 引数を作る().parse_args()
+        終了コード = 引数.実行(引数)
+        標準出力.flush()
+        標準エラー出力.flush()
+        if 終了コード != 0:
+            return 終了コード
+        return 出力の受け取り側が閉じた終了コード if 標準出力.閉じた or 標準エラー出力.閉じた else 0
     引数 = 引数を作る().parse_args()
     return 引数.実行(引数)
 
