@@ -101,7 +101,6 @@ import io
 import json
 import os
 import re
-import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -114,6 +113,7 @@ sys.path.append(str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
 import 遡る材料  # noqa: E402
 from 設定フォルダ import 設定フォルダのパス  # noqa: E402
+from 切り離して起こす import 切り離したプロセスを起こす  # noqa: E402
 from 呼びかけの監視 import gh, 一時的な誤りか  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("議論の監視")
@@ -623,7 +623,7 @@ def 孫として起こす(引数: list[str], 出力のfd: int) -> None:
 
 
 def 常駐を起こす(指定: "起動の指定", 場所: "連絡所") -> None:
-    """切り離した新しいセッションとして常駐を走らせる。親(Bash・Monitor・セッション)が死んでも死なない。ロックが取れなければ、起こされた常駐が自分で終わる。"""
+    """切り離した新しいセッションとして常駐を走らせる(Windows では窓を開かない形で `切り離して起こす.py` の関数が起こす。POSIX では二重 fork する)。親(Bash・Monitor・セッション)が死んでも死なない。ロックが取れなければ、起こされた常駐が自分で終わる。"""
     見張る先 = ["--連絡所", str(指定.連絡所の指定.パス)] if isinstance(指定.連絡所の指定, 連絡所のファイル) else [場所.リポジトリ, str(場所.番号)]
     引数 = [sys.executable, str(Path(__file__).resolve()), *見張る先, "--常駐", "--間隔", str(指定.間隔の秒)]
     for 書き手 in 指定.見分け.自分の書き手List:
@@ -633,8 +633,7 @@ def 常駐を起こす(指定: "起動の指定", 場所: "連絡所") -> None:
     ログ = 設定フォルダのパス() / "議論の監視" / f"{場所.リポジトリ.replace('/', '_')}_{場所.番号}" / "常駐.log"
     with open(ログ, "a", encoding="utf-8") as 出力:
         if sys.platform == "win32":
-            切り離す = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
-            subprocess.Popen(引数, stdin=subprocess.DEVNULL, stdout=出力, stderr=出力, close_fds=True, **切り離す)
+            切り離したプロセスを起こす(引数, 標準出力=出力, 標準エラー出力=出力)
         else:
             孫として起こす(引数, 出力.fileno())
 
