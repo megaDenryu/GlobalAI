@@ -484,7 +484,7 @@ class 議論の見張り:
         except (OSError, ValueError):
             if not self.連番のファイル.is_file():
                 return 0
-            最大 = max((int(件["連番"]) for 件 in read受信箱の行List(self.受信箱)), default=0)
+            最大 = max((int(str(件["連番"])) for 件 in read受信箱の行List(self.受信箱)), default=0)
             print(f"[議論の監視] 連番.txt を読めないので、受信箱の最大の連番 {最大} から復元した", flush=True)
             return 最大
 
@@ -609,6 +609,8 @@ def 常駐で見張る(見張り: 議論の見張り, 間隔の秒: int) -> None
 def 孫として起こす(引数: list[str], 出力のfd: int) -> None:
     """二重に fork して、起こしたプロセスの親を init にする。Monitor が期限で切れるとき、親から辿れる子孫も止められるため、
     親が生きている間は子として残る `start_new_session` だけの切り離しでは、期限で常駐が死んだ(実測)。"""
+    if sys.platform == "win32":
+        raise OSError("二重 fork は Windows に無い。Windows では `切り離して起こす.py` の関数で起こす")
     子 = os.fork()
     if 子 == 0:
         os.setsid()
