@@ -527,7 +527,7 @@ def read連絡所(指定: 連絡所 | 連絡所のファイル) -> 連絡所 | s
     if isinstance(指定, 連絡所):
         return 指定
     try:
-        中身 = 指定.パス.read_text(encoding="utf-8")
+        中身 = 指定.パス.read_text(encoding="utf-8-sig")  # Windows のエディターが付ける BOM でも読めるように
     except OSError as e:
         return f"連絡所のファイル {指定.パス} を読めない({e})"
     結果 = parse連絡所のファイル(中身)
