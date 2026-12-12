@@ -606,6 +606,22 @@ def 常駐で見張る(見張り: 議論の見張り, 間隔の秒: int) -> None
         time.sleep(待ち)
 
 
+def 孫として起こす(引数: list[str], 出力のfd: int) -> None:
+    """二重に fork して、起こしたプロセスの親を init にする。Monitor が期限で切れるとき、親から辿れる子孫も止められるため、
+    親が生きている間は子として残る `start_new_session` だけの切り離しでは、期限で常駐が死んだ(実測)。"""
+    子 = os.fork()
+    if 子 == 0:
+        os.setsid()
+        if os.fork() == 0:
+            devnull = os.open(os.devnull, os.O_RDONLY)
+            os.dup2(devnull, 0)
+            os.dup2(出力のfd, 1)
+            os.dup2(出力のfd, 2)
+            os.execv(引数[0], 引数)
+        os._exit(0)
+    os.waitpid(子, 0)
+
+
 def 常駐を起こす(指定: "起動の指定", 場所: "連絡所") -> None:
     """切り離した新しいセッションとして常駐を走らせる。親(Bash・Monitor・セッション)が死んでも死なない。ロックが取れなければ、起こされた常駐が自分で終わる。"""
     見張る先 = ["--連絡所", str(指定.連絡所の指定.パス)] if isinstance(指定.連絡所の指定, 連絡所のファイル) else [場所.リポジトリ, str(場所.番号)]
@@ -618,9 +634,9 @@ def 常駐を起こす(指定: "起動の指定", 場所: "連絡所") -> None:
     with open(ログ, "a", encoding="utf-8") as 出力:
         if sys.platform == "win32":
             切り離す = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP}
+            subprocess.Popen(引数, stdin=subprocess.DEVNULL, stdout=出力, stderr=出力, close_fds=True, **切り離す)
         else:
-            切り離す = {"start_new_session": True}
-        subprocess.Popen(引数, stdin=subprocess.DEVNULL, stdout=出力, stderr=出力, close_fds=True, **切り離す)
+            孫として起こす(引数, 出力.fileno())
 
 
 def 常駐を確かめる(見張り: 議論の見張り, 指定: "起動の指定", 場所: "連絡所") -> bool:
