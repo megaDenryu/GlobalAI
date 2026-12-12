@@ -8,7 +8,7 @@
 - 外の CLI に書かせる型: tools の欄が Bash だけでも、Bash で Codex や Gemini の CLI を走らせてファイルを書かせる型(`援軍兵士`・`キモい日本語チェック修正員`)は、書く体として数える。
   Bash は書く道具に数えない(Bash で読むだけの検査員やコード健康診断員まで止まるため)。外の CLI に書かせる型を足したら、`外のCLIに書かせる型` の一覧に足す(一覧はここの1か所だけ)
 - 読む場所: リポジトリの `.claude/agents/<型>.md`(hook の入力の `cwd` から、上へ git のルートまで順に探す。git のルートが見つからなければ `cwd` だけ)を先に、
-  次に設定フォルダ(環境変数 `CLAUDE_CONFIG_DIR`、無ければ `~/.claude`)の `agents/<型>.md`。先頭の `---` で囲んだ欄の `tools:` を読む
+  次に設定フォルダ(`hooks/ハーネスの記録の集め/設定フォルダ.py` が決める)の `agents/<型>.md`。先頭の `---` で囲んだ欄の `tools:` を読む
   (`tools: A, B` の1行の形と、`tools:` の次の行からの `- A` の箇条書きの形)。リポジトリの定義が優先する(規約 `ハーネスの仕組み` の「同じ名前のものはどちらが使われるか」)
 - 定義が読めないとき(ファイルが無い・先頭の欄が無い・型の名前がファイル名に使えない形)は、拒まない側へ倒す。
   プラグインの名前空間の付いた型(`プラグイン:型`)と fork の型は、hook の入力で `agent_type` にどう出るかも、定義がどこにあるかも測っていない。
@@ -16,7 +16,6 @@
 - 出力: `道具の欄が読めた`・`道具の欄が無い`・`定義が読めない`
 - 任せ方: 機械で決まるので Python だけで行う。Jev・Haiku は使わない
 """
-import os
 import re
 from dataclasses import dataclass
 from pathlib import Path
@@ -70,11 +69,6 @@ def parse道具の欄(文: str) -> 定義の道具:
                 要素List.append(項目.group(1))
         return 道具の欄が読めた(frozenset(要素.strip().strip("'\"") for 要素 in 要素List if 要素.strip()))
     return 道具の欄が無い()
-
-
-def 設定フォルダ() -> Path:
-    """集める役(`集める.py`)と同じく、環境変数 CLAUDE_CONFIG_DIR を見る"""
-    return Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
 
 
 def リポジトリの定義のフォルダーList(作業フォルダ: Path | None) -> list[Path]:

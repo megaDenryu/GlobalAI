@@ -63,6 +63,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
 import 遡る材料  # noqa: E402
+from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("呼びかけの監視")
 
@@ -173,7 +174,7 @@ class リポジトリの見張り:
 
     def __init__(self, リポジトリ: str):
         self.リポジトリ = リポジトリ
-        self.フォルダー = Path.home() / ".claude" / "呼びかけの監視" / リポジトリ.replace("/", "_")
+        self.フォルダー = 設定フォルダのパス() / "呼びかけの監視" / リポジトリ.replace("/", "_")
         self.フォルダー.mkdir(parents=True, exist_ok=True)
         self.状態のファイル = self.フォルダー / "見た.json"
         self.見つけたログ = self.フォルダー / "見つけた.jsonl"
