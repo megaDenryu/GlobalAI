@@ -1,4 +1,4 @@
-"""PC の設定(`~/.claude/定期の健康診断.toml`)を読み、結果の保存先のフォルダーが現れるのを待つ。
+"""PC の設定(`<設定フォルダ>/定期の健康診断.toml`)を読み、結果の保存先のフォルダーが現れるのを待つ。
 
 仕様
 - 目的: ドライブのパスをリポジトリでなく PC の設定に置く(議題 0030 で保存先が変わっても、PC の設定の1行を書き換えるだけで済む)
@@ -11,6 +11,7 @@ import tomllib
 from dataclasses import dataclass
 from pathlib import Path
 
+from 設定フォルダ import 設定フォルダのパス
 from 健康診断.定期.定期の例外 import 結果を書けない
 
 待つ間隔の秒 = 60.0
@@ -23,7 +24,7 @@ class PCの設定:
 
 
 def PCの設定の既定のパス() -> Path:
-    return Path.home() / ".claude" / "定期の健康診断.toml"
+    return 設定フォルダのパス() / "定期の健康診断.toml"
 
 
 def 設定の誤り(パス: Path, 理由: str) -> 結果を書けない:

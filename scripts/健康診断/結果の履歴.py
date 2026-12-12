@@ -1,4 +1,4 @@
-"""入口の結果の履歴(`~/.claude/区切りの健康診断/結果.jsonl`)に、1回につき1行を書き足す。
+"""入口の結果の履歴(`<設定フォルダ>/区切りの健康診断/結果.jsonl`)に、1回につき1行を書き足す。
 
 仕様
 - 目的: 読み外しや遅さ、ロックの待ちの長さを、後で数えて見つけるための材料を、機械が読める形で残す。
@@ -18,6 +18,8 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Literal
+
+from 設定フォルダ import 設定フォルダのパス
 
 リリースバージョン = 0
 開発バージョン = 1
@@ -42,8 +44,8 @@ class 結果の行:
 
 
 def 履歴のパス() -> Path:
-    """履歴のファイルのパス。ホームの場所は、呼ぶたびに環境から読む"""
-    return Path.home() / ".claude" / "区切りの健康診断" / "結果.jsonl"
+    """履歴のファイルのパス。設定フォルダの場所は、呼ぶたびに環境から読む"""
+    return 設定フォルダのパス() / "区切りの健康診断" / "結果.jsonl"
 
 
 def 古い行か(行: bytes, 今: datetime.datetime) -> bool:

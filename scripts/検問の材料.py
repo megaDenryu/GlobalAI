@@ -42,7 +42,6 @@ PowerShell実行場所: どこでもよい(GlobalAI のルートを自分の場�
 """
 import argparse
 import json
-import os
 import random
 import re
 import sys
@@ -51,8 +50,10 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parents[1] / "tools"))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "検問の共有の部品"))
+sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
 import generate_agent_skills as 生成器  # noqa: E402
 from 行の区間 import 必ず読む行, 行の区間, 区間から除く, 区間をまとめる  # noqa: E402  hook の読み残しの検査と共有する
+from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 
 メインセッションの規約の名前 = "メインセッションの仕事"
 役ごとに足す規約の名前: dict[str, str | None] = {"将軍": "将軍", "大佐の役": "大佐", "単独": None}  # None は、足す規約が無いこと
@@ -318,7 +319,7 @@ def main() -> int:
     parser.add_argument("--claude-dir", type=Path, help="設定フォルダ(既定は環境変数 CLAUDE_CONFIG_DIR、無ければ ~/.claude)")
     parser.add_argument("--作業フォルダ", type=Path, help="作業するリポジトリのフォルダ。与えると、そのリポジトリの固有の事情のファイルと、それが挙げたファイルを閉包に足す")
     引数 = parser.parse_args()
-    設定フォルダ = (引数.claude_dir or Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")).expanduser().resolve()
+    設定フォルダ = (引数.claude_dir or 設定フォルダのパス()).expanduser().resolve()
     try:
         出す材料 = 材料を作る(引数.役, 設定フォルダ, 引数.作業フォルダ and 引数.作業フォルダ.expanduser().resolve(), Path(__file__).resolve().parents[1], random.Random())
     except 依頼の誤りError as 誤り:

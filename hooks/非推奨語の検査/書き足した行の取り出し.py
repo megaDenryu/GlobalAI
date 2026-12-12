@@ -12,7 +12,7 @@ from pathlib import Path
 }
 # 非推奨語を正当に並べるファイル。ここに書いた語は使っているのではなく、一覧や試験の中身である。
 検査しないファイルの名前 = {"deprecated_words.csv"}
-検査しない置き場 = [Path.home() / ".claude" / "hooks" / "非推奨語の検査" / "試験"]
+検査しない置き場 = [Path(__file__).resolve().parent / "試験"]
 
 
 @dataclass(frozen=True)

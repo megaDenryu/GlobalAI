@@ -17,7 +17,7 @@
   括弧の中は書く場面で変わるため)。空の文字列は全部の書き込みに当たるので受け付けない
 - 見分け方: 発言の ID と、本文の SHA-256 の先頭16文字の組。ID が前回の読みに無ければ追加、本文が変われば変更、ID が消えたか
   `deletedAt` が入ったら削除とする(返信の付いたコメントを消すと、GitHub はコメントを消さずに `deletedAt` を入れて残す)
-- 状態: 見た発言の一覧を `~/.claude/議論の監視/<owner>_<repo>_<番号>/見た.json` に残す。止まっている間の変化も、走らせ直した最初の周で出る。
+- 状態: 見た発言の一覧を `<設定フォルダ>/議論の監視/<owner>_<repo>_<番号>/見た.json` に残す。止まっている間の変化も、走らせ直した最初の周で出る。
   状態のファイルが無い最初の起動では、今ある発言を出さずに基準にし、件数を1行出す
 - 同じ PC の2つのセッションが同じ Discussion を見張ると、同じ書き込みに2つが反応するので、Discussion ごとに OS のファイルのロックを取り、
   取れなければ終わる。別の PC(VM の muze)は、別の状態とロックを持つので、同じ Discussion を見張ってよい
@@ -65,6 +65,7 @@ from typing import NotRequired, TypedDict
 sys.path.append(str(Path(__file__).resolve().parent))
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
 import 遡る材料  # noqa: E402
+from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 from 呼びかけの監視 import gh, 一時的な誤りか  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("議論の監視")
@@ -251,7 +252,7 @@ class 議論の見張り:
         self.リポジトリ = リポジトリ
         self.番号 = 番号
         self.自分の書き手List = 自分の書き手List
-        self.フォルダー = Path.home() / ".claude" / "議論の監視" / f"{リポジトリ.replace('/', '_')}_{番号}"
+        self.フォルダー = 設定フォルダのパス() / "議論の監視" / f"{リポジトリ.replace('/', '_')}_{番号}"
         self.フォルダー.mkdir(parents=True, exist_ok=True)
         self.状態のファイル = self.フォルダー / "見た.json"
         self.出来事のログ = self.フォルダー / "出来事.jsonl"

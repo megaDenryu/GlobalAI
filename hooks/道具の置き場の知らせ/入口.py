@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.append(str(Path(__file__).resolve().parent.parent / "ハーネスの記録の集め"))
 import 遡る材料  # noqa: E402
+from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 
 スクリプトの拡張子 = frozenset({".py", ".sh", ".bash", ".ps1", ".psm1", ".bat", ".cmd", ".mjs", ".cjs", ".js"})
 固有の事情の相対パス = Path(".claude") / "リポジトリ固有の事情" / "repo-tools.md"
@@ -116,8 +117,7 @@ def calc知らせ済みのファイル(呼び出し: 書く呼び出し, ルー�
     if 呼び出し.鍵の頭 is None:
         return None
     リポジトリの名前 = "".join(文字 if 文字.isalnum() else "_" for 文字 in ルート.as_posix())
-    設定フォルダ = Path(os.environ.get("CLAUDE_CONFIG_DIR") or Path.home() / ".claude")
-    return 設定フォルダ / "道具の置き場の知らせ" / "知らせたセッション" / (呼び出し.鍵の頭 + "_" + リポジトリの名前)
+    return 設定フォルダのパス() / "道具の置き場の知らせ" / "知らせたセッション" / (呼び出し.鍵の頭 + "_" + リポジトリの名前)
 
 
 def write知らせ済み(済み: Path, 呼び出し: 書く呼び出し) -> None:
