@@ -15,11 +15,11 @@
 """
 import json
 import shutil
-import subprocess
 import sys
 from pathlib import Path
 
 import 遡る材料
+from 切り離して起こす import 切り離したプロセスを起こす
 from 設定フォルダ import 設定フォルダのパス
 
 状態のファイル = 設定フォルダのパス() / "ハーネスの記録の集め" / "状態.json"
@@ -45,12 +45,7 @@ def 知らせの文() -> str | None:
 
 def 起こす() -> None:
     集める = Path(__file__).with_name("集める.py")
-    起こし方: dict = {"stdin": subprocess.DEVNULL, "stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL, "close_fds": True}
-    if sys.platform == "win32":
-        起こし方["creationflags"] = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP | subprocess.CREATE_NO_WINDOW
-    else:
-        起こし方["start_new_session"] = True
-    subprocess.Popen([sys.executable, str(集める)], **起こし方)
+    切り離したプロセスを起こす([sys.executable, str(集める)])
 
 
 def main() -> None:

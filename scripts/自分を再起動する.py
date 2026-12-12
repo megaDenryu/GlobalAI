@@ -31,6 +31,8 @@
   受け取るので、画面にも ONE.O.NET にも頼らない。再起動が通れば、Claude Code が終わり、入口も一緒に終わる(その知らせは誰にも届かない)。前景で走らせると、
   入口が終わらず、メインセッションの応答も終わらないので、`--待つ` は `run_in_background` で走らせる。ペインへの入力と声は、そのまま残す
   (`--待つ` を付けない走らせ方と、入口が落ちた場合のため)。どちらも届いたとき、同じ内容を2回読むことになる
+- 見張りの起こし方: `hooks/ハーネスの記録の集め/切り離して起こす.py` の関数で、Claude Code のジョブから抜けて起こす(抜けられなければ抜けずに起こす)。
+  `DETACHED_PROCESS` は使わない。見張りが起こす子のプロセスが、そのたびにターミナルの窓を開くため(理由は `切り離して起こす.py` の説明文)
 - 遡る材料: 受け止められずに落ちた例外と、再起動係のタブを開けなかった返事の本文を、`hooks/ハーネスの記録の集め/遡る材料.py` で書く
 
     python {GlobalAI}/scripts/自分を再起動する.py <再開の指示のファイル> [--セッション <ID>] [--claudeのプロセス <PID>] [--effort <effort>]
@@ -60,7 +62,6 @@
 import argparse
 import io
 import os
-import subprocess
 import sys
 from dataclasses import dataclass
 from pathlib import Path
@@ -72,6 +73,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "自分の�
 sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネスの記録の集め"))
 
 import 遡る材料  # noqa: E402
+from 切り離して起こす import 切り離したプロセスを起こす  # noqa: E402
 
 from 保存先 import UTCの今  # noqa: E402
 from 待つ側の席 import プロセスが生きているか  # noqa: E402
@@ -168,24 +170,13 @@ def 依頼を作る(引数: argparse.Namespace, アプリ: 端末のアプリ) -
 
 
 def 見張りを起こす(セッション: str, 再起動係のタブ: str) -> str | None:
-    """メインセッションの Claude Code から切り離して起こす。起こせなければ理由を返す"""
+    """メインセッションの Claude Code から切り離して起こす(Claude Code のジョブから抜けられれば抜ける)。起こせなければ理由を返す"""
     コマンド = [sys.executable, str(見張りのパス), "--セッション", セッション, "--再起動係のタブ", 再起動係のタブ]
-    if os.name != "nt":
-        try:
-            subprocess.Popen(コマンド, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, start_new_session=True)
-        except OSError as 誤り:
-            return str(誤り)
-        return None
-    切り離す = subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP
-    誤りList = []
-    for フラグ in (切り離す | subprocess.CREATE_BREAKAWAY_FROM_JOB, 切り離す):  # ジョブが抜けるのを許さなければ、抜けずに切り離す
-        try:
-            subprocess.Popen(コマンド, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, creationflags=フラグ)
-        except OSError as 誤り:
-            誤りList.append(str(誤り))
-            continue
-        return None
-    return " / ".join(誤りList)
+    try:
+        切り離したプロセスを起こす(コマンド, ジョブから抜ける=True)
+    except OSError as 誤り:
+        return str(誤り)
+    return None
 
 
 def 再起動係を起こす(引数: argparse.Namespace, アプリ: 端末のアプリ) -> 起こした再起動:
