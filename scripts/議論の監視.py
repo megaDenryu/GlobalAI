@@ -10,12 +10,20 @@
 - 入力: gh api graphql(オーナーの認証)。出力: 出来事1件につき標準出力へ1行。形は
   `[議論の監視] <追加|変更|削除> <本文|コメント|返信> <URL> by <書いた者> | <本文の先頭400文字(空白を詰めたもの)>`。
   削除は、消える前に見ていた本文の先頭を出す
-- 自分の書き込みを出さない: `--自分の書き手 <文字列>` を渡すと、本文の最初の空でない行が `書き手: <その文字列>…` で始まる書き込みか、
-  `<書き手> → <宛先>…` の形で `<書き手>` が `<その文字列>` で始まる書き込み(どちらも行頭の引用の `>` は1段まで)の
-  出来事を出さない。矢印の形は、Blitzdrache0 の #503 で決めた投稿の冒頭の形(例 `homedesktop → @musevmclaude`)である。自分の返事で自分が起こされないためである。2つの AI が同じ GitHub のアカウントで書くので、書いた者の login では見分けられない。
-  先頭の行で見分けるのは、GitHub への投稿の先頭に書き手を書く決まり(規約 `作業の進め方` の「GitHubへの投稿の規律」)があるためである。複数渡してよい。
-  渡す値は、その AI の書き手の行のうち、書き方が揺れない頭の部分にする(PC 側は `Claude Code`。規約の形は `書き手: Claude Code(親セッション)` で、
-  括弧の中は書く場面で変わるため)。空の文字列は全部の書き込みに当たるので受け付けない
+- 頭の行: 本文の最初の空でない行を、次の2つの形で読む。`書き手: <書き手>…` の形(規約 `作業の進め方` の「GitHubへの投稿の規律」。行頭の引用の `>` は
+  1段まで許し、2段以上はほかの者が引用して返したものなので読まない)と、`<書き手> → @<宛先> @<宛先>…` の形(引用の `>` を付けずに書く。引用した行は、
+  引用元の書き込みの宛先なので読まない。連絡所で書き手と宛先を
+  冒頭に書く決まりを使うリポジトリの形。例: `muze → @homedesktop @musevmclaude`)である。矢印の形と読むのは、矢印のすぐ後ろが `@` のときだけである
+  (文の中の矢印を宛先の形と読んで、オーナーの書き込みを出さないことが無いように)。宛先は、矢印の後ろの `@` で始まる語(英数字・`_`・`-`)である。
+  `@` の後ろに読める語が1つも無ければ、宛先は読めないとする。書き手と宛先は、大文字と小文字を区別せずに比べる(GitHub のメンションと同じ)
+- 自分の書き込みを出さない: `--自分の書き手 <文字列>` を渡すと、頭の行の書き手が、`書き手:` の形ならその文字列で始まり、矢印の形ならその文字列と同じ
+  書き込みの出来事を出さない(矢印の形の書き手は名前だけなので、`homedesktop2` のような別の名前を取り違えないよう、同じかで比べる)。
+  自分の返事で自分が起こされないためである。2つの AI が同じ GitHub のアカウントで書くので、書いた者の login では見分けられない。複数渡してよい。
+  渡す値は、その AI の書き手のうち、書き方が揺れない頭の部分にする(例: 家の PC は `Claude Code(homedesktop` と `homedesktop`)。
+  空の文字列は全部の書き込みに当たるので受け付けない
+- ほかの者あての書き込みを出さない: `--自分の宛先 <名前>` を1つ以上渡すと、頭の行が矢印の形で、宛先に自分の名前(`@` を除いた形)が1つも無い書き込みの
+  出来事を出さない。連絡所にほかの AI どうしの連絡が流れるたびに起こされないためである。頭の行が矢印の形でない書き込み(オーナーの書き込みと、
+  決まりの前の形の書き込み)は、宛先が読めないので出す。渡さなければ、宛先で絞らない(前の動き)。変更と削除も、そのときの頭の行で同じに決める
 - 見分け方: 発言の ID と、本文の SHA-256 の先頭16文字の組。ID が前回の読みに無ければ追加、本文が変われば変更、ID が消えたか
   `deletedAt` が入ったら削除とする(返信の付いたコメントを消すと、GitHub はコメントを消さずに `deletedAt` を入れて残す)
 - 状態: 見た発言の一覧を `<設定フォルダ>/議論の監視/<owner>_<repo>_<番号>/見た.json` に残す。止まっている間の変化も、走らせ直した最初の周で出る。
@@ -31,7 +39,8 @@
   遡る材料に書き、終わって知らせる(終了コード 4)
 - 遡る材料: 失敗で終わった回を、例外の跡とともに `hooks/ハーネスの記録の集め/遡る材料.py` で書く。集める役が GitHub の issue に書き込む。
   載りうるものは、引数(リポジトリの名前・Discussion の番号・自分の書き手の文字列)と、例外の文の中の URL と gh の標準エラーである。本文は載らない
-- 状態の保存の形: `見た.json` は `{"保存の形の版": 1, "見た": {...}}`。一時ファイルに書いてから置き換えるので、書く途中で止まっても壊れない。
+- 状態の保存の形: `見た.json` は `{"保存の形の版": 2, "見た": {...}}`。1つの発言は、場所・URL・書いた者・本文の鍵・本文の先頭・出すか(`出す`・`自分の`・`ほかあて`)を持つ。版1のファイルは、`自分のか` が真なら `自分の`、
+  偽なら `出す` と読み替える(切り替えた最初の起動で、止まっていた間の書き込みを落とさないため)。一時ファイルに書いてから置き換えるので、書く途中で止まっても壊れない。
   版が違うか読めないときは、止まらずに、そのことを1行出して基準を作り直す(作り直す前の変化は出ない)
 - 判断の材料の残す所: 出した出来事を `出来事.jsonl`(出した時刻・書き込みの時刻・種類・URL・本文の全文)に、`周.log` に起動・成功した周・終わった理由を
   1行ずつ(`<時刻> <起動|周|終わった:理由>`)残す。読む者は、反応の遅れや取りこぼしを疑ったメインセッションである。
@@ -47,7 +56,7 @@
 - 2つの見張りの重なり: `呼びかけの監視` も Discussions を見るので、呼びかけの名前を付けた書き込みには両方が反応しうる。どちらが受け持つかは、使うリポジトリの決まりが決める
 - 終了コード: 0 は `--見つけたら終わる` で出来事を出して終わった。2 は引数が正しくない。3 は別のセッションがもう見張っている。4 は失敗で終わった。
   これ以外(1)は、道具の誤りで落ちたことを示し、遡る材料に書かれる
-使い方: python 議論の監視.py <owner/repo> <Discussion の番号> [--自分の書き手 <文字列>]... [--間隔 <秒>] [--見つけたら終わる]
+使い方: python 議論の監視.py <owner/repo> <Discussion の番号> [--自分の書き手 <文字列>]... [--自分の宛先 <名前>]... [--間隔 <秒>] [--見つけたら終わる]
 --見つけたら終わる: 1周で出来事を1件以上出したら、終わる。Bash のバックグラウンドで走らせ、終わった知らせで起きるときに使う。起きたら同じコマンドで走らせ直す
 """
 import hashlib
@@ -77,9 +86,11 @@ from 呼びかけの監視 import gh, 一時的な誤りか  # noqa: E402
 返信の上限 = 100
 ログを残す日数 = 30
 一時的な誤りで諦める秒 = 300
-保存の形の版 = 1
+保存の形の版 = 2
+読める保存の形の版 = (1, 2)
 書き手の行 = re.compile(r"^(?:>[ \t]?)?書き手: (.*)$")
-宛先を書いた行 = re.compile(r"^(?:>[ \t]?)?(\S+)[ \t]*→")
+矢印の行 = re.compile(r"^([^>\s][^→]*?)\s*→\s*(@.*)$")  # 引用でない行で、矢印のすぐ後ろが @ のときだけ。文の中の矢印を宛先の形と読まない
+宛先の語 = re.compile(r"@([A-Za-z0-9_-]+)")
 
 問い = """query($o:String!,$n:String!,$number:Int!,$after:String){repository(owner:$o,name:$n){discussion(number:$number){
   id url body createdAt lastEditedAt author{login}
@@ -91,6 +102,28 @@ class 発言の場所(Enum):
     本文 = "本文"
     コメント = "コメント"
     返信 = "返信"
+
+
+class 出すかKind(Enum):
+    """発言の出来事を出すか。出さないときは、その理由。"""
+    出す = "出す"
+    自分の = "自分の"
+    ほかあて = "ほかあて"
+
+
+@dataclass(frozen=True)
+class 見分ける指定:
+    """どの発言を出さないかを決める、起動の引数の値。"""
+    自分の書き手List: tuple[str, ...]
+    自分の宛先List: tuple[str, ...]  # 空なら宛先で絞らない
+
+
+@dataclass(frozen=True)
+class 頭の行:
+    """本文の最初の空でない行から読んだ書き手と宛先。宛先が None なのは、矢印の形でない(宛先を書く形でない)とき。"""
+    書き手: str
+    宛先List: list[str] | None
+    矢印の形か: bool
 
 
 class 出来事Kind(Enum):
@@ -119,7 +152,7 @@ class 見た発言:
     書いた者: str
     本文の鍵: str
     本文の先頭: str
-    自分のか: bool
+    出すか: 出すかKind
 
 
 @dataclass(frozen=True)
@@ -142,7 +175,15 @@ class 見た発言の保存の形(TypedDict):
     書いた者: str
     本文の鍵: str
     本文の先頭: str
-    自分のか: bool
+    出すか: NotRequired[str]  # 版2
+    自分のか: NotRequired[bool]  # 版1
+
+
+def read出すか(保存: 見た発言の保存の形) -> 出すかKind:
+    """保存した1件の出すかを読む。版1の `自分のか` は、真なら自分の、偽なら出すへ読み替える。どちらも無ければ KeyError で止める。"""
+    if "出すか" in 保存:
+        return 出すかKind(保存["出すか"])
+    return 出すかKind.自分の if 保存["自分のか"] else 出すかKind.出す
 
 
 class 書いた者の節(TypedDict):
@@ -164,40 +205,60 @@ def calc本文の鍵(本文: str) -> str:
     return hashlib.sha256(本文.encode("utf-8")).hexdigest()[:16]
 
 
-def 自分の書き込みか(本文: str, 自分の書き手List: list[str]) -> bool:
-    """本文の最初の空でない行が `書き手: <自分の書き手のどれか>…` か `<自分の書き手のどれか>… → <宛先>` の形かを答える。
-    行頭の引用の `>` は1段まで許す。2段以上の引用は、ほかの者が自分の書き込みを引用して返したものなので、
-    自分の書き込みとみなさない(`scripts/呼びかけの監視.py` と同じ見方)。"""
+def read頭の行(本文: str) -> 頭の行 | None:
+    """本文の最初の空でない行を、`書き手: …` の形か `<書き手> → @<宛先>…` の形で読む。どちらでもなければ無い。行頭の引用の `>` は1段まで許す。
+    2段以上の引用は、ほかの者が引用して返したものなので読まない(`scripts/呼びかけの監視.py` と同じ見方)。"""
     for 行 in 本文.splitlines():
         if 行.strip():
-            合った = 書き手の行.match(行.lstrip()) or 宛先を書いた行.match(行.lstrip())
-            return 合った is not None and any(合った.group(1).startswith(書き手) for 書き手 in 自分の書き手List)
-    return False
+            頭 = 行.lstrip()
+            書き手で合った = 書き手の行.match(頭)
+            if 書き手で合った is not None:
+                return 頭の行(書き手=書き手で合った.group(1), 宛先List=None, 矢印の形か=False)
+            矢印で合った = 矢印の行.match(頭)
+            if 矢印で合った is not None:
+                宛先List = 宛先の語.findall(矢印で合った.group(2))
+                return 頭の行(書き手=矢印で合った.group(1), 宛先List=宛先List or None, 矢印の形か=True)
+            return None
+    return None
 
 
-def to見た発言(発: 発言, 自分の書き手List: list[str]) -> 見た発言:
+def calc出すか(本文: str, 指定: 見分ける指定) -> 出すかKind:
+    頭 = read頭の行(本文)
+    if 頭 is None:
+        return 出すかKind.出す
+    書き手 = 頭.書き手.casefold()
+    自分の書き手List = [w.casefold() for w in 指定.自分の書き手List]
+    if 書き手 in 自分の書き手List if 頭.矢印の形か else any(書き手.startswith(w) for w in 自分の書き手List):
+        return 出すかKind.自分の
+    宛先 = {a.casefold() for a in 頭.宛先List or []}
+    if 指定.自分の宛先List and 頭.宛先List is not None and not 宛先 & {a.casefold() for a in 指定.自分の宛先List}:
+        return 出すかKind.ほかあて
+    return 出すかKind.出す
+
+
+def to見た発言(発: 発言, 指定: 見分ける指定) -> 見た発言:
     return 見た発言(場所=発.場所, url=発.url, 書いた者=発.書いた者, 本文の鍵=calc本文の鍵(発.本文),
-                 本文の先頭=発.本文[:本文の先頭の文字数], 自分のか=自分の書き込みか(発.本文, 自分の書き手List))
+                 本文の先頭=発.本文[:本文の先頭の文字数], 出すか=calc出すか(発.本文, 指定))
 
 
-def calc出来事List(前: dict[str, 見た発言], 今の発言List: list[発言], 自分の書き手List: list[str]) -> tuple[list[出来事], dict[str, 見た発言]]:
+def calc出来事List(前: dict[str, 見た発言], 今の発言List: list[発言], 指定: 見分ける指定) -> tuple[list[出来事], dict[str, 見た発言]]:
     """前の周に見た発言と今の発言から、出す出来事と次の周の状態を作る。外とやりとりせず、渡された値だけで決める。"""
     出来事List: list[出来事] = []
     次: dict[str, 見た発言] = {}
     for 発 in 今の発言List:
         if 発.消えたか:
             continue
-        見た = to見た発言(発, 自分の書き手List)
+        見た = to見た発言(発, 指定)
         次[発.id] = 見た
         元 = 前.get(発.id)
-        if 見た.自分のか:
+        if 見た.出すか is not 出すかKind.出す:
             continue
         if 元 is None:
             出来事List.append(出来事(出来事Kind.追加, 発.場所, 発.url, 発.書いた者, 発.本文, 発.書いた時刻))
         elif 元.本文の鍵 != 見た.本文の鍵:
             出来事List.append(出来事(出来事Kind.変更, 発.場所, 発.url, 発.書いた者, 発.本文, 発.書いた時刻))
     for id, 元 in 前.items():
-        if id not in 次 and not 元.自分のか:
+        if id not in 次 and 元.出すか is 出すかKind.出す:
             出来事List.append(出来事(出来事Kind.削除, 元.場所, 元.url, 元.書いた者, 元.本文の先頭, None))
     return 出来事List, 次
 
@@ -251,10 +312,10 @@ def read行の時刻(行: str) -> str | None:
 class 議論の見張り:
     """Discussion 1つ分の状態・ロック・ログを持つ。"""
 
-    def __init__(self, リポジトリ: str, 番号: int, 自分の書き手List: list[str]) -> None:
+    def __init__(self, リポジトリ: str, 番号: int, 指定: 見分ける指定) -> None:
         self.リポジトリ = リポジトリ
         self.番号 = 番号
-        self.自分の書き手List = 自分の書き手List
+        self.指定 = 指定
         self.フォルダー = 設定フォルダのパス() / "議論の監視" / f"{リポジトリ.replace('/', '_')}_{番号}"
         self.フォルダー.mkdir(parents=True, exist_ok=True)
         self.状態のファイル = self.フォルダー / "見た.json"
@@ -268,18 +329,18 @@ class 議論の見張り:
             return None
         try:
             全体 = json.loads(self.状態のファイル.read_text(encoding="utf-8"))
-            if 全体.get("保存の形の版") != 保存の形の版:
+            if 全体.get("保存の形の版") not in 読める保存の形の版:
                 raise ValueError(f"保存の形の版が {全体.get('保存の形の版')} で、{保存の形の版} でない")
             保存の形: dict[str, 見た発言の保存の形] = 全体["見た"]
             return {id: 見た発言(場所=発言の場所(r["場所"]), url=r["url"], 書いた者=r["書いた者"], 本文の鍵=r["本文の鍵"],
-                              本文の先頭=r["本文の先頭"], 自分のか=r["自分のか"]) for id, r in 保存の形.items()}
+                              本文の先頭=r["本文の先頭"], 出すか=read出すか(r)) for id, r in 保存の形.items()}
         except (ValueError, KeyError, AttributeError) as 誤り:
             print(f"[議論の監視] 状態のファイルを読めないので、基準を作り直す(作り直す前の変化は出ない): {誤り}", flush=True)
             return None
 
     def write状態(self, 見た: dict[str, 見た発言]) -> None:
         保存の形 = {id: {"場所": m.場所.value, "url": m.url, "書いた者": m.書いた者, "本文の鍵": m.本文の鍵,
-                   "本文の先頭": m.本文の先頭, "自分のか": m.自分のか} for id, m in 見た.items()}
+                   "本文の先頭": m.本文の先頭, "出すか": m.出すか.value} for id, m in 見た.items()}
         一時 = self.状態のファイル.with_suffix(".json.tmp")
         一時.write_text(json.dumps({"保存の形の版": 保存の形の版, "見た": 保存の形}, ensure_ascii=False), encoding="utf-8")
         os.replace(一時, self.状態のファイル)
@@ -321,11 +382,11 @@ class 議論の見張り:
         今 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         発言List = read発言List(self.リポジトリ, self.番号)
         if self.見た is None:
-            _, 次 = calc出来事List({}, 発言List, self.自分の書き手List)
+            _, 次 = calc出来事List({}, 発言List, self.指定)
             print(f"[議論の監視] 見張り始めた: {self.リポジトリ} の Discussion #{self.番号} の {len(次)} 件を基準にした", flush=True)
             出来事List: list[出来事] = []
         else:
-            出来事List, 次 = calc出来事List(self.見た, 発言List, self.自分の書き手List)
+            出来事List, 次 = calc出来事List(self.見た, 発言List, self.指定)
         for 出 in 出来事List:
             print(to行(出), flush=True)
             with open(self.出来事のログ, "a", encoding="utf-8") as f:
@@ -364,7 +425,7 @@ def 周ごとに見張る(見張り: 議論の見張り, 間隔の秒: int, 見�
 class 起動の指定:
     リポジトリ: str
     番号: int
-    自分の書き手List: list[str]
+    見分け: 見分ける指定
     間隔の秒: int
     見つけたら終わる: bool
 
@@ -373,6 +434,7 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
     """引数を起動の指定へ読み替える。読めなければ、何が悪いかの文を返す。"""
     位置: list[str] = []
     書き手List: list[str] = []
+    宛先List: list[str] = []
     間隔 = 既定の間隔の秒
     見つけたら終わる = False
     i = 0
@@ -380,7 +442,7 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
         a = 引数List[i]
         if a == "--見つけたら終わる":
             見つけたら終わる = True
-        elif a in ("--自分の書き手", "--間隔"):
+        elif a in ("--自分の書き手", "--自分の宛先", "--間隔"):
             if i + 1 >= len(引数List):
                 return f"{a} の後に値が無い"
             値 = 引数List[i + 1]
@@ -388,6 +450,11 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
                 if not 値.strip():
                     return "--自分の書き手 に空の文字列は渡せない(全部の書き込みに当たるため)"
                 書き手List.append(値)
+            elif a == "--自分の宛先":
+                名前 = 値.strip().removeprefix("@")
+                if not 宛先の語.fullmatch("@" + 名前):
+                    return f"--自分の宛先 は @ の後ろに書く名前(英数字・_・-)にする(渡された値: {値})"
+                宛先List.append(名前)
             elif not 値.isdigit() or int(値) < 最小の間隔の秒:
                 return f"--間隔 は {最小の間隔の秒} 以上の整数にする(渡された値: {値})"
             else:
@@ -400,7 +467,7 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
         i += 1
     if len(位置) != 2 or "/" not in 位置[0] or not 位置[1].isdigit():
         return "<owner/repo> と <Discussion の番号> の2つを渡す"
-    return 起動の指定(位置[0], int(位置[1]), 書き手List, 間隔, 見つけたら終わる)
+    return 起動の指定(位置[0], int(位置[1]), 見分ける指定(tuple(書き手List), tuple(宛先List)), 間隔, 見つけたら終わる)
 
 
 def main() -> None:
@@ -408,9 +475,9 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     指定 = parse引数(sys.argv[1:])
     if isinstance(指定, str):
-        print(f"[議論の監視] 終わった: 引数が正しくない: {指定}。使い方: 議論の監視.py <owner/repo> <番号> [--自分の書き手 <文字列>]... [--間隔 <秒>] [--見つけたら終わる]", flush=True)
+        print(f"[議論の監視] 終わった: 引数が正しくない: {指定}。使い方: 議論の監視.py <owner/repo> <番号> [--自分の書き手 <文字列>]... [--自分の宛先 <名前>]... [--間隔 <秒>] [--見つけたら終わる]", flush=True)
         sys.exit(2)
-    見張り = 議論の見張り(指定.リポジトリ, 指定.番号, 指定.自分の書き手List)
+    見張り = 議論の見張り(指定.リポジトリ, 指定.番号, 指定.見分け)
     if not 見張り.ロックを取る():
         print(f"[議論の監視] 終わった: {指定.リポジトリ} の Discussion #{指定.番号} は、この PC の別のセッションがもう見張っている。次にすること: このセッションでは見張らない", flush=True)
         sys.exit(3)
