@@ -51,7 +51,7 @@
 - **low・max・ultra は使わない。** low は luna の援軍兵士の領域である。ultra は思考量を増やす段階ではなく、Codex が自律的にサブエージェントを起動するモードであり、起動元の指揮と衝突する。max は実行基盤(codex-companion)が受け付けない
 - **起動する者は、使ったモデルと effort(例: 援軍兵士・gpt-6.2-sol・high)を、実績の記録の行に書く**
 
-根拠(2026-11-21 の調査。数値は出典ごとに異なり、ほとんどが第三者の測定である): 価格は gpt-6.2-astra が入力と出力の100万トークンあたり $8/$40、gpt-6.2-sol が $2/$10(Sonnet 5.5 と同じ)。1件あたりの費用は Artificial Analysis の max で sol 約 $1.01・Opus 5.5 約 $10.04、astra 約 $3.26・Opus 約 $5.98。Opus の high は astra の max と同じくらいの点を約 $1.82 で取るという報告もある。オーナーの決定: 「codexが余っているときにcodexの兵士などを１体動かすがどのタスクをsolのどのeffortでやり、どのタスクをastlaのどのeffortでやるかを決めれば必要十分」「claudeでhighより上を使わないことを参考に使わないのは正しいです。これはclaude特有の事情なので」(Claude の決まりを Codex に当てないことの意)。
+根拠(2026-11-21 の調査。数値は出典ごとに異なり、ほとんどが第三者の測定である): 価格は gpt-6.2-astra が入力と出力の100万トークンあたり $8/$40、gpt-6.2-sol が $2/$10(Sonnet 5.5 と同じ)。1件あたりの費用は Artificial Analysis の max で sol 約 $1.01・Opus 5.5 約 $10.04、astra 約 $3.26・Opus 約 $5.98。Opus の high は astra の max と同じくらいの点を約 $1.82 で取るという報告もある。原文: 「codexが余っているときにcodexの兵士などを１体動かすがどのタスクをsolのどのeffortでやり、どのタスクをastlaのどのeffortでやるかを決めれば必要十分」「claudeでhighより上を使わないことを参考に使わないのは正しいです。これはclaude特有の事情なので」(Claude の決まりを Codex に当てないことの意)。
 
 ## Codex を兵士と参謀長に使う
 
