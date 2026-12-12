@@ -10,9 +10,18 @@
   「これ絶対に起きないような作りにしたい」
 - 受け持つ範囲: 切り離して起こす処理の1か所の置き場。Windows では `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` で起こす。ほかの OS では `start_new_session=True` で起こす。
   `DETACHED_PROCESS` は使わない(上の目的)。親から切り離して残すプロセスは、どのリポジトリのどのセッションでも、この関数を通して起こす(終わるのを待つ子のプロセスを起こす処理は、この関数の受け持ちの外である)
-- 親が終わっても子が続くか: 続く。`CREATE_NO_WINDOW` の子は、`DETACHED_PROCESS` の子と同じく、親のコンソールを引き継がず、自分の窓の無いコンソールを持つ。
+- 親が終わっても子が続くか: 続く(親が止められるときに、親から辿れる子孫も止める Monitor を除く。次の項)。`CREATE_NO_WINDOW` の子は、`DETACHED_PROCESS` の子と同じく、親のコンソールを引き継がず、自分の窓の無いコンソールを持つ。
   `CREATE_NEW_PROCESS_GROUP` で、親のコンソールへ送られる Ctrl+C も受けない。子の寿命を親に結び付けるものは Windows のジョブ(後述)だけで、
   ジョブへの所属は2つのフラグのどちらでも変わらない
+- Monitor の期限で子が死ぬか(GlobalAI issue #195。Windows、Claude Code の Monitor で確かめた): 死ぬ。上の `切り離したプロセスを起こす` で起こした子は、
+  親(Monitor が走らせた python)が期限で止められると、約1秒後に一緒に死んだ。親は Windows のジョブに入っておらず(`IsProcessInJob` が偽)、
+  `ジョブから抜ける=True` でも同じだったので、原因はジョブではない。親から辿れる子孫を、親のプロセスの ID の連なりで探して止めていると推測している(Claude Code の実装は見ていない)。
+  Windows は子の親のプロセスの ID を、親が死んでも書き換えない。そこで親の木から外すには、中継のプロセスを1つ挟み、中継が子を起こしてすぐ終わるようにする。
+  子の親は終わった中継になり、Monitor が親から木を辿っても、中継の先の子へは行き着かない。POSIX の二重 fork(`scripts/議論の監視.py` の `孫として起こす`)と同じ形である。
+  この形で起こした子は、親が止められた後も、30秒以上生きていた
+- 親の木から外して起こす: `親の木から外して起こす` が、この形で起こす。Monitor から常駐を起こす道具だけが使う。
+  中継はこのファイル自身(`python 切り離して起こす.py <コマンド>`)で、`切り離したプロセスを起こす` で子を起こして終わる。子の標準出力と標準エラー出力は、起こす側が渡したものを中継が受け継ぐ。
+  起こした子の `Popen` は返らない(中継が終わっていて、子のプロセスの ID は呼ぶ側から分からない)。中継が失敗したら `OSError` を出す。Windows にしか無い(POSIX は二重 fork を呼ぶ側が書く)
 - ジョブから抜ける: `ジョブから抜ける=True` のときは、`CREATE_BREAKAWAY_FROM_JOB` を足して先に試す。親がジョブに入っていて、ジョブが抜けるのを許さなければ、
   OSError になるので、足さずにもう1回起こす。両方で起こせなければ、2つの理由をつないだ OSError を出す。親の Claude Code が終わっても子を残したい道具だけが使う
 - 入力: コマンド(文字列のリスト)・子の標準出力と標準エラー出力の行き先(既定は捨てる)・ジョブから抜けるか。子の標準入力は常に捨てる。出力: 起こした `Popen`。
@@ -29,7 +38,10 @@
 import subprocess
 import sys
 from collections.abc import Sequence
+from pathlib import Path
 from typing import IO
+
+中継の待ち時間の秒 = 30.0  # 中継は子を起こすだけで終わる。30秒でも終わらなければ、起こせなかったと見る
 
 標準出力の行き先 = int | IO[str] | IO[bytes]
 
@@ -57,3 +69,25 @@ def Windowsで切り離して起こす(コマンド: Sequence[str], 標準出力
         if not 抜けられなかった理由List:
             raise
         raise OSError(" / ".join([*抜けられなかった理由List, str(誤り)])) from 誤り
+
+
+def 親の木から外して起こす(コマンド: Sequence[str], 標準出力: 標準出力の行き先 = subprocess.DEVNULL,
+                 標準エラー出力: 標準出力の行き先 = subprocess.DEVNULL) -> None:
+    if sys.platform != "win32":
+        raise OSError("中継を挟む起こし方は Windows 用である。POSIX では呼ぶ側が二重 fork する")
+    中継 = 切り離したプロセスを起こす([sys.executable, str(Path(__file__).resolve()), *コマンド], 標準出力, 標準エラー出力)
+    try:
+        終了コード = 中継.wait(timeout=中継の待ち時間の秒)
+    except subprocess.TimeoutExpired as 誤り:
+        中継.kill()
+        raise OSError(f"中継が{中継の待ち時間の秒}秒で終わらなかった: {list(コマンド)}") from 誤り
+    if 終了コード != 0:
+        raise OSError(f"中継が終了コード {終了コード} で終わった(理由は子の標準エラー出力の行き先に書かれる): {list(コマンド)}")
+
+
+def 中継として走る(コマンド: Sequence[str]) -> None:
+    切り離したプロセスを起こす(コマンド, 標準出力=sys.stdout, 標準エラー出力=sys.stderr)
+
+
+if __name__ == "__main__":
+    中継として走る(sys.argv[1:])
