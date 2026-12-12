@@ -64,14 +64,36 @@
 - 2つの見張りの重なり: `呼びかけの監視` も Discussions を見るので、呼びかけの名前を付けた書き込みには両方が反応しうる。どちらが受け持つかは、使うリポジトリの決まりが決める
 - 終了コード: 0 は `--見つけたら終わる` で出来事を出して終わった。2 は引数が正しくない。3 は別のセッションがもう見張っている。4 は失敗で終わった。
   これ以外(1)は、道具の誤りで落ちたことを示し、遡る材料に書かれる
+- 常駐と受信箱(切れ目を無くす。ONE の指示 2026-12-13: 「監視用の仕組みは単発で終わらせてはいけない。常時確認し続け、切れ目を無くすこと」):
+  セッションが走らせる見張りは、Monitor の10分の期限・ターンの終わり・VM の再起動で死ぬ。死んでいる間の書き込みに反応できない状態を、
+  見張りの役目と受け取りの役目を分けて無くす。
+  - 常駐(`--常駐`): 読む役。切り離して(新しいセッションとして)走らせ、出来事で終わらず、一時的でない失敗でも終わらず、読み続ける。出来事は標準出力でなく
+    `受信箱.jsonl`(1行1件。`連番`・時刻・種類・場所・URL・書いた者・書いた時刻・本文)へ足す。連番は `連番.txt` に持ち、減らない。
+    周ごとに `生きている.txt` へ時刻を書く(動いている印)。失敗は、遡る材料へ書き(同じ種類は10分に1回まで)、周のログへ書き、
+    待ちを60秒に伸ばして続ける(諦めて終わるのは、引数の誤り2とロックを取れない3だけ)。ロックは常駐が持つ
+  - 受け取り(`--受け取る <受け取り手の名前>`): 読む役ではなく、受信箱の未読を出す役。受け取り手ごとの既読の連番を `受け取り/<名前>.json` に持ち、
+    未読を1件ずつ出してから既読を進める(出す前に死んでも、次の受け取りで出る)。出し終えたら2秒ごとに受信箱を見続ける。
+    ロックが空いていれば(常駐が居ないので)常駐を起こし、生きている印が120秒止まっていれば警告を1行出す。
+    受け取り手の名前が初めてのときは、今の最後の連番を既読にして始める(30日分の古い出来事を流さないため)。
+    セッションの Monitor が期限で切れても、掛け直せば未読が出るので、取りこぼさない。複数の受け取り手(別のセッション・muze の予定)は別の名前で並べる
+  - 常駐を確かめる(`--常駐を確かめる`): ロックが空いていれば常駐を起こして終わる(動いていれば何もしない)。何度走らせてもよい。
+    VM の再起動で常駐が死んだときに、秘書の予定(1分ごと)かセッションの始まりが、これで起こす。常駐の起動の引数(自分の書き手・自分の宛先・間隔)は、
+    このコマンドに渡した値を使う(動いている常駐の引数は変わらない。変えるときは常駐を止めてから起こす)
+  - 受け取りと常駐を使うときは、`--常駐` を付けない直の見張り(下の使い方の最初の形)を同じ Discussion に走らせない(ロックが常駐にあるので終わりコード3になる)
+- 終了コードの追加: `--受け取る` は、`--見つけたら終わる` を付けたとき、出来事を出して 0 で終わる。付けなければ終わらない
 使い方: python 議論の監視.py <owner/repo> <Discussion の番号> [--自分の書き手 <文字列>]... [--自分の宛先 <名前>]... [--間隔 <秒>] [--見つけたら終わる]
 --見つけたら終わる: 1周で出来事を1件以上出したら、終わる。Bash のバックグラウンドで走らせ、終わった知らせで起きるときに使う。起きたら同じコマンドで走らせ直す
+常駐の形(切れ目が無い。推奨): 上と同じ引数に、次のどれかを足す
+  --常駐                      読む役を、この場で走らせる(切り離しは呼ぶ側。ふつうは使わない)
+  --常駐を確かめる            常駐が居なければ切り離して起こして終わる
+  --受け取る <名前>           常駐を確かめてから、受信箱の未読を出し続ける。Monitor に渡すのはこれ。`--見つけたら終わる` も付けられる
 """
 import hashlib
 import io
 import json
 import os
 import re
+import subprocess
 import sys
 import time
 from dataclasses import dataclass
@@ -95,6 +117,12 @@ from 呼びかけの監視 import gh, 一時的な誤りか  # noqa: E402
 ログを残す日数 = 30
 一時的な誤りで諦める秒 = 300
 保存の形の版 = 2
+常駐の待ちの秒 = 60  # 常駐が失敗したあとの待ち。GitHub の不調へ叩き続けないため
+遡る材料を書く最小の間隔の秒 = 600  # 常駐が同じ種類の失敗を、遡る材料へ書く間隔の下限
+周を書く間隔の秒 = 600  # 常駐は周ごとに周.log へ書かない(1日で8640行になるため)。動いている印は 生きている.txt が持つ
+生きている印の古い秒 = 120
+受け取りの確認の間隔の秒 = 2
+常駐を起こす間隔の秒 = 30
 読める保存の形の版 = (1, 2)
 書き手の行 = re.compile(r"^(?:>[ \t]?)?書き手: (.*)$")
 矢印の行 = re.compile(r"^([^>\s][^→]*?)\s*→\s*(@.*)$")  # 引用でない行で、矢印のすぐ後ろが @ のときだけ。文の中の矢印を宛先の形と読まない
@@ -337,6 +365,20 @@ def read発言List(リポジトリ: str, 番号: int) -> list[発言]:
         後 = 頁["endCursor"]
 
 
+def ファイルのロックを試す(f: io.TextIOWrapper) -> bool:
+    """開いたファイルへ、待たずに排他のロックを掛ける。掛かれば真。ファイルを閉じるか、プロセスが死ねば外れる。"""
+    try:
+        if sys.platform == "win32":
+            import msvcrt
+            msvcrt.locking(f.fileno(), msvcrt.LK_NBLCK, 1)
+        else:
+            import fcntl
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        return True
+    except OSError:
+        return False
+
+
 def read行の時刻(行: str) -> str | None:
     """ログの1行の時刻を読む。`出来事.jsonl` の行は "時刻" の欄、`周.log` の行は先頭の20文字。読めなければ無い。"""
     try:
@@ -359,6 +401,13 @@ class 議論の見張り:
         self.出来事のログ = self.フォルダー / "出来事.jsonl"
         self.出さなかったのログ = self.フォルダー / "出さなかった.jsonl"
         self.周のログ = self.フォルダー / "周.log"
+        self.受信箱 = self.フォルダー / "受信箱.jsonl"
+        self.連番のファイル = self.フォルダー / "連番.txt"
+        self.生きている印 = self.フォルダー / "生きている.txt"
+        self.受け取りのフォルダー = self.フォルダー / "受け取り"
+        self.周を書く間隔の秒 = 0
+        self.最後に周を書いた時刻 = 0.0
+        self.受信箱へ足す = False
         self.見た: dict[str, 見た発言] | None = self.read状態()
 
     def read状態(self) -> dict[str, 見た発言] | None:
@@ -384,25 +433,47 @@ class 議論の見張り:
         os.replace(一時, self.状態のファイル)
 
     def write周のログ(self, 中身: str) -> None:
+        self.最後に周を書いた時刻 = time.monotonic()
         with open(self.周のログ, "a", encoding="utf-8") as f:
             f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {中身}\n")
 
     def ロックを取る(self) -> bool:
         self.ロックのファイル = open(self.フォルダー / "見張り中.lock", "a+")
+        return ファイルのロックを試す(self.ロックのファイル)
+
+    def 見張りが居るか(self) -> bool:
+        """ロックを別に取ってみて、取れなければ見張り(常駐か直の見張り)が居る。取れたらすぐ放す。"""
+        with open(self.フォルダー / "見張り中.lock", "a+") as f:
+            return not ファイルのロックを試す(f)
+
+    def write生きている印(self) -> None:
+        self.生きている印.write_text(datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ"), encoding="utf-8")
+
+    def read生きている印の古さ(self) -> float | None:
+        """生きている印が書かれてからの秒。印が無ければ無い。"""
         try:
-            if sys.platform == "win32":
-                import msvcrt
-                msvcrt.locking(self.ロックのファイル.fileno(), msvcrt.LK_NBLCK, 1)
-            else:
-                import fcntl
-                fcntl.flock(self.ロックのファイル, fcntl.LOCK_EX | fcntl.LOCK_NB)
-            return True
-        except OSError:
-            return False
+            書いた = datetime.strptime(self.生きている印.read_text(encoding="utf-8").strip(), "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=timezone.utc)
+        except (OSError, ValueError):
+            return None
+        return (datetime.now(timezone.utc) - 書いた).total_seconds()
+
+    def read連番(self) -> int:
+        try:
+            return int(self.連番のファイル.read_text(encoding="utf-8").strip())
+        except (OSError, ValueError):
+            return 0
+
+    def 受信箱へ足した(self, 今: str, 出: 出来事) -> None:
+        """連番を先に進めてから行を足す(間で死んでも、欠番になるだけで、同じ連番が2回出ない)。"""
+        連番 = self.read連番() + 1
+        self.連番のファイル.write_text(str(連番), encoding="utf-8")
+        with open(self.受信箱, "a", encoding="utf-8") as f:
+            f.write(json.dumps({"連番": 連番, "時刻": 今, "書いた時刻": 出.書いた時刻, "種類": 出.種類.value, "場所": 出.場所.value,
+                                "URL": 出.url, "書いた者": 出.書いた者, "本文": 出.本文}, ensure_ascii=False) + "\n")
 
     def 古いログを消す(self) -> None:
         境 = (datetime.now(timezone.utc) - timedelta(days=ログを残す日数)).strftime("%Y-%m-%dT%H:%M:%SZ")
-        for ログ in (self.出来事のログ, self.出さなかったのログ, self.周のログ):
+        for ログ in (self.出来事のログ, self.出さなかったのログ, self.周のログ, self.受信箱):
             if ログ.is_file():
                 残す: list[str] = []
                 読めない数 = 0
@@ -434,13 +505,17 @@ class 議論の見張り:
             出来事List, 出さなかったList, 次 = calc出来事List(self.見た, 発言List, self.指定)
         self.write出さなかった(今, 出さなかったList)
         for 出 in 出来事List:
-            print(to行(出), flush=True)
+            if self.受信箱へ足す:
+                self.受信箱へ足した(今, 出)
+            else:
+                print(to行(出), flush=True)
             with open(self.出来事のログ, "a", encoding="utf-8") as f:
                 f.write(json.dumps({"時刻": 今, "書いた時刻": 出.書いた時刻, "種類": 出.種類.value, "場所": 出.場所.value,
                                     "URL": 出.url, "本文": 出.本文}, ensure_ascii=False) + "\n")
         self.write状態(次)
         self.見た = 次
-        self.write周のログ("周")
+        if time.monotonic() - self.最後に周を書いた時刻 >= self.周を書く間隔の秒:
+            self.write周のログ("周")
         return len(出来事List)
 
 
@@ -467,6 +542,123 @@ def 周ごとに見張る(見張り: 議論の見張り, 間隔の秒: int, 見�
         time.sleep(間隔の秒)
 
 
+def 常駐で見張る(見張り: 議論の見張り, 間隔の秒: int) -> None:
+    """終わらずに読み続け、出来事を受信箱へ足す。失敗でも終わらず、待ちを伸ばして続ける。"""
+    見張り.受信箱へ足す = True
+    見張り.周を書く間隔の秒 = 周を書く間隔の秒
+    見張り.write周のログ("起動:常駐")
+    一時的な誤りが始まった時刻: float | None = None
+    最後に材料を書いた時刻: dict[str, float] = {}
+    最後に古いログを消した時刻 = time.monotonic()
+    while True:
+        見張り.write生きている印()
+        if time.monotonic() - 最後に古いログを消した時刻 >= 24 * 3600:
+            見張り.古いログを消す()
+            最後に古いログを消した時刻 = time.monotonic()
+        待ち = 間隔の秒
+        try:
+            見張り.一周()
+            一時的な誤りが始まった時刻 = None
+        except Exception as 誤り:
+            一時的か = 一時的な誤りか(誤り)
+            if 一時的か and 一時的な誤りが始まった時刻 is None:
+                一時的な誤りが始まった時刻 = time.monotonic()
+            続いた秒 = time.monotonic() - 一時的な誤りが始まった時刻 if 一時的な誤りが始まった時刻 is not None else 0.0
+            if not 一時的か or 続いた秒 >= 一時的な誤りで諦める秒:
+                待ち = 常駐の待ちの秒
+                種類 = type(誤り).__name__
+                if time.monotonic() - 最後に材料を書いた時刻.get(種類, -遡る材料を書く最小の間隔の秒) >= 遡る材料を書く最小の間隔の秒:
+                    遡る材料の書き手.例外を書く("常駐:")
+                    最後に材料を書いた時刻[種類] = time.monotonic()
+                見張り.write周のログ(f"失敗(続ける):{種類} {str(誤り)[:200]}")
+        time.sleep(待ち)
+
+
+def 常駐を起こす(指定: "起動の指定") -> None:
+    """切り離した新しいセッションとして常駐を走らせる。親(Bash・Monitor・セッション)が死んでも死なない。ロックが取れなければ、起こされた常駐が自分で終わる。"""
+    引数 = [sys.executable, str(Path(__file__).resolve()), 指定.リポジトリ, str(指定.番号), "--常駐", "--間隔", str(指定.間隔の秒)]
+    for 書き手 in 指定.見分け.自分の書き手List:
+        引数 += ["--自分の書き手", 書き手]
+    for 宛先 in 指定.見分け.自分の宛先List:
+        引数 += ["--自分の宛先", 宛先]
+    ログ = 設定フォルダのパス() / "議論の監視" / f"{指定.リポジトリ.replace('/', '_')}_{指定.番号}" / "常駐.log"
+    with open(ログ, "a", encoding="utf-8") as 出力:
+        subprocess.Popen(引数, stdin=subprocess.DEVNULL, stdout=出力, stderr=出力, start_new_session=True, close_fds=True)
+
+
+def 常駐を確かめる(見張り: 議論の見張り, 指定: "起動の指定") -> bool:
+    """見張りが居なければ常駐を起こして真を返す。居れば何もせず偽を返す。"""
+    if 見張り.見張りが居るか():
+        return False
+    常駐を起こす(指定)
+    return True
+
+
+def read受け取りの既読(ファイル: Path) -> int | None:
+    try:
+        return int(json.loads(ファイル.read_text(encoding="utf-8"))["既読の連番"])
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+
+
+def read未読List(見張り: 議論の見張り, 既読: int) -> list[dict[str, object]]:
+    未読: list[dict[str, object]] = []
+    if not 見張り.受信箱.is_file():
+        return 未読
+    for 行 in 見張り.受信箱.read_text(encoding="utf-8").splitlines():
+        try:
+            件 = json.loads(行)
+        except ValueError:
+            continue
+        if isinstance(件, dict) and isinstance(件.get("連番"), int) and 件["連番"] > 既読:
+            未読.append(件)
+    return 未読
+
+
+def to受信行(件: dict[str, object]) -> str:
+    return (f"[議論の監視] {件['種類']} {件['場所']} {件['URL']} by {件['書いた者']} | "
+            f"{to詰めた先頭(str(件['本文']))}")
+
+
+def 受け取る(見張り: 議論の見張り, 指定: "起動の指定", 受け取り手: str) -> None:
+    """受信箱の未読を、1件ずつ出してから既読を進める。出し終えたら見続ける。常駐が居なければ起こす。"""
+    if not 受け取り手 or not re.fullmatch(r"[A-Za-z0-9_\-ぁ-んァ-ヶ一-龠]+", 受け取り手):
+        print(f"[議論の監視] 終わった: 受け取り手の名前は英数字・日本語・_・- にする(渡された値: {受け取り手})", flush=True)
+        sys.exit(2)
+    見張り.受け取りのフォルダー.mkdir(parents=True, exist_ok=True)
+    既読のファイル = 見張り.受け取りのフォルダー / f"{受け取り手}.json"
+    既読 = read受け取りの既読(既読のファイル)
+    if 既読 is None:
+        既読 = 見張り.read連番()
+        print(f"[議論の監視] 受け取り始めた: {受け取り手}。連番 {既読} までは受け取らずに、これより後を出す", flush=True)
+    最後に起こした時刻: float | None = None
+    警告した = False
+    while True:
+        if 最後に起こした時刻 is None or time.monotonic() - 最後に起こした時刻 >= 常駐を起こす間隔の秒:
+            if 常駐を確かめる(見張り, 指定):
+                最後に起こした時刻 = time.monotonic()
+                print("[議論の監視] 常駐が居なかったので起こした(再起動などで止まっていた)", flush=True)
+        古さ = 見張り.read生きている印の古さ()
+        if 古さ is not None and 古さ > 生きている印の古い秒:
+            if not 警告した and 見張り.見張りが居るか():
+                print(f"[議論の監視] 警告: 常駐の生きている印が {int(古さ)} 秒止まっている(GitHub の不調か、常駐が固まっている)。"
+                      f"常駐.log と 周.log を見る", flush=True)
+                警告した = True
+        else:
+            警告した = False
+        出した = 0
+        for 件 in read未読List(見張り, 既読):
+            print(to受信行(件), flush=True)
+            既読 = int(str(件["連番"]))
+            一時 = 既読のファイル.with_suffix(".json.tmp")
+            一時.write_text(json.dumps({"既読の連番": 既読}), encoding="utf-8")
+            os.replace(一時, 既読のファイル)
+            出した += 1
+        if 出した and 指定.見つけたら終わる:
+            return
+        time.sleep(受け取りの確認の間隔の秒)
+
+
 @dataclass(frozen=True)
 class 起動の指定:
     リポジトリ: str
@@ -474,6 +666,9 @@ class 起動の指定:
     見分け: 見分ける指定
     間隔の秒: int
     見つけたら終わる: bool
+    常駐か: bool = False
+    常駐を確かめるか: bool = False
+    受け取り手: str | None = None
 
 
 def parse引数(引数List: list[str]) -> 起動の指定 | str:
@@ -483,12 +678,19 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
     宛先List: list[str] = []
     間隔 = 既定の間隔の秒
     見つけたら終わる = False
+    常駐か = False
+    常駐を確かめるか = False
+    受け取り手: str | None = None
     i = 0
     while i < len(引数List):
         a = 引数List[i]
         if a == "--見つけたら終わる":
             見つけたら終わる = True
-        elif a in ("--自分の書き手", "--自分の宛先", "--間隔"):
+        elif a == "--常駐":
+            常駐か = True
+        elif a == "--常駐を確かめる":
+            常駐を確かめるか = True
+        elif a in ("--自分の書き手", "--自分の宛先", "--間隔", "--受け取る"):
             if i + 1 >= len(引数List):
                 return f"{a} の後に値が無い"
             値 = 引数List[i + 1]
@@ -501,6 +703,8 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
                 if not 宛先の語.fullmatch("@" + 名前):
                     return f"--自分の宛先 は @ の後ろに書く名前(英数字・_・-)にする(渡された値: {値})"
                 宛先List.append(名前)
+            elif a == "--受け取る":
+                受け取り手 = 値
             elif not 値.isdigit() or int(値) < 最小の間隔の秒:
                 return f"--間隔 は {最小の間隔の秒} 以上の整数にする(渡された値: {値})"
             else:
@@ -513,7 +717,10 @@ def parse引数(引数List: list[str]) -> 起動の指定 | str:
         i += 1
     if len(位置) != 2 or "/" not in 位置[0] or not 位置[1].isdigit():
         return "<owner/repo> と <Discussion の番号> の2つを渡す"
-    return 起動の指定(位置[0], int(位置[1]), 見分ける指定(tuple(書き手List), tuple(宛先List)), 間隔, 見つけたら終わる)
+    if 常駐か + 常駐を確かめるか + (受け取り手 is not None) > 1:
+        return "--常駐・--常駐を確かめる・--受け取る は、どれか1つだけ渡す"
+    return 起動の指定(位置[0], int(位置[1]), 見分ける指定(tuple(書き手List), tuple(宛先List)), 間隔, 見つけたら終わる,
+                  常駐か, 常駐を確かめるか, 受け取り手)
 
 
 def main() -> None:
@@ -521,13 +728,21 @@ def main() -> None:
         sys.stdout.reconfigure(encoding="utf-8")
     指定 = parse引数(sys.argv[1:])
     if isinstance(指定, str):
-        print(f"[議論の監視] 終わった: 引数が正しくない: {指定}。使い方: 議論の監視.py <owner/repo> <番号> [--自分の書き手 <文字列>]... [--自分の宛先 <名前>]... [--間隔 <秒>] [--見つけたら終わる]", flush=True)
+        print(f"[議論の監視] 終わった: 引数が正しくない: {指定}。使い方: 議論の監視.py <owner/repo> <番号> [--自分の書き手 <文字列>]... [--自分の宛先 <名前>]... [--間隔 <秒>] [--見つけたら終わる|--常駐|--常駐を確かめる|--受け取る <名前>]", flush=True)
         sys.exit(2)
     見張り = 議論の見張り(指定.リポジトリ, 指定.番号, 指定.見分け)
+    if 指定.常駐を確かめるか:
+        print("[議論の監視] 常駐を起こした" if 常駐を確かめる(見張り, 指定) else "[議論の監視] 常駐は動いている", flush=True)
+        return
+    if 指定.受け取り手 is not None:
+        受け取る(見張り, 指定, 指定.受け取り手)
+        return
     if not 見張り.ロックを取る():
         print(f"[議論の監視] 終わった: {指定.リポジトリ} の Discussion #{指定.番号} は、この PC の別のセッションがもう見張っている。次にすること: このセッションでは見張らない", flush=True)
         sys.exit(3)
     見張り.古いログを消す()
+    if 指定.常駐か:
+        常駐で見張る(見張り, 指定.間隔の秒)
     周ごとに見張る(見張り, 指定.間隔の秒, 指定.見つけたら終わる)
 
 
