@@ -13,6 +13,7 @@ import os
 import re
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,6 +25,7 @@ from 語の照合 import 語の出現, 非推奨語の行
 例とみなす下限 = 0.45
 慣用句とみなす下限 = 0.5
 見本の置き場 = Path(__file__).parent / "判定の見本.csv"
+通信を待つ秒 = 20
 
 
 @dataclass(frozen=True)
@@ -157,7 +159,7 @@ def 要求の本文を作る(出現: 語の出現, 応答の全文: str, 全文�
     ]
 
 
-def 送る(本文: dict, キー: str, 待つ秒: float = 20) -> dict:
+def 送る(本文: dict, キー: str, 待つ秒: float = 通信を待つ秒) -> dict:
     要求 = urllib.request.Request(
         接続先,
         data=json.dumps(本文).encode("utf-8"),
@@ -172,9 +174,11 @@ def 送る(本文: dict, キー: str, 待つ秒: float = 20) -> dict:
         raise RuntimeError(f"Jev が HTTP {誤り.code} を返した。返事の本文: {返事}") from 誤り
 
 
-def 判定する(出現: 語の出現, 応答の全文: str, キー: str, 全文の見出し: str = "応答の全文") -> 判定Result:
+def 判定する(出現: 語の出現, 応答の全文: str, キー: str, 全文の見出し: str = "応答の全文",
+          送る手段: Callable[[dict, str, float], dict] = 送る) -> 判定Result:
+    # 送る手段は、判定役.py が Gemini Decisions の送り方へ差し替える。Jev のまま使うときは既定の 送る
     with ThreadPoolExecutor(max_workers=2) as 並列:
-        答えの並び = list(並列.map(lambda 本文: 送る(本文, キー), 要求の本文を作る(出現, 応答の全文, 全文の見出し)))
+        答えの並び = list(並列.map(lambda 本文: 送る手段(本文, キー, 通信を待つ秒), 要求の本文を作る(出現, 応答の全文, 全文の見出し)))
     答え = {名前: 値 for 一つ in 答えの並び for 名前, 値 in 一つ.items()}
     return 判定Result(
         出現=出現,
