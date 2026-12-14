@@ -32,12 +32,13 @@
 - リポジトリの規約と、読むファイルの表(`.claude/commands/rule.md` など)は、全プロジェクト共通の規約を、設定フォルダの下のファイルとして `~/.claude/…` の書き方で指す。サブモジュールのパスでは指さない。ただし、非推奨語の一覧(`data/deprecated_words.csv`)のように、設定フォルダへ生成されないものは、`.claude/GlobalAI/data/…` で指す
 - 置き場は `.claude/GlobalAI` であり、URL は `https://github.com/megaDenryu/GlobalAI.git` である。クラウドのセッションには SSH の鍵が無いので、https にする
 - リポジトリの `.gitmodules` に `branch = main` を書く。サブモジュールが追う先を main と明示するためである
-- クローンしたときと、サブモジュールの指す版が変わった変更を取り込んだときは、リポジトリのルートで `git submodule update --init` を実行する。実行した直後のサブモジュールは、どのブランチにも乗っていない状態(detached HEAD)になる
+- ほかのリポジトリが cargo の git 依存で使うリポジトリ(SengenEgui など)は、`.gitmodules` に `update = none` も書く。cargo は git 依存のサブモジュールを再帰で取るため、書かないと、利用する側の取得のたびに非公開の GlobalAI まで取りに行く
+- クローンしたときと、サブモジュールの指す版が変わった変更を取り込んだときは、リポジトリのルートで `git submodule update --init --checkout .claude/GlobalAI` を実行する。`--checkout` を付けるのは、上の項の `update = none` のサブモジュールが、`--checkout` を付けないと取り込まれないためである。`update = none` を書いていないリポジトリでも、同じコマンドで同じ結果になる。実行した直後のサブモジュールは、どのブランチにも乗っていない状態(detached HEAD)になる
 - サブモジュールは、detached HEAD のままにせず、main ブランチをチェックアウトした状態に保つ。git のツールの表示が、ブランチ名でなくハッシュになるためである。detached HEAD になっているときは、次の「最新へ進める」の手順で main に戻す
 
 ## 最新へ進める
 
-作業の最初の最新確認(全プロジェクト共通の CLAUDE.md)でサブモジュールが origin/main より遅れていると分かったときと、`git submodule update --init` を実行した直後と、ハーネスを変えるとき(規約 `メインセッションの仕事`)に、次の順で進める。
+作業の最初の最新確認(全プロジェクト共通の CLAUDE.md)でサブモジュールが origin/main より遅れていると分かったときと、`git submodule update --init --checkout .claude/GlobalAI` を実行した直後と、ハーネスを変えるとき(規約 `メインセッションの仕事`)に、次の順で進める。
 
 1. `git -C .claude/GlobalAI fetch` で origin/main を取る
 2. `git -C .claude/GlobalAI checkout main` を実行し、続けてリポジトリのルートで `git submodule update --remote --merge .claude/GlobalAI` を実行する。サブモジュールは main をチェックアウトしたまま、origin/main へ進む。`checkout main` だけで止めない。リポジトリが記録した版より古い main を指したままコミットすると、指す版が後退するためである。サブモジュールに手元のコミットが無ければ、履歴を分岐させず先へ進める更新(fast-forward)で進む
@@ -49,7 +50,7 @@
 
 クラウドのセッションでは、全プロジェクト共通の CLAUDE.md(`.claude/GlobalAI/claude-md/共通.md` の内容)が自動では読み込まれない。そのため、メインセッションは、作業を頼まれたら、次を最初に行う。
 
-1. サブモジュールが空なら、`git submodule update --init` を実行する
+1. サブモジュールが空なら、`git submodule update --init --checkout .claude/GlobalAI` を実行する(`--checkout` を付ける理由は、上の「持ち方」にある)
 2. 上の「最新へ進める」で、origin/main より遅れていれば進める
 3. `.claude/GlobalAI/claude-md/共通.md` を読み、その指示に従う。最新確認のうち PC のクローンを比べる手順は、クラウドには無いので飛ばす。許可の質問と役の選び方は、この指示に含まれる。この指示が指す `~/.claude/…` のファイルは、下の表で読み替える
 
