@@ -40,12 +40,18 @@ def 読み方_conform(行一覧: list[str], 始まり: int, 終わり: int, 段�
 
 
 def 読み方_rustc(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
-    """rustc と clippy の error の見出しと、その次の `-->` の場所を読む。warning は落ちた原因でないので取らない。`始まり` と `終わり` は、読むログの行の範囲(1 から数える)"""
+    """rustc と clippy の error の見出しと、その次の `-->` の場所を読む。`--message-format=short` の1行の形(`パス:行:列: error…: 見出し`)も読む。
+    warning は落ちた原因でないので取らない。`始まり` と `終わり` は、読むログの行の範囲(1 から数える)"""
     結果 = []
     見出し = None
     見出しの行 = 0
     for 番号 in range(始まり, 終わり + 1):
         行 = 行一覧[番号 - 1]
+        短い形 = re.match(r"^(.+?):(\d+):(\d+): (error(?:\[[A-Za-z0-9]+\])?: .+)$", 行.strip())
+        if 短い形:
+            結果.append(場所(段階=段階, パス=パスをそろえる(短い形.group(1), 前置き), 行=int(短い形.group(2)), 見出し=短い形.group(4), ログの行=番号))
+            見出し = None
+            continue
         # 場所に取るのは error の見出しだけである。warning は落ちた原因でない(clippy の -D warnings で落とす警告は error として出る)。
         # warning の見出しでは、直前の error の見出しを閉じ、warning の `-->` を error の場所と取り違えないようにする
         見出しの種類 = re.match(r"^(error|warning)(\[[A-Za-z0-9]+\])?: ", 行)
