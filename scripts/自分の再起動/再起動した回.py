@@ -26,6 +26,7 @@ from typing import ClassVar, Literal, get_args
 from 保存先 import 形式のバージョン, 時刻の欄, 欄, 状態のファイルのreadError, 数の欄, 真偽の欄, parse区分
 from 結果の履歴 import 月ごとの履歴
 from 再起動の依頼 import 出来事
+from 再開のモデル import 再開のモデル, parse再開のモデル
 from 次の手 import 止まった理由Kind, calc任せ方
 from 再起動のフォルダー import 結果のフォルダー
 
@@ -49,14 +50,16 @@ class 再起動した回:
     かかった秒: float | None  # 依頼を書いてから終えるまで。依頼を書く前に終わったら None
     出来事List: list[出来事]  # 古い順
     進み具合の読めなかった行の数: int
+    再開のモデル: 再開のモデル | None  # 再開のコマンドに付けた `--model` の値と取得元。依頼を作る前に終わったら None
 
-    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=5)
+    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=6)
 
     def to中身(self) -> dict[str, object]:
         return {**self.バージョン.to中身(), "時刻": self.時刻.isoformat(timespec="seconds"), "セッション": self.セッション,
                 "終わり方": self.終わり方, "理由": self.理由, "知らせ方": self.知らせ方, "試しか": self.試しか, "端末のアプリ": self.端末のアプリ,
                 "かかった秒": self.かかった秒,
-                "出来事List": [出来事_.to中身() for 出来事_ in self.出来事List], "進み具合の読めなかった行の数": self.進み具合の読めなかった行の数}
+                "出来事List": [出来事_.to中身() for 出来事_ in self.出来事List], "進み具合の読めなかった行の数": self.進み具合の読めなかった行の数,
+                "再開のモデル": self.再開のモデル.モデル if self.再開のモデル else None, "モデルの取得元": self.再開のモデル.取得元 if self.再開のモデル else None}
 
     @classmethod
     def parse中身(cls, 中身: dict[str, object]) -> "再起動した回":
@@ -70,7 +73,8 @@ class 再起動した回:
                    試しか=真偽の欄(中身, "試しか"), 端末のアプリ=None if 中身.get("端末のアプリ") is None else 欄(中身, "端末のアプリ", str),
                    かかった秒=None if 中身.get("かかった秒") is None else 数の欄(中身, "かかった秒"),
                    出来事List=[出来事.parse中身(要素) for 要素 in 出来事の中身List],
-                   進み具合の読めなかった行の数=欄(中身, "進み具合の読めなかった行の数", int))
+                   進み具合の読めなかった行の数=欄(中身, "進み具合の読めなかった行の数", int),
+                   再開のモデル=None if 中身.get("モデルの取得元") is None else parse再開のモデル(中身))
 
 
 def write回(回: 再起動した回) -> None:
