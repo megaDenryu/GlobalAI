@@ -20,9 +20,12 @@
   --allowedTools "Bash(python <道具のパス> *)" --append-system-prompt-file <自分の再起動/再起動係への指示.md> "<最初の文>"` を打つ。
   権限の動作は設定に頼らず、引数で決める。dontAsk は、許していない道具を確認を出さずに断るので、再起動係が権限の確認で止まらず、道具のほかは何もできない。
   作業場所の CLAUDE.md は読み込まれるが、指示が、メインセッションの手順をしないよう書く
-- 再開の引数: メインセッションの Claude Code の起動の引数の `--model` を引き継ぎ(無ければ付けない)、effort は環境変数 `CLAUDE_EFFORT`
-  を付け、`--resume <セッション>` を付ける。ほかの起動の引数(`--dangerously-skip-permissions` など)は引き継がない。依頼に記録だけする。
-  起動の引数を問い合わせられなかったときと、`--model` も effort も無いときは、出力の「注意」に書く
+- 再開の引数: `--model` は毎回付ける。値は、引数 `--モデル` → 会話の記録(`~/.claude/projects/<プロジェクト>/<セッション>.jsonl`)の最後の assistant の行の
+  `message.model` → メインセッションの起動の引数の `--model` の順で選び、どれも無いときだけ付けない(理由: `/model` で替えたか設定の既定で動いていたセッションは、
+  起動の引数に `--model` が無く、再開で設定の既定のモデルになり、2026-12-15 に Opus 5.5 が Haiku 5.5 で再開した。部品は `自分の再起動/再開のモデル.py`)。
+  選んだモデルと取得元(引数・会話の記録・起動の引数・無し)は、入口の出力と結果の履歴の行に書く。effort は環境変数 `CLAUDE_EFFORT` を、無ければ起動の引数の
+  `--effort` を付け、`--resume <セッション>` を付ける。ほかの起動の引数(`--dangerously-skip-permissions` など)は引き継がない。依頼に記録だけする。
+  会話の記録を読めなかったときと、モデルも effort も決められなかったときは、出力の「注意」に書く
 - 任せ方・良いの物差し・測るもの・見つける者・改善の流れ: 再起動係の道具(scripts/再起動係の道具.py)の説明文にある。この入口が再起動係を
   起こす前に終わった回も、同じ結果の履歴に1行書く
 - なぜ `--待つ` か: 打ち切りは、道具と見張りが、メインセッションのペインへの入力か ONE.O.NET の声で知らせる。ペインの画面が確認や入力中のとき・ONE.O.NET が
@@ -35,7 +38,7 @@
   `DETACHED_PROCESS` は使わない。見張りが起こす子のプロセスが、そのたびにターミナルの窓を開くため(理由は `切り離して起こす.py` の説明文)
 - 遡る材料: 受け止められずに落ちた例外と、再起動係のタブを開けなかった返事の本文を、`hooks/ハーネスの記録の集め/遡る材料.py` で書く
 
-    python {GlobalAI}/scripts/自分を再起動する.py <再開の指示のファイル> [--セッション <ID>] [--claudeのプロセス <PID>] [--effort <effort>]
+    python {GlobalAI}/scripts/自分を再起動する.py <再開の指示のファイル> [--セッション <ID>] [--claudeのプロセス <PID>] [--effort <effort>] [--モデル <モデルの ID>]
         [--再起動係のモデル haiku] [--再起動係のeffort medium] [--試し] [--待つ [--待つ上限秒 1200]]
 
 `--待つ` を付けないときは、Bash で普通に(バックグラウンドでなく)走らせ、終了コード 0 なら、ほかの道具を呼ばずに応答を終える。応答が終わらないと、再起動係は /exit を送らない。
@@ -44,7 +47,7 @@
 - `--待つ`: 再起動が終わる(依頼が片付く)まで待ち、結果の履歴のこの依頼の行を出力する。`--待つ上限秒`: 待つ上限(既定 1200秒。根拠は `入口で待つ.py`)。
   超えても依頼が残っていれば、入口が打ち切る
 - `--セッション`: 既定は環境変数 `CLAUDE_CODE_SESSION_ID`。`--claudeのプロセス`: 既定は環境変数 `CLAUDE_PID`(Claude Code が Bash の子に渡す)。
-  `--effort`: 既定は環境変数 `CLAUDE_EFFORT`。`--試し`: この道具を試す回に付ける。打ち切っても、ONE.O.NET の声を出さない
+  `--effort`: 既定は環境変数 `CLAUDE_EFFORT`。`--モデル`: 再開のコマンドに付ける `--model` の値(例 `claude-opus-5-5`)。メインセッションは、システムプロンプトの「The exact model ID is ...」の値を毎回渡す。`--試し`: この道具を試す回に付ける。打ち切っても、ONE.O.NET の声を出さない
   (オーナーが、試しの回の声を、自分のセッションの本番の知らせと聞き分けられなかったため。原文: 「「メインセッションの再起動が、Claude Code を
   終えた後に止まりました。再起動係のタブに、手で戻す手順があります。」とONEONETで連絡がありました。これは誰からのものですか？あなた？」)。
   結果の履歴の行に試しの回と書き、直近の要約に数えない。本番の声の文には、どの作業場所のメインセッションの再起動かを入れる
@@ -84,6 +87,8 @@ from 進行中の再起動 import 進行中の再起動, 作れなかった, 作
 from 再起動した回 import 再起動した回, 終わり方Kind, write回, read履歴, calc直近の要約  # noqa: E402
 from 入口で待つ import 再起動が終わった, 再起動が終わるのを待つ, 待った結果, 待つ上限秒の既定, 見る間隔秒の既定  # noqa: E402
 from claudeのプロセス import 問い合わせられなかった, read起動の引数, calc再開の引数, find引数の値  # noqa: E402
+from 再開のモデル import 再開のモデル, find再開のモデル  # noqa: E402
+from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("自分を再起動する")
 前置き = "[自分を再起動する]"
@@ -108,6 +113,7 @@ class 再起動の前提の確認Error(Exception):
 class 作った依頼:
     依頼: 再起動の依頼
     注意List: list[str]  # 再開のときにモデルや effort が引き継がれないかもしれないこと
+    モデル: 再開のモデル  # 再開のコマンドに付けた `--model` の値と取得元
 
 
 @dataclass(frozen=True)
@@ -139,13 +145,14 @@ def parseプロセスの番号(値: str | None, 名前: str) -> int:
     return int(値)
 
 
-def calc引き継ぎの注意(起動の引数: list[str] | 問い合わせられなかった, effort: str | None) -> list[str]:
+def calc引き継ぎの注意(起動の引数: list[str] | 問い合わせられなかった, effort: str | None, モデル: 再開のモデル, 会話の記録を読めなかった理由List: list[str]) -> list[str]:
+    注意List = [f"会話の記録からモデルを読めなかった({理由})" for 理由 in 会話の記録を読めなかった理由List]
+    if モデル.取得元 == "無し":
+        注意List.append("再開のモデルを決められなかった(引数 --モデル も、会話の記録も、起動の引数の --model も無い)。再開では設定の既定のモデルで起動する")
+    effortを引き継げない = not effort and (isinstance(起動の引数, 問い合わせられなかった) or find引数の値(起動の引数, "--effort") is None)
     if isinstance(起動の引数, 問い合わせられなかった):
-        return [f"メインセッションの起動の引数を問い合わせられなかった({起動の引数.理由})。再開では --model を付けないので、設定の既定のモデルで起動する"]
-    注意List = []
-    if find引数の値(起動の引数, "--model") is None:
-        注意List.append("起動の引数に --model が無い。再開では設定の既定のモデルで起動する(セッションの途中で /model で替えていれば、それは引き継がれない)")
-    if not effort and find引数の値(起動の引数, "--effort") is None:
+        注意List.append(f"メインセッションの起動の引数を問い合わせられなかった({起動の引数.理由})")
+    if effortを引き継げない:
         注意List.append("effort が分からない(環境変数 CLAUDE_EFFORT も起動の引数の --effort も無い)。再開では設定の既定の effort で起動する")
     return 注意List
 
@@ -163,10 +170,11 @@ def 依頼を作る(引数: argparse.Namespace, アプリ: 端末のアプリ) -
         raise 再起動の前提の確認Error("端末のアプリが無い", f"{アプリ.名前} のペインのハンドルか作業場所が分からない", "オーナーに再起動を頼む")
     起動の引数 = read起動の引数(pid)
     読めた引数 = None if isinstance(起動の引数, 問い合わせられなかった) else 起動の引数
+    選んだモデル, 会話の記録を読めなかった理由List = find再開のモデル(引数.モデル, セッション, 読めた引数, 設定フォルダのパス())
     依頼 = 再起動の依頼(セッション=セッション, ハンドル=ハンドル, claudeのプロセス=pid, 作業場所=作業場所,
-                  再開の引数List=calc再開の引数(セッション, 読めた引数, 引数.effort), 再開の指示のファイル=引数.再開の指示のファイル.resolve(),
-                  時刻=UTCの今(), 試しか=引数.試し, 起動の引数List=読めた引数, 入口のプロセス=os.getpid() if 引数.待つ else None)
-    return 作った依頼(依頼=依頼, 注意List=calc引き継ぎの注意(起動の引数, 引数.effort))
+                  再開の引数List=calc再開の引数(セッション, 選んだモデル.モデル, 読めた引数, 引数.effort), 再開の指示のファイル=引数.再開の指示のファイル.resolve(),
+                  時刻=UTCの今(), 試しか=引数.試し, 起動の引数List=読めた引数, 入口のプロセス=os.getpid() if 引数.待つ else None, 再開のモデル=選んだモデル)
+    return 作った依頼(依頼=依頼, 注意List=calc引き継ぎの注意(起動の引数, 引数.effort, 選んだモデル, 会話の記録を読めなかった理由List), モデル=選んだモデル)
 
 
 def 見張りを起こす(セッション: str, 再起動係のタブ: str) -> str | None:
@@ -217,7 +225,7 @@ def calc待った結果の知らせ(結果: 待った結果) -> tuple[list[str],
 
 def write前に終わった回(セッション: str | None, 終わり方: 終わり方Kind, 理由: str, アプリの名前: str | None, 試しか: bool) -> None:
     write回(再起動した回(時刻=UTCの今(), セッション=セッション, 終わり方=終わり方, 理由=理由, 知らせ方=None, 試しか=試しか, 端末のアプリ=アプリの名前,
-                    かかった秒=None, 出来事List=[], 進み具合の読めなかった行の数=0))
+                    かかった秒=None, 出来事List=[], 進み具合の読めなかった行の数=0, 再開のモデル=None))
 
 
 def parse引数() -> argparse.Namespace:
@@ -226,6 +234,7 @@ def parse引数() -> argparse.Namespace:
     解析器.add_argument("--セッション", default=os.environ.get("CLAUDE_CODE_SESSION_ID") or None)
     解析器.add_argument("--claudeのプロセス", default=os.environ.get("CLAUDE_PID") or None)
     解析器.add_argument("--effort", default=os.environ.get("CLAUDE_EFFORT") or None)
+    解析器.add_argument("--モデル", default=None)
     解析器.add_argument("--再起動係のモデル", default="haiku")
     解析器.add_argument("--再起動係のeffort", default="medium")
     解析器.add_argument("--試し", action="store_true")
@@ -253,6 +262,7 @@ def main() -> int:
         print(f"{前置き} 次にすること: {誤り.次にすること}")
         return 終了コードMap[誤り.終わり方]
     作った = 起こした.作った
+    print(f"{前置き} 再開のモデル: {作った.モデル.モデル or '付けない'}(取得元: {作った.モデル.取得元})")
     for 注意 in 作った.注意List:
         print(f"{前置き} 注意: {注意}")
     打ち切られたとき = ("入口はこのまま待ち、打ち切られたら終了コード 5 で終わる(バックグラウンドの作業の終わりの知らせとして届く)。このペインへの入力としても知らせが届くことがある"

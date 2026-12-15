@@ -22,10 +22,11 @@ from typing import ClassVar, Literal, TypeVar, get_args
 from 保存先 import 形式のバージョン, 時刻の欄, 欄, 状態のファイルのreadError, 真偽の欄, parse区分
 from 画面の判定 import 画面Kind
 from 次の手 import 段階Kind, 止まった理由Kind
+from 再開のモデル import 再開のモデル, parse再開のモデル
 
 出来事Kind = Literal["進め始めた", "進んだ", "道具がさばいた", "止まった", "再起動係がさばいた"]
 出来事KindList: tuple[出来事Kind, ...] = get_args(出来事Kind)
-バージョン = 形式のバージョン(リリース=0, 開発=5)
+バージョン = 形式のバージョン(リリース=0, 開発=6)
 
 列挙の型 = TypeVar("列挙の型", bound=Enum)
 
@@ -58,13 +59,15 @@ class 再起動の依頼:
     試しか: bool  # 道具を試すための回か。真なら、打ち切っても声を出さず、結果の履歴の要約に数えない
     起動の引数List: list[str] | None  # メインセッションの Claude Code の起動の引数(記録のため)。読めなかったら None(理由は入口の出力に出す)
     入口のプロセス: int | None  # `--待つ` で走らせた入口の PID。無ければ None。打ち切りを入口の終了で知らせられるか(入口が生きているか)を見るために使う
+    再開のモデル: 再開のモデル  # 再開のコマンドに付けた `--model` の値と取得元(結果の履歴へ写す)
 
     バージョン: ClassVar[形式のバージョン] = バージョン
 
     def to中身(self) -> dict[str, object]:
         return {"セッション": self.セッション, "ハンドル": self.ハンドル, "claudeのプロセス": self.claudeのプロセス, "作業場所": self.作業場所,
                 "再開の引数List": self.再開の引数List, "再開の指示のファイル": str(self.再開の指示のファイル), "時刻": self.時刻.isoformat(),
-                "試しか": self.試しか, "起動の引数List": self.起動の引数List, "入口のプロセス": self.入口のプロセス}
+                "試しか": self.試しか, "起動の引数List": self.起動の引数List, "入口のプロセス": self.入口のプロセス,
+                "再開のモデル": self.再開のモデル.モデル, "モデルの取得元": self.再開のモデル.取得元}
 
     @classmethod
     def parse中身(cls, 中身: dict[str, object]) -> "再起動の依頼":
@@ -72,7 +75,8 @@ class 再起動の依頼:
                    作業場所=欄(中身, "作業場所", str), 再開の引数List=parse文字のList(中身.get("再開の引数List"), "再開の引数List"),
                    再開の指示のファイル=Path(欄(中身, "再開の指示のファイル", str)), 時刻=時刻の欄(中身, "時刻"),
                    試しか=真偽の欄(中身, "試しか"), 起動の引数List=None if 中身.get("起動の引数List") is None else parse文字のList(中身.get("起動の引数List"), "起動の引数List"),
-                   入口のプロセス=None if 中身.get("入口のプロセス") is None else 欄(中身, "入口のプロセス", int))
+                   入口のプロセス=None if 中身.get("入口のプロセス") is None else 欄(中身, "入口のプロセス", int),
+                   再開のモデル=parse再開のモデル(中身))
 
     def to再開のコマンド(self) -> str:
         return " ".join(["claude", *self.再開の引数List])

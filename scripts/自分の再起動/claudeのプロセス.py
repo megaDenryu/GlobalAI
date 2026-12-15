@@ -111,9 +111,8 @@ def find引数の値(引数List: list[str], 名前: str) -> str | None:
     return None
 
 
-def calc再開の引数(セッション: str, 起動の引数: list[str] | None, effort: str | None) -> list[str]:
-    """`claude` の後ろに付ける引数。モデルは起動の引数の `--model` を引き継ぎ、無ければ付けない(設定の既定で動いていた)。
+def calc再開の引数(セッション: str, モデル: str | None, 起動の引数: list[str] | None, effort: str | None) -> list[str]:
+    """`claude` の後ろに付ける引数。モデルは、選んだ値(`再開のモデル.py` が決める)を付け、無ければ付けない。
     effort は、渡されたもの(環境変数 CLAUDE_EFFORT)を、無ければ起動の引数の `--effort` を引き継ぐ"""
-    モデル = find引数の値(起動の引数, "--model") if 起動の引数 else None
     effort = effort or (find引数の値(起動の引数, "--effort") if 起動の引数 else None)
     return [*(["--model", モデル] if モデル else []), *(["--effort", effort] if effort else []), "--resume", セッション]
