@@ -16,7 +16,10 @@
   - Write・Edit・MultiEdit・NotebookEdit: 拒む
   - Bash・PowerShell: git のコミットと push・`gh pr` の create/merge/comment/edit・`gh issue` の create/comment/close/edit・
     `gh api` の書き込み(GET 以外のメソッドか、`-f`・`-F`・`--field`・`--raw-field`・`--input`)の形だけ拒む。`git -C <パス>` のような前置きがあっても拒む。
-    文字列の解析で書き込みを全部は拾わず、目的は読み忘れを止めることなので、わざと抜ける体は止めない
+    文字列の解析で書き込みを全部は拾わず、目的は読み忘れを止めることなので、わざと抜ける体は止めない。
+    加えて、サブエージェント(メイン以外)では、ファイルを書く形(リダイレクト・インタープリター・cp や rm・`sed -i`・作業ツリーを書く git・
+    Set-Content などの cmdlet)も拒む。形と拾わない形は `シェルの書き込み.py` の仕様にある。兵士が合格の前に Bash の Python やリダイレクトで
+    ファイルを書き、コミットの拒みだけでは止まらなかったためである。メインセッションは、再開の手順で検問の材料をファイルへ書き出すので当てはめない
   - `mcp__` で始まる道具は拒まない。MCP の道具の中には書き込みをするもの(ファイルの書き換え・メールの送信など)があるが、道具ごとに書くかを見分ける表を持たない。
     これは仕様の穴であり、合格の前の体が MCP で書き込むのは止められない
   - ほかの道具(Read・Grep・Glob・ToolSearch・SubagentHandback・Monitor・TaskStop・Skill など)は、matcher に無いので hook が走らず、通る
