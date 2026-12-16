@@ -1,15 +1,16 @@
 """自分のコンパクションの合図のフォルダーを読み書きする。待つ側と、書く側の hook(同じフォルダーの合図の入口.py)が使う部品。
-待つ側は2つある。自分をコンパクトする道具(scripts/自分をコンパクトする.py と scripts/自分のコンパクション/)と、自分を再起動する道具
-(scripts/自分を再起動する.py が席を取り、scripts/再起動係の道具.py が Stop の合図を待つ)である。合図の形を変えるときは、両方の待つ側が
+待つ側は、自分をコンパクトする道具、自分をクリアする道具、自分を再起動する道具である。合図の形を変えるときは、待つ側と hook が
 同じコミットの GlobalAI から走るとは限らないことに気を付ける(下の「形」)。
 
 仕様
-- 目的: 待つ側と hook が、合図を書くフォルダーと形を1か所で共有する。形を変えるときは、ここだけを直し、開発バージョンを上げる
+- 目的: 待つ側と hook が、合図を書くフォルダーと形を1か所で共有する
 - フォルダー: `<設定フォルダ>/自分のコンパクション/合図/<session_id>/`(保存先.py)。待つ側が `待っている.json` を作り、hook は、このファイルが
-  あるセッションのときだけ `Stop.json`・`PostCompact.json` を書く(全部のセッションの全部の応答で書き散らさないため)。待つ側は、終わるときに
+  あるセッションのときだけ `Stop.json`・`PostCompact.json`・`SessionEnd.json`・`クリアの後.json` を書く。待つ側は、終わるときに
   フォルダーごと消す。消し損ねた残り(最後に書き換えてから1日を超えたもの)は、待つ側が始まるときに `古いフォルダーを消す` で消す
 - 形: どのファイルも1つの JSON で、このファイルの `バージョン` の組を持つ。合図は `時刻`(UTC の ISO 8601。hook が合図を書いた時刻)と
-  `トランスクリプト`(hook の入力の transcript_path)を持つ。待っているファイルは `時刻`(待ち始め)と `プロセス`(待つ側の PID)を持つ。
+  `トランスクリプト`(hook の入力の transcript_path)を持つ。「クリアの後」はさらに `新しいセッション`(SessionStart の session_id)を持つ。
+  待っているファイルは `時刻`(待ち始め)と `プロセス`(待つ側の PID)を持つ。
+  新しい種類のファイルを足すときは、既存のファイルを別のコミットの hook と待つ側でも読めるよう、開発バージョンを据え置く。
   組の違うファイルは読まず、理由を示して 状態のファイルのreadError を出す。hook はクローンの GlobalAI から、待つ側はサブモジュールの
   GlobalAI から走ることがあり、2つの GlobalAI のコミットが食い違いうるためである
 - 待っているファイルは、ファイルが無いときだけ作る(排他の作成)。同じセッションで2つの待つ側が同時に席を取らないためである
@@ -21,19 +22,31 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from 保存先 import UTCの今, 合図のフォルダー, 形式のバージョン, 時刻の欄, 欄, 置き換えて書く, read組のそろった中身
+from 保存先 import UTCの今, 合図のフォルダー, 形式のバージョン, 時刻の欄, 欄, 置き換えて書く, read組のそろった中身, 状態のファイルのreadError
 
 バージョン = 形式のバージョン(リリース=0, 開発=2)
 待っているファイルの名前 = "待っている.json"
 残りを消す秒 = 24 * 3600
 
-合図Kind = Literal["Stop", "PostCompact"]
+合図Kind = Literal["Stop", "PostCompact", "SessionEnd"]
+
+
+def セッションのIDか(値: object) -> bool:
+    """合図のフォルダーの名前1つに使えるセッションの ID かを確かめる"""
+    return (isinstance(値, str) and bool(値) and 値 == 値.strip() and not 値.endswith(".")
+            and not any(文字 in 値 for 文字 in ("/", "\\", ":", "\0")))
 
 
 @dataclass(frozen=True)
 class 合図:
     時刻: datetime  # UTC
     トランスクリプト: Path
+
+
+@dataclass(frozen=True)
+class クリアの後の合図(合図):
+    """SessionStart で始まった新しいセッションの合図"""
+    新しいセッション: str
 
 
 @dataclass(frozen=True)
@@ -79,8 +92,33 @@ class セッションの合図フォルダー:
         パス = self.パス / f"{種類}.json"
         if not パス.is_file():
             return None
+        try:
+            中身 = read組のそろった中身(パス, バージョン)
+        except UnicodeError as 誤り:
+            raise 状態のファイルのreadError(f"{パス} を UTF-8 として読めなかった: {誤り}") from 誤り
+        時刻 = 時刻の欄(中身, "時刻")
+        トランスクリプト = 欄(中身, "トランスクリプト", str)
+        if 種類 == "SessionEnd" and (時刻.utcoffset() is None or not トランスクリプト):
+            raise 状態のファイルのreadError("SessionEnd の合図に時差付きの時刻またはトランスクリプトのパスが無い")
+        return 合図(時刻=時刻, トランスクリプト=Path(トランスクリプト))
+
+    def writeクリアの後(self, 書く合図: クリアの後の合図) -> None:
+        """古いセッションのフォルダーへ、新しいセッションの開始を書く"""
+        置き換えて書く(self.パス / "クリアの後.json", バージョン,
+                     {"時刻": 書く合図.時刻.isoformat(), "トランスクリプト": str(書く合図.トランスクリプト),
+                      "新しいセッション": 書く合図.新しいセッション})
+
+    def readクリアの後(self) -> クリアの後の合図 | None:
+        """合図があれば読む。新しい ID を含めて読めなければ 状態のファイルのreadError を出す"""
+        パス = self.パス / "クリアの後.json"
+        if not パス.is_file():
+            return None
         中身 = read組のそろった中身(パス, バージョン)
-        return 合図(時刻=時刻の欄(中身, "時刻"), トランスクリプト=Path(欄(中身, "トランスクリプト", str)))
+        新しいセッション = 欄(中身, "新しいセッション", str)
+        トランスクリプト = 欄(中身, "トランスクリプト", str)
+        if not トランスクリプト or not セッションのIDか(新しいセッション) or 新しいセッション == self.パス.name:
+            raise 状態のファイルのreadError("「クリアの後」の合図の新しいセッションの ID またはトランスクリプトが正しくない")
+        return クリアの後の合図(時刻=時刻の欄(中身, "時刻"), トランスクリプト=Path(トランスクリプト), 新しいセッション=新しいセッション)
 
     def 消す(self) -> None:
         shutil.rmtree(self.パス, ignore_errors=True)
