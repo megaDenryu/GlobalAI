@@ -39,6 +39,7 @@
 import copy
 import io
 import json
+import re
 import subprocess
 import sys
 import tomllib
@@ -64,10 +65,11 @@ from 道具の置き場の出た回 import 古いファイルを消す as 古い
 ロックのファイル = 状態のファイル.with_name("集める.lock")
 開いた自動のissueの上限 = 5
 本文を貼る長さ = 3000
+クリアの合図のhook = "hooks/自分のコンパクション/合図の入口.py"
 登録すべき_hook = ["hooks/非推奨語の検査/入口.py", "hooks/非推奨語の検査/コードの入口.py",
                   "hooks/ハーネスの変更の知らせ/入口.py", "hooks/ハーネスの記録の集め/入口.py", "hooks/道具の置き場の知らせ/入口.py",
                   "hooks/hookの失敗の知らせ/入口.py",
-                  "hooks/自分のコンパクション/合図の入口.py", "hooks/自分のコンパクション/コンテキストの入口.py",
+                  クリアの合図のhook, "hooks/自分のコンパクション/コンテキストの入口.py",
                   "hooks/検問の強制/拒みの入口.py", "hooks/検問の強制/判定の入口.py", "hooks/検問の強制/コンパクションの入口.py"]
 VMで登録しなくてよい_hook接頭辞 = "hooks/自分のコンパクション/"
 次にすること = ("本文(例外の文と相手の返事)を読み、原因がこちらの要求かコードにあるなら、その部品を直してこの issue を閉じる。"
@@ -124,12 +126,55 @@ def 登録すべき_hookList(設定フォルダ: Path) -> list[str]:
     return 登録すべき_hook
 
 
+def clearに合うmatcherか(値: object) -> bool:
+    if 値 in (None, "", "*"):
+        return True
+    if not isinstance(値, str):
+        return False
+    try:
+        return re.fullmatch(値, "clear") is not None
+    except re.error:
+        return False
+
+
+def クリアの合図が登録されているか(項目: object) -> bool:
+    """1つのイベントについて clear を受け取る合図の入口が登録されているかを見る"""
+    if not isinstance(項目, list):
+        return False
+    for 組 in 項目:
+        if not isinstance(組, dict) or not clearに合うmatcherか(組.get("matcher")):
+            continue
+        hookList = 組.get("hooks")
+        if not isinstance(hookList, list):
+            continue
+        for hook in hookList:
+            if isinstance(hook, dict) and hook.get("type") == "command":
+                コマンド = hook.get("command")
+                if isinstance(コマンド, str) and クリアの合図のhook in コマンド.replace("\\", "/"):
+                    return True
+    return False
+
+
+def calcクリアの登録の抜け(設定の本文: str) -> list[str]:
+    try:
+        設定: object = json.loads(設定の本文)
+    except ValueError:
+        設定 = None  # 読めない設定は、登録を確認できなかったものとして数える
+    hookの設定 = 設定.get("hooks") if isinstance(設定, dict) else None
+    return [f"{イベント}(clear) の {クリアの合図のhook}" for イベント in ("SessionStart", "SessionEnd")
+            if not クリアの合図が登録されているか(hookの設定.get(イベント) if isinstance(hookの設定, dict) else None)]
+
+
 def 登録の抜けを書く(状態: dict, 書き込まない: bool) -> None:
     """登録すべき hook が設定に無ければ、抜けの組が前回と変わったときだけ1行書く(毎回同じ行を書かない)"""
     設定フォルダ = 設定フォルダのパス()
     設定 = 設定フォルダ / "settings.json"
-    中身 = 設定.read_text(encoding="utf-8").replace("\\\\", "/").replace("\\", "/") if 設定.is_file() else ""
-    抜け = [h for h in 登録すべき_hookList(設定フォルダ) if h not in 中身]
+    本文 = 設定.read_text(encoding="utf-8-sig") if 設定.is_file() else ""
+    中身 = 本文.replace("\\\\", "/").replace("\\", "/")
+    必要なhookList = 登録すべき_hookList(設定フォルダ)
+    抜け = [h for h in 必要なhookList if h not in 中身]
+    if クリアの合図のhook in 必要なhookList:
+        抜け.extend(calcクリアの登録の抜け(本文))
     if 書き込まない:
         print(f"登録の抜け: {抜け}")
         return
