@@ -6,6 +6,7 @@
 - 行には ISO 形式で秒までの時刻、リポジトリ名、秘匿済みのファイルの POSIX パス、置き場の区分、知らせたかを記す。
 - 集める役は前回の行数より後にある行を読み、改行まで書かれた行だけを集計する。
 - 読めない行は、行番号・生の行・理由を集める役に返してから次の行を読む。
+- 集める役は、この部品を通して、改行までの行を処理済みの日付ファイルを30日を過ぎたら消す。
 """
 import json
 import sys
@@ -17,6 +18,8 @@ from pathlib import Path
 from typing import NamedTuple
 
 from 設定フォルダ import 設定フォルダのパス
+
+記録を残す日数 = 30
 
 
 class 置き場の区分(StrEnum):
@@ -107,15 +110,33 @@ def find日付のファイルList() -> Iterator[tuple[date, Path]]:
 
 def read日付のファイル(ファイル: Path, 読んだ行数: int) -> Iterator[tuple[int, 出た回] | 読めない行]:
     """未読の行を返す。読めない行には原文と理由を付け、追記中の末尾は次回読む。"""
+    for 行番号, 行 in read改行までの行(ファイル):
+        if 行番号 <= 読んだ行数:
+            continue
+        try:
+            一回 = parse出た回(json.loads(行))
+        except (ValueError, RecursionError) as 誤り:
+            yield 読めない行(行番号=行番号, 生の行=行.decode("utf-8", errors="replace").rstrip("\r\n"), 理由=str(誤り))
+        else:
+            yield 行番号, 一回
+
+
+def read改行までの行(ファイル: Path) -> Iterator[tuple[int, bytes]]:
     with ファイル.open("rb") as 記録:
         for 行番号, 行 in enumerate(記録, start=1):
-            if 行番号 <= 読んだ行数:
-                continue
             if not 行.endswith(b"\n"):
                 break
-            try:
-                一回 = parse出た回(json.loads(行))
-            except (ValueError, RecursionError) as 誤り:
-                yield 読めない行(行番号=行番号, 生の行=行.decode("utf-8", errors="replace").rstrip("\r\n"), 理由=str(誤り))
-            else:
-                yield 行番号, 一回
+            yield 行番号, 行
+
+
+def 古いファイルを消す(位置: dict[str, int]) -> dict[str, int]:
+    """期限を過ぎ、改行まで書かれた行を処理し終えたファイルを消す。"""
+    残す位置 = 位置.copy()
+    今日 = date.today()
+    for 日付, ファイル in find日付のファイルList():
+        if (今日 - 日付).days <= 記録を残す日数:
+            continue
+        if sum(1 for _ in read改行までの行(ファイル)) <= 残す位置.get(ファイル.name, 0):
+            ファイル.unlink()
+            残す位置.pop(ファイル.name, None)
+    return 残す位置

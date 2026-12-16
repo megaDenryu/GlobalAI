@@ -3,16 +3,30 @@
 仕様
 - 遡る材料と置き場の外の候補の集計が、同じラベルと秘匿規則を使うための部品である。
 - GitHub とのやりとりには gh を使う。標準出力は UTF-8 で読み、失敗は呼び出し元が受け取る。
+- 同じ issue のコメントは24時間内なら更新する。期間を過ぎたかコメントが削除されたときは新しいコメントを投稿する。
 - issue に貼る前に伏せる処理を通す。表の欄は既定で80文字までとし、ファイルの表では上限を外せる。
 """
+import hashlib
 import json
+import platform
 import re
 import subprocess
 import sys
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 
 リポジトリ = "megaDenryu/GlobalAI"
 ラベル = "自動: ハーネスの記録"
+コメントを足す間隔 = timedelta(hours=24)
+PCの印 = hashlib.sha256(platform.node().encode("utf-8")).hexdigest()[:6]
+
+
+class ghの失敗(RuntimeError):
+    """gh の失敗と、その標準エラーを保つ。"""
+
+    def __init__(self, 操作: str, 標準エラー: str) -> None:
+        super().__init__(f"gh {操作} が失敗した: {標準エラー.strip()[:500]}")
+        self.標準エラー = 標準エラー
 
 
 def 伏せる(文: str) -> str:
@@ -34,10 +48,63 @@ def 表の欄(文: str, 上限: int | None = 80) -> str:
 def gh(*引数: str, 入力: str | None = None) -> str:
     """gh の標準出力を返し、失敗したときは操作名と理由を例外で返す。"""
     ウインドウを出さない = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    結果 = subprocess.run(["gh", *引数], input=入力, capture_output=True, text=True, encoding="utf-8", timeout=60, creationflags=ウインドウを出さない)
+    操作 = " ".join(引数[:3])
+    try:
+        結果 = subprocess.run(["gh", *引数], input=入力, capture_output=True, text=True, encoding="utf-8", timeout=60, creationflags=ウインドウを出さない)
+    except OSError as 誤り:
+        raise ghの失敗(操作, str(誤り)) from 誤り
     if 結果.returncode != 0:
-        raise RuntimeError(f"gh {' '.join(引数[:3])} が失敗した: {結果.stderr.strip()[:500]}")
+        raise ghの失敗(操作, 結果.stderr)
     return 結果.stdout
+
+
+@dataclass(frozen=True)
+class コメントの位置:
+    """集計を載せた issue とコメントの番号、およびその期間の始まり。"""
+
+    issue: int
+    コメント: int
+    期間の始まり: str
+
+
+def parseコメントの位置(値: object) -> コメントの位置:
+    """状態に保存したコメントの位置を読む。"""
+    if not isinstance(値, dict):
+        raise ValueError("コメントの状態が表になっていない")
+    issue: object = 値.get("issue")
+    コメント: object = 値.get("コメント")
+    期間の始まり: object = 値.get("期間の始まり")
+    if not (type(issue) is int and type(コメント) is int and isinstance(期間の始まり, str)):
+        raise ValueError("コメントの位置に必要な項目が無いか、型が違う")
+    if datetime.fromisoformat(期間の始まり).tzinfo is not None:
+        raise ValueError("コメントの期間の始まりは現地時刻である必要がある")
+    return コメントの位置(issue=issue, コメント=コメント, 期間の始まり=期間の始まり)
+
+
+def calc続けるコメント(前: コメントの位置 | None, *, issueが開いている: bool, 今: datetime) -> tuple[コメントの位置 | None, int | None]:
+    """更新するコメントと、引き続き使える issue の番号を決める。"""
+    if 前 is None or not issueが開いている:
+        return None, None
+    if 今 - datetime.fromisoformat(前.期間の始まり) >= コメントを足す間隔:
+        return None, 前.issue
+    return 前, 前.issue
+
+
+def write集計コメント(本文: str, *, issue番号: int, 前: コメントの位置 | None, 今: datetime) -> コメントの位置:
+    """集計を更新する。コメントが無い場合は投稿し、保存する位置を返す。"""
+    入力 = json.dumps({"body": 本文}, ensure_ascii=False)
+    if 前 is not None:
+        try:
+            gh("api", "-X", "PATCH", f"repos/{リポジトリ}/issues/comments/{前.コメント}", "--input", "-", 入力=入力)
+        except ghの失敗 as 誤り:
+            if re.search(r"\bHTTP\s+404\b", 誤り.標準エラー, re.IGNORECASE) is None:
+                raise
+        else:
+            return 前
+    応答: object = json.loads(gh("api", "-X", "POST", f"repos/{リポジトリ}/issues/{issue番号}/comments", "--input", "-", 入力=入力))
+    if not isinstance(応答, dict) or type(応答.get("id")) is not int:
+        raise ValueError("gh が返したコメントの番号を読めない")
+    return コメントの位置(issue=issue番号, コメント=応答["id"], 期間の始まり=今.isoformat(timespec="seconds"))
 
 
 def 開いているか(番号: int) -> bool:
@@ -82,7 +149,8 @@ def findまたは作るissue(題: str, 本文: str, 開いた一覧: list[開い
     try:
         gh("label", "create", ラベル, "-R", リポジトリ, "--color", "BFD4F2",
            "--description", "ハーネスの記録の集め(hooks/ハーネスの記録の集め)が作った issue")
-    except RuntimeError:
-        pass  # ラベルがすでにある場合も gh が失敗を返す
+    except ghの失敗 as 誤り:
+        if "already exists" not in 誤り.標準エラー.casefold():
+            raise
     url = gh("issue", "create", "-R", リポジトリ, "--title", 題, "--label", ラベル, "--body", 伏せる(本文)).strip()
     return int(url.rstrip("/").split("/")[-1])

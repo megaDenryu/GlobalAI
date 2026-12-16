@@ -11,6 +11,7 @@
   (設定フォルダの `道具の置き場の知らせ/知らせたセッション/<鍵>`)で覚え、7日で消す。知らせる文には、リポジトリの
   `.claude/リポジトリ固有の事情/repo-tools.md` の節「置き場と索引」の行をそのまま入れる
   リポジトリと repo-tools.md が見つかった回は、知らせ済みでも `<設定フォルダ>/道具の置き場の知らせ/出た回/<日付>.jsonl` に1行を残す。
+  例外が出た回は、出た回の代わりに遡る材料へ例外を書く。作業ツリーでは本体のリポジトリのフォルダー名を使う。
   行は JSON で、秒までの ISO 時刻、リポジトリ名、ファイルの POSIX パス、置き場の区分(内・外・読めない)、知らせたかを持つ。
   ファイルはリポジトリからの相対パスとし、外にある場合はホームを `~` に置き換える。ほかのホームの利用者名も伏せる。
 - リポジトリの見つけ方: 書くファイルの、今ある一番近い祖先から上へ、`.git` を持つフォルダー(リポジトリのルート。サブモジュールも `.git` のファイルを持つ)を探す。
@@ -20,8 +21,10 @@
 - ファイルはあるのに節「置き場と索引」が無いときは、そのことを知らせ、遡る材料にも書く(リポジトリの側の書き誤りを、集める役が issue に載せるため)
 - 任せ方: 拡張子・ファイルの有無・リポジトリのルートは、パスとファイルの中身から機械で決まるので Python だけで行う。Jev・Haiku は使わない。
   道具として残すか書き捨てかの判断は、知らせを受けた書き手(LLM)がする
-- 良いの物差し: 集める役が置き場の外に作られた候補を issue に並べる。出た回の行から、内・外・読めないの件数を数えられる。
-  次の作業で作り直された数はまだ数えない。hook は Write のたびに走るので、ファイルを数個読む程度に収める。
+- 良いの物差し: 出た回のうち置き場の外に作られた件数は少ないほど良い。外は、置き場に作る宣言を飛ばした候補である。
+  読めないの件数は0であること。集める役が外と読めないを issue に並べる。
+  内の件数は出た回のファイルから数えられるが、数える道具はまだ無い。次の作業で作り直された数もまだ数えない。どちらも GlobalAI issue #151 に残す。
+- 漏れる場面: 権限で拒まれた Write も PreToolUse の時点で記録に残る。
 """
 import io
 import json
@@ -145,6 +148,19 @@ def calc記録するパス(ファイル: Path, *, ルート: Path, ホーム: Pa
     return re.sub(r"(?i)(/(?:Users|home)/)[^/]+", r"\1<利用者>", Path(*要素List).as_posix())
 
 
+def readリポジトリ名(ルート: Path) -> str:
+    gitの場所 = ルート / ".git"
+    if gitの場所.is_file():
+        for 行 in gitの場所.read_text(encoding="utf-8-sig").splitlines():
+            if not 行.startswith("gitdir:"):
+                continue
+            gitdir = (ルート / 行.removeprefix("gitdir:").strip()).resolve()
+            if gitdir.parent.name == "worktrees" and gitdir.parent.parent.name == ".git":
+                return gitdir.parent.parent.parent.name
+            break
+    return ルート.name
+
+
 def calc知らせ(置き場の行List: list[str] | None) -> str:
     if not 置き場の行List:
         return 節が無いときの知らせ
@@ -179,23 +195,18 @@ def print知らせ(置き場の行List: list[str] | None, 固有の事情: Path)
 
 def 知らせて記録する(呼び出し: 書く呼び出し, ファイル: Path, *, ルート: Path, 固有の事情: Path) -> None:
     時刻 = datetime.now().isoformat(timespec="seconds")
-    知らせた = False
-    区分 = 置き場の区分.読めない
-    try:
-        置き場の行List = find置き場の節(固有の事情.read_text(encoding="utf-8-sig"))
-        置き場List = [(ルート / 置き場).resolve() for 置き場 in parse置き場のフォルダーList(置き場の行List)]
-        区分 = calc置き場の区分(ファイル, 置き場List, ルート=ルート)
-        済み = calc知らせ済みのファイル(呼び出し, ルート)
-        if 済み is not None and 済み.exists():
-            return
+    置き場の行List = find置き場の節(固有の事情.read_text(encoding="utf-8-sig"))
+    置き場List = [(ルート / 置き場).resolve() for 置き場 in parse置き場のフォルダーList(置き場の行List)]
+    区分 = calc置き場の区分(ファイル, 置き場List, ルート=ルート)
+    済み = calc知らせ済みのファイル(呼び出し, ルート)
+    知らせる = 済み is None or not 済み.exists()
+    if 知らせる:
         print知らせ(置き場の行List, 固有の事情)
-        知らせた = True
         if 済み is not None:
             write知らせ済み(済み)
-    finally:
-        write出た回(出た回(時刻=時刻, リポジトリ=ルート.name,
-                      ファイル=calc記録するパス(ファイル, ルート=ルート, ホーム=Path.home().resolve()),
-                      置き場=区分, 知らせた=知らせた))
+    write出た回(出た回(時刻=時刻, リポジトリ=readリポジトリ名(ルート),
+                  ファイル=calc記録するパス(ファイル, ルート=ルート, ホーム=Path.home().resolve()),
+                  置き場=区分, 知らせた=知らせる))
 
 
 def main() -> None:

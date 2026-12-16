@@ -16,6 +16,7 @@
 - 出力: 部品ごとに固定の issue を1つ(ラベル「自動: ハーネスの記録」)。24時間ごとに集計のコメントを1つ足し、
   その24時間の中で増えた分は同じコメントを書き換える(同じ原因が何日も続いてもコメントが増えない)。issue が閉じられていれば、
   同じ題の開いた issue を探すか作り直す。開いた自動の issue が上限を超えたら、溜まっていることをコメントに書く。
+  道具の置き場の外と、置き場を読み取れなかった候補は、別の固定の issue「[自動] 道具の置き場の外に作られたスクリプト」に並べる。
   セッションへは何も出さない
 - 任せ方: 数える・まとめる・書き込む・消すは、どれも機械で決まるので Python だけで行う。Jev・Haiku は使わない
 - 消えないこと: 前回見た位置は、その部品を issue に書き込めた直後に進めて保存する。書き込めなければ(ネットが無い・
@@ -23,9 +24,10 @@
   その理由と続けて書き込めなかった回数を状態に残す(入口が、2回続いたときに知らせる)。
   書き込めない理由は、SessionStart の入口(入口.py)がセッションに知らせる。gh はこの役の前提であり、無ければ入れる。
   日付のファイルは、全部を issue に載せ終えたものだけを30日で消す。載せ終えるまでは消さない。
+  道具の置き場の出た回のファイルも、改行まで書かれた行を処理し終えたものから、日付を30日過ぎたときに消す。
   同時に2つ走らないよう、ロックを取れなければ何もせずに終わる
 - 秘匿: issue に貼る前に、種類と本文の両方から、トークンの形の文字列とユーザー名を含むパスを伏せ、例外の跡の File の行から
-  Python と GlobalAI を入れたフォルダーを除く。PC は、
+  Python と GlobalAI を入れたフォルダーを除く。置き場の外の候補も、表のファイルのパスを伏せてから貼る。PC は、
   ホスト名から作った6文字の印(ホスト名そのものは出さない)で分ける。部品の本文に会話の中身が入りうるので、
   部品の作り手は本文に何を入れるかを仕様で点検する(規約 `メインセッションの仕事` の「測るもの・残す所」)
 - 良いの物差し: 部品が書いた行のうち、issue に載らずに消えた行の数(0であること)。この役自身の例外と書き込めなかった理由は、
@@ -35,16 +37,14 @@
 `python 集める.py --検問の件数` で、検問の強制の件数を更新して、直近14日の表を出す(issue へは書き込まない)。
 """
 import copy
-import hashlib
 import io
 import json
-import os
-import platform
 import subprocess
 import sys
 import tomllib
 import traceback
-from datetime import date, datetime, timedelta
+from dataclasses import asdict, replace
+from datetime import date, datetime
 from pathlib import Path
 from typing import IO
 
@@ -52,16 +52,16 @@ import 検問の件数
 import 置き場の外の候補
 import 遡る材料
 from issueへの書き込み import (
-    findまたは作るissue, gh, read開いた自動のissueList, リポジトリ, 伏せる, 表の欄, 開いたissue, 開いているか,
+    PCの印, calc続けるコメント, findまたは作るissue, parseコメントの位置, read開いた自動のissueList,
+    write集計コメント, 伏せる, 表の欄, 開いたissue, 開いているか,
 )
 from 設定フォルダ import 設定フォルダのパス
+from 道具の置き場の出た回 import 古いファイルを消す as 古い出た回を消す, 記録を残す日数
 
 記録のルート = 遡る材料.記録のルート
 自分の記録 = 遡る材料.部品の記録("ハーネスの記録の集め")
 状態のファイル = 設定フォルダのパス() / "ハーネスの記録の集め" / "状態.json"
 ロックのファイル = 状態のファイル.with_name("集める.lock")
-載せ終えたものを残す日数 = 30
-コメントを足す間隔 = timedelta(hours=24)
 開いた自動のissueの上限 = 5
 本文を貼る長さ = 3000
 登録すべき_hook = ["hooks/非推奨語の検査/入口.py", "hooks/非推奨語の検査/コードの入口.py",
@@ -74,11 +74,6 @@ VMで登録しなくてよい_hook接頭辞 = "hooks/自分のコンパクショ
               "型の誤り(None の属性を読んだ・型の合わない引数を渡したなど)で起きた例外なら、型の検査(`tools/型の検査.py`)で"
               "なぜ見つからなかったかも見て、`pyproject.toml` の [tool.mypy] を厳しくすれば防げたなら、同じ PR で厳しくする。"
               "接続の誤りのように外の都合で、もう起きていなければ、そう書いて閉じてよい。")
-PCの印 = hashlib.sha256(platform.node().encode("utf-8")).hexdigest()[:6]
-
-
-def 今() -> str:
-    return datetime.now().isoformat(timespec="seconds")
 
 
 def ロックを取る() -> IO[str] | None:
@@ -187,10 +182,12 @@ def 集計の文(部品: str, 集計: dict, 開いた数: int) -> str:
 
 
 def 書き込む(部品: str, 行一覧: list[dict], 状態: dict, 書き込まない: bool) -> None:
-    前 = 状態["コメント"].get(部品)
-    続ける = (前 is not None and datetime.now() - datetime.fromisoformat(前["期間の始まり"]) < コメントを足す間隔
-             and (書き込まない or 開いているか(int(前["issue"]))))
-    集計 = copy.deepcopy(前["集計"]) if 続ける and 前 else {"件数": 0, "最初": 行一覧[0].get("時刻", "?"), "種類ごと": {}}
+    前の集計 = 状態["コメント"].get(部品)
+    前 = parseコメントの位置(前の集計) if 前の集計 is not None else None
+    今 = datetime.now()
+    開いている = 前 is not None and (書き込まない or 開いているか(前.issue))
+    続ける, 番号 = calc続けるコメント(前, issueが開いている=開いている, 今=今)
+    集計 = copy.deepcopy(前の集計["集計"]) if 続ける is not None else {"件数": 0, "最初": 行一覧[0].get("時刻", "?"), "種類ごと": {}}
     for 行 in 行一覧:
         種類 = str(行.get("種類", "?"))
         集計["件数"] += 1
@@ -201,13 +198,10 @@ def 書き込む(部品: str, 行一覧: list[dict], 状態: dict, 書き込ま�
         return
     開いた一覧 = read開いた自動のissueList()
     文 = 集計の文(部品, 集計, len(開いた一覧))
-    if 続ける and 前:
-        gh("api", "-X", "PATCH", f"repos/{リポジトリ}/issues/comments/{前['コメント']}", "-f", f"body={文}")
-        状態["コメント"][部品]["集計"] = 集計
-    else:
+    if 番号 is None:
         番号 = issueの番号(部品, 開いた一覧)
-        応答 = json.loads(gh("api", "-X", "POST", f"repos/{リポジトリ}/issues/{番号}/comments", "-f", f"body={文}"))
-        状態["コメント"][部品] = {"issue": 番号, "コメント": 応答["id"], "期間の始まり": 今(), "集計": 集計}
+    位置 = write集計コメント(文, issue番号=番号, 前=続ける, 今=今)
+    状態["コメント"][部品] = {**asdict(位置), "集計": 集計}
 
 
 def 古いファイルを消す(状態: dict) -> None:
@@ -220,7 +214,7 @@ def 古いファイルを消す(状態: dict) -> None:
         日数 = (date.today() - 日付).days
         行数 = len(ファイル.read_bytes().decode("utf-8", "replace").rstrip("\n").split("\n")) if ファイル.stat().st_size else 0
         載せ終えた = 状態["位置"].get(鍵, 0) >= 行数
-        if 載せ終えた and 日数 > 載せ終えたものを残す日数:
+        if 載せ終えた and 日数 > 記録を残す日数:
             try:
                 ファイル.unlink()
             except PermissionError:
@@ -242,23 +236,54 @@ def 記録書き込みの失敗(誤り: Exception, *, 前回の理由: str, 書�
     return 理由
 
 
-def write置き場の外(状態: dict[str, object], *, 前回の理由: str, 書き込まない: bool) -> str | None:
+def write置き場の外(保存した値: object, *, 前回の理由: str, 書き込まない: bool) -> tuple[置き場の外の候補.候補の状態 | None, str]:
     try:
-        前 = 置き場の外の候補.parse状態(状態["置き場の外"])
+        前 = 置き場の外の候補.parse状態(保存した値)
         次 = 置き場の外の候補.集める(前, 書き込まない)
-        if not 書き込まない:
-            if 前 != 次:
-                状態["置き場の外"] = 置き場の外の候補.to保存する状態(次)
-                状態を書く(状態)
-            状態["置き場の外"] = 置き場の外の候補.to保存する状態(置き場の外の候補.古いファイルを消す(次))
-    except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
-        return 記録書き込みの失敗(誤り, 前回の理由=前回の理由, 書き込まない=書き込まない)
+    except (RuntimeError, subprocess.TimeoutExpired) as 誤り:
+        return None, 記録書き込みの失敗(誤り, 前回の理由=前回の理由, 書き込まない=書き込まない)
+    except OSError:
+        write置き場の外の例外("置き場の外のファイル操作で例外", 書き込まない=書き込まない)
+        return None, ""
     except Exception:
-        if 書き込まない:
-            print(traceback.format_exc(), file=sys.stderr)
-        else:
-            自分の記録.書く("置き場の外の候補の扱いで例外", traceback.format_exc())
-    return None
+        write置き場の外の例外("置き場の外の候補の扱いで例外", 書き込まない=書き込まない)
+        return None, ""
+    if not 書き込まない:
+        try:
+            次 = replace(次, 位置=古い出た回を消す(次.位置))
+        except OSError:
+            write置き場の外の例外("置き場の外のファイル操作で例外", 書き込まない=書き込まない)
+    return 次, ""
+
+
+def write置き場の外の例外(種類: str, *, 書き込まない: bool) -> None:
+    if 書き込まない:
+        print(traceback.format_exc(), file=sys.stderr)
+    else:
+        自分の記録.書く(種類, traceback.format_exc())
+
+
+def write遡る材料(状態: dict[str, object], 書き込まない: bool) -> str:
+    この回の理由 = ""
+    位置 = 状態["位置"]
+    前回の理由 = 状態["書き込めなかった理由"]
+    if not isinstance(位置, dict) or not isinstance(前回の理由, str):
+        raise ValueError("遡る材料の位置か前回の書き込み失敗の理由を読めない")
+    for 部品, 読んだ分 in 増えた分を読む(状態).items():
+        try:
+            書き込む(部品, [行 for _, _, 行 in 読んだ分], 状態, 書き込まない)
+        except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
+            この回の理由 = 記録書き込みの失敗(誤り, 前回の理由=前回の理由, 書き込まない=書き込まない)
+            continue
+        except Exception:
+            if not 書き込まない:
+                自分の記録.書く("部品の扱いで例外", f"部品 {部品}: {traceback.format_exc()}")
+            continue
+        if not 書き込まない:
+            for 鍵, 行数, _ in 読んだ分:
+                位置[鍵] = max(位置.get(鍵, 0), 行数)
+            状態を書く(状態)  # 書き込めた部品の位置は、その場で保存する
+    return この回の理由
 
 
 def main() -> None:
@@ -276,29 +301,21 @@ def main() -> None:
         登録の抜けを書く(状態, 書き込まない)
         if not 書き込まない:
             検問の件数を更新する()
-        この回の理由 = ""
-        for 部品, 読んだ分 in 増えた分を読む(状態).items():
-            try:
-                書き込む(部品, [行 for _, _, 行 in 読んだ分], 状態, 書き込まない)
-            except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
-                # 書き込めなければ位置を進めず、次の回に試す。理由が前回と変わったときだけ自分の記録に書く
-                この回の理由 = 記録書き込みの失敗(誤り, 前回の理由=状態["書き込めなかった理由"], 書き込まない=書き込まない)
-                continue
-            except Exception:
-                if not 書き込まない:
-                    自分の記録.書く("部品の扱いで例外", f"部品 {部品}: {traceback.format_exc()}")
-                continue
-            if not 書き込まない:
-                for 鍵, 行数, _ in 読んだ分:
-                    状態["位置"][鍵] = max(状態["位置"].get(鍵, 0), 行数)
-                状態を書く(状態)  # 書き込めた部品の分は、後の部品で何が起きても失わない
-        この回の理由 = write置き場の外(状態, 前回の理由=状態["書き込めなかった理由"], 書き込まない=書き込まない) or この回の理由
+        この回の理由 = write遡る材料(状態, 書き込まない)
+        次の状態, 候補の失敗の理由 = write置き場の外(
+            状態["置き場の外"], 前回の理由=状態["書き込めなかった理由"], 書き込まない=書き込まない,
+        )
         if not 書き込まない:
             # 理由は回ごとに1つにまとめる。部品の並び順で、失敗が続いているのに理由が消えることを防ぐ
+            この回の理由 = 候補の失敗の理由 or この回の理由
             状態["書き込めなかった理由"] = この回の理由
             状態["続けて書き込めなかった回数"] = 状態["続けて書き込めなかった回数"] + 1 if この回の理由 else 0
-            古いファイルを消す(状態)
-            状態を書く(状態)
+            if 次の状態 is not None:
+                状態["置き場の外"] = 置き場の外の候補.to保存する状態(次の状態)
+            try:
+                古いファイルを消す(状態)
+            finally:
+                状態を書く(状態)
     except Exception:
         if not 書き込まない:
             自分の記録.書く("例外", traceback.format_exc())
