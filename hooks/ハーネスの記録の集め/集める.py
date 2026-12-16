@@ -8,7 +8,8 @@
 - 受け持つ範囲: `<設定フォルダ>/ハーネスの記録/<部品の名前>/<日付>.jsonl` の行と、登録すべき hook が設定に無いこと。
   設定フォルダの `globalai-features.toml` で目印 `vm` がオンのとき(端末アプリ Orca が無い Muse の VM。書いていなければオン。生成器と同じ)は、`自分のコンパクション` の hook を
   登録すべきものに数えない(規約 `VMで作業するとき` の「端末アプリ前提のスキルは使わない」が、この環境では自分のコンパクションを使わないと定めているため。数えると、意図して登録しない hook が毎回「登録されていない」と記録され、issue のノイズになる)
-  判断の材料(影の判定など)とリポジトリの道具の記録は受け持たない。例外は検問の強制の件数で、`検問の件数.py` が日ごとに数えて
+  道具の置き場の外と、置き場を読み取れなかった候補を、固定の issue の集計コメントに並べる。
+  ほかの判断の材料(影の判定など)とリポジトリの道具の記録は受け持たない。検問の強制の件数は、`検問の件数.py` が日ごとに数えて
   `<設定フォルダ>/検問の強制/件数.json` に残す(期限の外に残す材料。issue には出さない)。`--検問の件数` で、更新してから直近14日の表を出す
 - 入力の形(部品が書く形。部品は同じフォルダーの `遡る材料.py` で書く。形を変えるときは、あちらとこちらを同じ PR で直す): 1行1件の JSON。`時刻`・`部品`・`種類`(例外の型の名前など、同じ原因をまとめる短い名前)・
   `本文`(例外の文と、相手の返事の本文など、原因を特定できるもの)
@@ -35,10 +36,10 @@
 """
 import copy
 import hashlib
+import io
 import json
 import os
 import platform
-import re
 import subprocess
 import sys
 import tomllib
@@ -48,11 +49,13 @@ from pathlib import Path
 from typing import IO
 
 import 検問の件数
+import 置き場の外の候補
 import 遡る材料
+from issueへの書き込み import (
+    findまたは作るissue, gh, read開いた自動のissueList, リポジトリ, 伏せる, 表の欄, 開いたissue, 開いているか,
+)
 from 設定フォルダ import 設定フォルダのパス
 
-リポジトリ = "megaDenryu/GlobalAI"
-ラベル = "自動: ハーネスの記録"
 記録のルート = 遡る材料.記録のルート
 自分の記録 = 遡る材料.部品の記録("ハーネスの記録の集め")
 状態のファイル = 設定フォルダのパス() / "ハーネスの記録の集め" / "状態.json"
@@ -78,20 +81,6 @@ def 今() -> str:
     return datetime.now().isoformat(timespec="seconds")
 
 
-def 伏せる(文: str) -> str:
-    文 = re.sub(r"(?i)\b(bearer\s+)\S+", r"\1<伏せた>", 文)
-    文 = re.sub(r"\b(sk-[A-Za-z0-9_\-]{8,}|gh[pousr]_[A-Za-z0-9]{8,}|xox[abprs]-[A-Za-z0-9\-]{8,}|AIza[A-Za-z0-9_\-]{20,})", "<伏せた>", 文)
-    # 例外の跡の File の行: Python と GlobalAI を入れたフォルダーは PC の環境の状態なので、その下のパスだけを残す
-    文 = re.sub(r'File "[^"\n]*?[\\/](Lib[\\/][^"\n]*)"', r'File "<Python>/\1"', 文)
-    文 = re.sub(r'File "(?!<Python>)[^"\n]*?[\\/]((?:hooks|scripts|tools)[\\/][^"\n]*)"', r'File "<GlobalAI>/\1"', 文)
-    文 = re.sub(r"(?i)([a-z]:[\\/]+users[\\/]+)[^\\/\s\"']+", r"\1<利用者>", 文)
-    return re.sub(r"(/(?:c/)?(?:Users|home)/)[^/\s\"']+", r"\1<利用者>", 文)
-
-
-def 表の欄(文: str) -> str:
-    return 伏せる(文).replace("|", "/").replace("\n", " ")[:80]
-
-
 def ロックを取る() -> IO[str] | None:
     ロックのファイル.parent.mkdir(parents=True, exist_ok=True)
     ファイル = open(ロックのファイル, "a+")
@@ -112,6 +101,7 @@ def 状態を読む() -> dict:
     状態 = json.loads(状態のファイル.read_text(encoding="utf-8")) if 状態のファイル.is_file() else {}
     for 鍵, 既定 in (("位置", {}), ("コメント", {}), ("登録の抜け", []), ("書き込めなかった理由", ""), ("続けて書き込めなかった回数", 0)):
         状態.setdefault(鍵, 既定)
+    状態.setdefault("置き場の外", {"位置": {}, "コメント": None})
     return 状態
 
 
@@ -177,32 +167,11 @@ def 増えた分を読む(状態: dict) -> dict[str, list[tuple[str, int, dict]]
     return 結果
 
 
-def gh(*引数: str) -> str:
-    ウインドウを出さない = subprocess.CREATE_NO_WINDOW if sys.platform == "win32" else 0
-    結果 = subprocess.run(["gh", *引数], capture_output=True, text=True, encoding="utf-8", timeout=60, creationflags=ウインドウを出さない)
-    if 結果.returncode != 0:
-        raise RuntimeError(f"gh {' '.join(引数[:3])} が失敗した: {結果.stderr.strip()[:500]}")
-    return 結果.stdout
-
-
-def 開いた自動のissue() -> list[dict]:
-    return json.loads(gh("issue", "list", "-R", リポジトリ, "--label", ラベル, "--state", "open", "--limit", "100", "--json", "number,title"))
-
-
-def issueの番号(部品: str, 開いた一覧: list[dict]) -> int:
+def issueの番号(部品: str, 開いた一覧: list[開いたissue]) -> int:
     題 = f"[自動] ハーネスの部品「{部品}」の記録が増えた"
-    for 一つ in 開いた一覧:
-        if 一つ["title"] == 題:
-            return int(一つ["number"])
-    try:
-        gh("label", "create", ラベル, "-R", リポジトリ, "--color", "BFD4F2",
-           "--description", "ハーネスの記録の集め(hooks/ハーネスの記録の集め)が作った issue")
-    except RuntimeError:
-        pass  # ラベルがもうあるときも失敗になる
     本文 = (f"部品「{部品}」が、問題に気付いた後で原因へ遡る材料(`<設定フォルダ>/ハーネスの記録/{部品}/`)を書いた。"
            f"増えた分は、集める役(`hooks/ハーネスの記録の集め/集める.py`)が下のコメントにまとめる。\n\n次にすること: {次にすること}")
-    url = gh("issue", "create", "-R", リポジトリ, "--title", 題, "--label", ラベル, "--body", 本文).strip()
-    return int(url.rstrip("/").split("/")[-1])
+    return findまたは作るissue(題, 本文, 開いた一覧)
 
 
 def 集計の文(部品: str, 集計: dict, 開いた数: int) -> str:
@@ -215,10 +184,6 @@ def 集計の文(部品: str, 集計: dict, 開いた数: int) -> str:
     return (f"<!-- 集計: {部品} -->\n**{集計['最初']} 〜 {集計['最新']} に {集計['件数']} 件**(PC {PCの印}。この24時間の分。"
             f"増えるたびにこのコメントを書き換える)\n\n| 種類 | 件数 |\n|---|---|\n{種類}\n\n最新の1件:\n```\n{本文}\n```"
             f"{溜まり}\n\n次にすること: {次にすること}")
-
-
-def 開いているか(番号: int) -> bool:
-    return json.loads(gh("issue", "view", str(番号), "-R", リポジトリ, "--json", "state"))["state"] == "OPEN"
 
 
 def 書き込む(部品: str, 行一覧: list[dict], 状態: dict, 書き込まない: bool) -> None:
@@ -234,7 +199,7 @@ def 書き込む(部品: str, 行一覧: list[dict], 状態: dict, 書き込ま�
     if 書き込まない:
         print(f"== {部品}({'書き換え' if 続ける else '新しいコメント'})\n{集計の文(部品, 集計, 0)}\n")
         return
-    開いた一覧 = 開いた自動のissue()
+    開いた一覧 = read開いた自動のissueList()
     文 = 集計の文(部品, 集計, len(開いた一覧))
     if 続ける and 前:
         gh("api", "-X", "PATCH", f"repos/{リポジトリ}/issues/comments/{前['コメント']}", "-f", f"body={文}")
@@ -270,11 +235,39 @@ def 検問の件数を更新する() -> None:
         自分の記録.書く("検問の件数で例外", traceback.format_exc())
 
 
+def 記録書き込みの失敗(誤り: Exception, *, 前回の理由: str, 書き込まない: bool) -> str:
+    理由 = f"{type(誤り).__name__}: {str(誤り)[:300]}"
+    if not 書き込まない and 理由 != 前回の理由:
+        自分の記録.書く("書き込めなかった", 理由)
+    return 理由
+
+
+def write置き場の外(状態: dict[str, object], *, 前回の理由: str, 書き込まない: bool) -> str | None:
+    try:
+        前 = 置き場の外の候補.parse状態(状態["置き場の外"])
+        次 = 置き場の外の候補.集める(前, 書き込まない)
+        if not 書き込まない:
+            if 前 != 次:
+                状態["置き場の外"] = 置き場の外の候補.to保存する状態(次)
+                状態を書く(状態)
+            状態["置き場の外"] = 置き場の外の候補.to保存する状態(置き場の外の候補.古いファイルを消す(次))
+    except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
+        return 記録書き込みの失敗(誤り, 前回の理由=前回の理由, 書き込まない=書き込まない)
+    except Exception:
+        if 書き込まない:
+            print(traceback.format_exc(), file=sys.stderr)
+        else:
+            自分の記録.書く("置き場の外の候補の扱いで例外", traceback.format_exc())
+    return None
+
+
 def main() -> None:
     if "--検問の件数" in sys.argv:
         検問の件数.検問の件数を表示する()
         return
     書き込まない = "--書き込まない" in sys.argv
+    if 書き込まない and isinstance(sys.stdout, io.TextIOWrapper):
+        sys.stdout.reconfigure(encoding="utf-8")
     ロック = ロックを取る()
     if ロック is None:
         return
@@ -289,9 +282,7 @@ def main() -> None:
                 書き込む(部品, [行 for _, _, 行 in 読んだ分], 状態, 書き込まない)
             except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
                 # 書き込めなければ位置を進めず、次の回に試す。理由が前回と変わったときだけ自分の記録に書く
-                この回の理由 = f"{type(誤り).__name__}: {str(誤り)[:300]}"
-                if not 書き込まない and この回の理由 != 状態["書き込めなかった理由"]:
-                    自分の記録.書く("書き込めなかった", この回の理由)
+                この回の理由 = 記録書き込みの失敗(誤り, 前回の理由=状態["書き込めなかった理由"], 書き込まない=書き込まない)
                 continue
             except Exception:
                 if not 書き込まない:
@@ -301,6 +292,7 @@ def main() -> None:
                 for 鍵, 行数, _ in 読んだ分:
                     状態["位置"][鍵] = max(状態["位置"].get(鍵, 0), 行数)
                 状態を書く(状態)  # 書き込めた部品の分は、後の部品で何が起きても失わない
+        この回の理由 = write置き場の外(状態, 前回の理由=状態["書き込めなかった理由"], 書き込まない=書き込まない) or この回の理由
         if not 書き込まない:
             # 理由は回ごとに1つにまとめる。部品の並び順で、失敗が続いているのに理由が消えることを防ぐ
             状態["書き込めなかった理由"] = この回の理由
