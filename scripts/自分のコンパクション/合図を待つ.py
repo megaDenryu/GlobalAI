@@ -14,9 +14,11 @@
   (毎回の見る間隔で数百 MB を読まないため)
 """
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
+from typing import Generic, Literal, TypeVar
 
 from トランスクリプトの末尾 import iter末尾から生の行, parse行, トランスクリプトの行
 from 保存先 import UTCの今
@@ -24,6 +26,7 @@ from 合図 import セッションの合図フォルダー, 合図, 合図Kind
 from 応答の終わり import 応答の終わりを判定する, 続いた, 終わった, 終わりの根拠Kind, 静かな秒数, turn_durationの行か
 
 読む上限 = 64 * 1024 * 1024
+合図の型 = TypeVar("合図の型", bound=合図)
 
 
 @dataclass(frozen=True)
@@ -47,10 +50,10 @@ class コンパクションの待ち:
 
 
 @dataclass(frozen=True)
-class 合図の待ち:
+class 合図の待ち(Generic[合図の型]):
     """送った時刻より後の合図と、待った秒数。上限に達したときは合図が無い"""
     待った秒: float
-    来た合図: 合図 | None
+    来た合図: 合図の型 | None
 
 
 @dataclass(frozen=True)
@@ -110,31 +113,33 @@ def 応答の終わりを待つ(フォルダー: セッションの合図フォ�
 
 
 def コンパクションの終わりを待つ(フォルダー: セッションの合図フォルダー, 送った時刻: datetime, 上限: float, 見る間隔: float) -> コンパクションの待ち:
-    待ち = 送った後の合図を待つ(フォルダー, "PostCompact", 送った時刻, 上限, 見る間隔)
+    待ち = 送った後の合図を待つ(lambda: フォルダー.read合図("PostCompact"), 送った時刻, 上限, 見る間隔)
     return コンパクションの待ち(待った秒=待ち.待った秒, 来たか=待ち.来た合図 is not None)
 
 
-def 送った後の合図を待つ(フォルダー: セッションの合図フォルダー, 種類: 合図Kind, 送った時刻: datetime,
-                   上限: float, 見る間隔: float) -> 合図の待ち:
+def 送った後の合図を待つ(read待つ合図: Callable[[], 合図の型 | None], 送った時刻: datetime,
+                   上限: float, 見る間隔: float) -> 合図の待ち[合図の型]:
     """送る前の合図を飛ばし、該当する合図が来るか上限に達するまで待つ"""
     始め = time.monotonic()
-    while time.monotonic() - 始め < 上限:
-        来た合図 = フォルダー.read合図(種類)
+    終わり = 始め + 上限
+    while time.monotonic() < 終わり:
+        来た合図 = read待つ合図()
         if 来た合図 is not None and 来た合図.時刻 > 送った時刻:
             return 合図の待ち(待った秒=round(time.monotonic() - 始め, 1), 来た合図=来た合図)
-        残り = max(0.0, 上限 - (time.monotonic() - 始め)) if 種類 == "クリアの後" else 見る間隔
-        time.sleep(min(見る間隔, 残り))
+        残り = 終わり - time.monotonic()
+        if 残り > 0:
+            time.sleep(min(見る間隔, 残り))
     return 合図の待ち(待った秒=round(time.monotonic() - 始め, 1), 来た合図=None)
 
 
 def 待ちの様子の材料(フォルダー: セッションの合図フォルダー, 待ち始め: datetime,
-              種類List: tuple[合図Kind, ...] = ("Stop", "PostCompact")) -> str:
+              種類List: tuple[合図Kind | Literal["クリアの後"], ...] = ("Stop", "PostCompact")) -> str:
     """待ち切れなかった回の合図の時刻と、トランスクリプト末尾の行の種類と時刻を返す"""
     行List = [f"待ち始め: {待ち始め.isoformat()}"]
     for 種類 in 種類List:
-        合図 = フォルダー.read合図(種類)
-        行List.append(f"{種類} の合図: {合図.時刻.isoformat() if 合図 else '無し'}")
-        if 種類 == "Stop" and 合図 is not None and 合図.トランスクリプト.is_file():
-            末尾 = [parse行(生) for _, 生 in zip(range(15), iter末尾から生の行(合図.トランスクリプト, 読む上限))]
+        来た合図 = フォルダー.readクリアの後() if 種類 == "クリアの後" else フォルダー.read合図(種類)
+        行List.append(f"{種類} の合図: {来た合図.時刻.isoformat() if 来た合図 else '無し'}")
+        if 種類 == "Stop" and 来た合図 is not None and 来た合図.トランスクリプト.is_file():
+            末尾 = [parse行(生) for _, 生 in zip(range(15), iter末尾から生の行(来た合図.トランスクリプト, 読む上限))]
             行List += [f"  {行.時刻} {行.種類} {行.細かい種類} 横道={行.横道か}" if 行 else "  (読めない行)" for 行 in reversed(末尾)]
     return "\n".join(行List)
