@@ -339,7 +339,7 @@ def main() -> int:
         if hasattr(流れ, "reconfigure"):
             流れ.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="役ごとの必ず読むファイルの一覧と、抜き打ちの節を JSON で出す")
-    parser.add_argument("--役", required=True, help="兵士・大佐(定義)、将軍・大佐の役・単独・ボット(メインセッションの役)")
+    parser.add_argument("--役", required=True, help="兵士・大佐(定義)、コードを書かない兵士(兵士の仕事の種類)、将軍・大佐の役・単独・ボット(メインセッションの役)")
     parser.add_argument("--claude-dir", type=Path, help="設定フォルダ(既定は環境変数 CLAUDE_CONFIG_DIR、無ければ ~/.claude)")
     parser.add_argument("--作業フォルダ", type=Path, help="作業するリポジトリのフォルダ。与えると、そのリポジトリの固有の事情のファイルと、それが挙げたファイルを閉包に足す")
     引数 = parser.parse_args()

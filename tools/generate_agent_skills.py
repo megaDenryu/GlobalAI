@@ -46,7 +46,7 @@ CLAUDE_MD_SOURCE = "claude-md/共通.md"
 CLAUDE_PC_FILE = "claude-pc.md"
 READING_TABLE_SECTION = (
     "## 読むファイルの目次(GlobalAI が生成する)\n\n"
-    "規約と、規約が指すファイルのうち、条件に当たったものは、本文を読み進める前に読む。条件と経由先は、次の目次にある。"
+    "規約と、規約が指すファイルのうち、条件に当たったものは、本文を読み進める前に読む。条件と読む先は、次の目次にある。"
     "目次は `GlobalAI` の `tools/generate_agent_skills.py` が生成する。`@` で取り込めるのはパスが英数字だけのファイルであるため、目次の名前は `reading-table.md` に固定している。\n"
     "@~/.claude/reading-table.md\n"
 )
