@@ -18,6 +18,9 @@
     触らずにいると消えた)。そのため、「文がある」を、オーナーが打った文とは限らないものとして、文を送らないことにだけ使う
     (提案を文と見ても、送らない側に倒れ、声で知らせる)。提案が出ている入力欄へ文を送ると、提案は消えて送った文だけが入力になる。
     同じ日の試しでは、Ctrl+U・Backspace・Enter の後に `draft` が消えた
+  - 端末の生死: `orca terminal list --worktree id:<作業場所> --json`。`result.terminals` の各行の `handle` が一致する行の `verdict` が `live` で、
+    `writable` が真なら、生きている。ほかの `verdict`(`exited` など)か `writable` が偽なら、生きていない。一覧にハンドルが無ければ、分からない。
+    画面(`terminal read --screen`)の読みは、元の Claude Code が終わった後も、終わる前の画面を返し続けたことがあった(2026-12-19)ので、その状態は一覧から読む
   - 送る: `orca terminal send --terminal <h> --text <文> --enter --json`。動いているエージェントへは括弧付きの貼り付けで送るので、
     複数行の文も1つの入力になる。`--enter` を付けないと、文はそのまま端末へ書かれるので、制御の文字(Ctrl+C など)を送れる
   - `--wait-submit` は使わない。手で起動した Claude Code では、ターンが始まっても `turn_started` が出なかった(2026-12-07)
@@ -32,7 +35,7 @@ import os
 import shutil
 import subprocess
 
-from 端末の約束 import キーKind, 操作の結果, 操作できた, 操作できなかった, 画面, 端末のアプリが無い, 端末の様子Kind, 入力欄の様子Kind, 開いたタブ
+from 端末の約束 import キーKind, 操作の結果, 操作できた, 操作できなかった, 画面, 端末のアプリが無い, 端末の生死Kind, 端末の様子Kind, 入力欄の様子Kind, 開いたタブ
 
 操作の時間の上限秒 = 60
 
@@ -100,6 +103,19 @@ class Orcaの端末:
         状態 = 結果の欄(返事, ["terminal", "status"])
         様子 = 様子Map.get(状態, 端末の様子Kind.分からない) if isinstance(状態, str) else 端末の様子Kind.分からない
         return 画面(行List=[str(行) for 行 in 行List], 様子=様子, 入力欄=入力欄の様子を判定する(返事))
+
+    def read端末の生死(self, ハンドル: str, 作業場所: str) -> 端末の生死Kind | 操作できなかった:
+        返事 = self.走らせる(["terminal", "list", "--worktree", f"id:{作業場所}"])
+        if isinstance(返事, 操作できなかった):
+            return 返事
+        端末List = 結果の欄(返事, ["terminals"])
+        if not isinstance(端末List, list):
+            return 操作できなかった(理由="orca の返事に result.terminals の一覧が無い", 返事の本文=返事の抜粋(返事))
+        for 端末 in 端末List:
+            if isinstance(端末, dict) and 端末.get("handle") == ハンドル:
+                生きているか = 端末.get("verdict") == "live" and 端末.get("writable") is True
+                return 端末の生死Kind.生きている if 生きているか else 端末の生死Kind.生きていない
+        return 端末の生死Kind.分からない
 
     def 送る文字(self, ハンドル: str, 文字: str, enterを押すか: bool) -> 操作の結果:
         返事 = self.走らせる(["terminal", "send", "--terminal", ハンドル, "--text", 文字, *(["--enter"] if enterを押すか else [])])

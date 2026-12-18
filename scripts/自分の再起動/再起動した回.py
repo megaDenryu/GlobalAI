@@ -54,7 +54,7 @@ class 再起動した回:
     進み具合の読めなかった行の数: int
     再開のモデル: 再開のモデル | None  # 再開のコマンドに付けた `--model` の値と取得元。依頼を作る前に終わったら None
 
-    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=7)
+    バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=8)
 
     def to中身(self) -> dict[str, object]:
         return {**self.バージョン.to中身(), "時刻": self.時刻.isoformat(timespec="seconds"), "セッション": self.セッション,
