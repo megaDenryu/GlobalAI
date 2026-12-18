@@ -64,6 +64,8 @@ class 画面Kind(Enum):
 
 
 画面KindList: tuple[画面Kind, ...] = tuple(画面Kind)
+終わる前の確認の画面KindList = (画面Kind.終わる前の確認で止めてよい作業だけ, 画面Kind.終わる前の確認でサブエージェントもある,
+                         画面Kind.終わる前の確認で知らない作業もある)  # `/exit` の終わる前の確認が開いている画面の3種類
 
 
 def 含むか(行: str, 文言: str) -> bool:
