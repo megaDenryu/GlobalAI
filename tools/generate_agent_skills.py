@@ -447,21 +447,14 @@ def document_path(item: Document) -> str:
     return f"{HOME_PREFIX}規約/{item.directory + '/' if item.directory else ''}{item.name}.md"
 
 
-def expand_reads(item: Document, registry: dict[str, Document]) -> list[tuple[ReadEntry, str]]:
-    """List the files to read: first the direct ones, then the ones that the direct ones name (with the naming document)."""
-    rows: list[tuple[ReadEntry, str]] = []
-    seen = {document_path(item)}
-    pending = [(entry, "") for entry in item.reads]
-    while pending:
-        entry, via = pending.pop(0)
-        if entry.path in seen:
-            continue
-        seen.add(entry.path)
-        rows.append((entry, via))
-        target = registry.get(entry.path)
-        if target is not None:
-            pending += [(sub, target.name) for sub in target.reads]
-    return rows
+def direct_reads(item: Document) -> list[ReadEntry]:
+    """List the files that the document itself names, once per path, in the order of its <reads>.
+    The files that those files name are not listed: each file has its own table, and the 検問 computes the closure from the canonical <reads>."""
+    rows: dict[str, ReadEntry] = {}
+    for entry in item.reads:
+        if entry.path != document_path(item):
+            rows.setdefault(entry.path, entry)
+    return list(rows.values())
 
 
 def required_reads(item: Document, registry: dict[str, Document]) -> list[ReadEntry]:
@@ -494,19 +487,19 @@ def required_read_rows(item: Document, registry: dict[str, Document]) -> list[Re
     return rows
 
 
-def render_reads_rows(rows: list[tuple[ReadEntry, str]]) -> list[str]:
-    lines = ["| ファイル | いつ読むか | 経由 |", "|---|---|---|"]
-    return lines + [f"| `{entry.path}` | {entry.when} | {via} |" for entry, via in rows]
+def render_reads_rows(rows: list[ReadEntry]) -> list[str]:
+    lines = ["| ファイル | いつ読むか |", "|---|---|"]
+    return lines + [f"| `{entry.path}` | {entry.when} |" for entry in rows]
 
 
 def render_reads_table(item: Document, registry: dict[str, Document]) -> str:
-    rows = expand_reads(item, registry)
+    rows = direct_reads(item)
     if not rows:
         return ""
     intro = (
         "この表は、正本のメタデータから生成器が作る。本文が読むよう指示するファイルは、すべてこの表にある。"
         "読む側は、「いつ読むか」の条件に当たったら、本文を読み進める前にそのファイルを読む。本文が節を指定していれば、その節を読む。"
-        "「経由」に名前がある行は、その名前のファイルが読むよう指示するファイルであり、経由元のファイルを読んだときにだけ読む。"
+        "読んだファイルが読むよう指示するファイルは、そのファイルの先頭の表にある。"
     )
     return "\n".join(["## 読むファイルの表", "", intro, "", *render_reads_rows(rows)]) + "\n\n"
 
@@ -650,7 +643,7 @@ def render_reading_table_index(rules: list[Rule], registry: dict[str, Document])
         "|---|---|---|",
     ]
     for rule in rules:
-        count = len(expand_reads(rule, registry))
+        count = len(direct_reads(rule))
         lines.append(f"| `{document_path(rule)}` | {rule.when_to_use} | {count} |")
     return "\n".join(lines) + "\n"
 
