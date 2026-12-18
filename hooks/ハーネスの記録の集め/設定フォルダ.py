@@ -9,7 +9,8 @@
   根拠(2026-12-12 に見た事実): cost-meter のプラグインの SubagentStart の hook(`process.env.CLAUDE_CONFIG_DIR` が無ければ `~/.claude` を使う)が、
   CLAUDE_CONFIG_DIR を `~/.claude-personal` にしたセッションで、`~/.claude-personal` の下のパスを返した。Claude Code から起こされる scripts と tools も同じく受け継ぐ
 - 受け取れなかったとき: `~/.claude` になる。Claude Code の外から起こす道具(タスクスケジューラが起こす定期の健康診断など)は、
-  起こす環境に CLAUDE_CONFIG_DIR が無ければ `~/.claude` を使う。設定フォルダを分ける PC では、起こす環境に CLAUDE_CONFIG_DIR を置く
+  起こす環境に CLAUDE_CONFIG_DIR が無ければ `~/.claude` を使う。設定フォルダを分ける PC では、起こす環境に CLAUDE_CONFIG_DIR を置く。
+  定期の健康診断は、起こす行の引数 `--設定フォルダ <パス>` で受け取り、入口の先頭で CLAUDE_CONFIG_DIR にする(登録の道具の `-設定フォルダ` が足す)
 - 前の置き場から移さない: 置き場が設定フォルダごとになったので、設定フォルダを分ける PC では、前に `~/.claude` の下へ書いた記録は読まれなくなる。
   移す処理は持たない(`~/.claude` に触れてはいけない PC があるため)
 - 呼び方: 遡る材料.py と同じく、このフォルダーを sys.path に足して `import 設定フォルダ` で読む
