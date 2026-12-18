@@ -1,4 +1,4 @@
-"""ログの行から、落ちた場所(パス・行・見出し)を取り出す読み方。ツールごとの読み方(rustc・rustfmt・cargo-test・tsc・eslint・conform)を持つ。
+"""ログの行から、落ちた場所(パス・行・見出し)を取り出す読み方。ツールごとの読み方(rustc・rustfmt・cargo-test・tsc・eslint・conform・graphite)を持つ。
 
 仕様
 - 目的: ツールが決まった形で出す行を正規表現で読み、落ちた場所を `場所` にする(人の文の意味の判定ではないので、LLM に任せない)。
@@ -131,6 +131,32 @@ def 読み方_eslint(行一覧: list[str], 始まり: int, 終わり: int, 段�
     return 結果
 
 
+def 読み方_graphite(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
+    """Graphite の `cargo graphite generate --check` の出力を読む。`対象パッケージ: パス` の行でパッケージを覚え、
+    `生成ファイルが古いか存在しません` の行に続く、パッケージからの相対パスの行を、パッケージのパスとつないで場所にする。
+    `始まり` と `終わり` は、読むログの行の範囲(1 から数える)"""
+    結果 = []
+    パッケージ = None
+    ファイルの行を読んでいる = False
+    for 番号 in range(始まり, 終わり + 1):
+        行 = 行一覧[番号 - 1]
+        対象 = re.match(r"^対象パッケージ: (.+?)\s*$", 行)
+        if 対象:
+            パッケージ, ファイルの行を読んでいる = 対象.group(1), False
+            continue
+        if 行.startswith("生成ファイルが古いか存在しません"):
+            ファイルの行を読んでいる = True
+            continue
+        if not ファイルの行を読んでいる:
+            continue
+        if not 行.strip() or 行.startswith("[xtask]"):
+            ファイルの行を読んでいる = False
+            continue
+        if パッケージ:
+            結果.append(場所(段階=段階, パス=パスをそろえる(パッケージ.rstrip("\\/") + "/" + 行.strip(), 前置き), 行=None, 見出し="生成物が宣言から生成し直した結果と一致しない", ログの行=番号))
+    return 結果
+
+
 # 設定の「段階の読み方」が選べる読み方の名前と関数。設定は、この表の名前だけを受け付ける
 読み方の表 = {
     "conform": 読み方_conform,
@@ -139,6 +165,7 @@ def 読み方_eslint(行一覧: list[str], 始まり: int, 終わり: int, 段�
     "cargo-test": 読み方_cargo_test,
     "tsc": 読み方_tsc,
     "eslint": 読み方_eslint,
+    "graphite": 読み方_graphite,
 }
 
 
