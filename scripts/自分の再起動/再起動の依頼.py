@@ -26,7 +26,7 @@ from 再開のモデル import 再開のモデル, parse再開のモデル
 
 出来事Kind = Literal["進め始めた", "進んだ", "道具がさばいた", "止まった", "再起動係がさばいた"]
 出来事KindList: tuple[出来事Kind, ...] = get_args(出来事Kind)
-バージョン = 形式のバージョン(リリース=0, 開発=6)
+バージョン = 形式のバージョン(リリース=0, 開発=7)
 
 列挙の型 = TypeVar("列挙の型", bound=Enum)
 
@@ -80,6 +80,9 @@ class 再起動の依頼:
 
     def to再開のコマンド(self) -> str:
         return " ".join(["claude", *self.再開の引数List])
+
+    def to手で戻す手順(self) -> str:
+        return f"メインセッションのペインで `{self.to再開のコマンド()}` を打ち、{self.再開の指示のファイル.as_posix()} の中身を入力する"
 
 
 @dataclass(frozen=True)
