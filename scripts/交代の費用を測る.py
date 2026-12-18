@@ -1,0 +1,237 @@
+"""交代した後任のサブエージェント(と前任)の会話の記録から、交代の費用を測り、GlobalAI issue #258 の表へ貼る1行と数の内訳を出す。
+
+仕様
+- 目的: 規約 `作業の進め方` の小節「体を交代させるか」は、交代させる者に、交代のたびに費用を計算させる。考え直しの量はまだ数回しか測っておらず、
+  係数が決まっていない。測り方を、どのセッションでも同じにするために残す道具である。測った行を #258 へ足すのは、この道具を走らせた者である(道具は書き込まない)
+- 入力: 後任の agentId(短い頭でよい)。あれば `--前任` に前任の agentId。会話の記録は
+  `<設定フォルダ>/projects/<作業フォルダの名>/<セッションの ID>/subagents/agent-<agentId>.jsonl` から探す。設定フォルダの既定は `~/.claude-personal`
+  (`--設定フォルダ` で変える)。見つからないか、頭が複数の記録に当たったときは、終了コード 2 で止まる
+- 数える単位: 応答とは、記録の行のうち、役割が assistant で usage を持つものである。Claude Code は1回の API 応答を内容ごとに複数行へ分けて書くため、
+  この数は実際の API 呼び出しの回数より多い。#258 の表は同じ数え方なので、数え方を変えない。文脈とは、その応答の
+  input_tokens + cache_read_input_tokens + cache_creation_input_tokens である
+- 区切り:
+  - 読み直しの終わり: 最初に型 `警察官` を起動した応答(検問に受かる前までを読み直しとする)
+  - 考え直しの終わり: 読み直しの終わりより後で、最初に仕事を前へ進めた応答。前へ進めたとは、型が警察官・秘書・参謀のどれでもない体を起動した(型の指定が無い起動も含む)か、
+    Bash で `git commit` を走らせたことである。早いほうをとる
+  - 考え直しの増えは、2つの応答の文脈の差であり、応答の回数は2つの応答の番号の差である
+- 区切りが外れる場面:
+  - 後任が最初に参謀長を起動する大佐: 参謀長は参謀と別の型なので、その起動で考え直しが終わる。参謀長の設計書を待つあいだが、
+    考え直しにも残りにも入る。大佐の後任は、考え直しの終わりを兵士や統合員の起動と見るなら、この道具の行へ手で注を付ける
+  - 検問を受けない後任(3層目の兵士など): 読み直しの終わりが無い。その旨を出し、考え直しは測れない(読み直しの終わりから数えるため)
+  - 後任がまだ前へ進めていない: 考え直しは測れない。後任の全体は、そこまでの値になる
+  - 警察官を起動した後に、警察官の返事を待つ応答が続く: 待つ応答も、読み直しの後(考え直しの側)に数える
+- 費用の見積もり(`--前任` を渡し、後任が前へ進めた後に限る。キャッシュの読み込みだけを数え、書き込みと出力の費用は数えない):
+  - 続けた場合 = 残りの応答の回数 × (前任が返したときの文脈 + 後任が前へ進めてから最後までの文脈の増え ÷ 2) × 単価。残りの応答の回数は、
+    後任の応答の回数から、考え直しの終わりの応答の番号を引いたものである。増えの半分を足すのは、残りの間に文脈が直線で育つと見るためである
+  - 交代した場合 = 後任の全応答の文脈の合計 × 単価(読み直しと考え直しと残りの全部)
+  - 単価は `--単価` で渡す(1回100万トークンあたりのドル。既定は Opus の 0.2)
+  - #258 の表の2件(A1・D)は、残りの応答の回数の数え方が異なる(D は最初のコミットから数えた128回。この道具は考え直しの終わりから数えるので133回)。
+    交代した場合の数も、表の金額と合わない(表の数式が残っていない)。この道具の数式が基準である
+- 出力(標準出力): 表へそのまま貼れる Markdown の1行(列は #258 の表と同じ。`--名前` を渡すと先頭の欄に使う)と、数の内訳。
+  読み直しと考え直しの割合(後任の費用に占める割合)は、書き込みと出力の費用を数えないので出さない
+- 終了コード: 0 は測れた。2 は記録が見つからない・頭が曖昧・読めない行が多い等で測れない。読めなかった行(JSON として読めない行)の件数は内訳に出す
+- 走らせ方: `PYTHONUTF8=1 PYTHONIOENCODING=utf-8 python scripts/交代の費用を測る.py <後任の agentId> [--前任 <agentId>] [--名前 <表の先頭の欄>] [--単価 0.2] [--設定フォルダ <パス>]`
+- 良いの物差し: #258 の表の行が、走らせた者によらず同じ値になること。測れない回が、外れた区切りの種類とともに残ること
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+from dataclasses import dataclass
+from pathlib import Path
+
+仕事を前へ進めたと数えない体の型 = ("警察官", "秘書", "参謀")
+既定の単価 = 0.2
+
+
+@dataclass(frozen=True)
+class 応答:
+    番号: int
+    文脈: int
+    起動した体の型List: tuple[str | None, ...]
+    コミットしたか: bool
+
+    def 警察官を起動したか(self) -> bool:
+        return "警察官" in self.起動した体の型List
+
+    def 仕事を前へ進めたか(self) -> bool:
+        体を起動したか = any(型 not in 仕事を前へ進めたと数えない体の型 for 型 in self.起動した体の型List)
+        return 体を起動したか or self.コミットしたか
+
+
+@dataclass(frozen=True)
+class 会話の記録:
+    応答List: tuple[応答, ...]
+    読めなかった行の件数: int
+
+    def 最後の文脈(self) -> int:
+        return self.応答List[-1].文脈 if self.応答List else 0
+
+
+@dataclass(frozen=True)
+class 区切り:
+    読み直しの終わり: 応答 | None
+    考え直しの終わり: 応答 | None
+
+
+class 測れないError(Exception):
+    pass
+
+
+def 辞書か(値: object) -> dict[str, object] | None:
+    return 値 if isinstance(値, dict) else None
+
+
+def parse内容(内容: object) -> tuple[tuple[str | None, ...], bool]:
+    """tool_use の内容から、起動した体の型(指定が無ければ None)の並びと、git commit を走らせたかを取る。"""
+    型List: list[str | None] = []
+    コミットしたか = False
+    if not isinstance(内容, list):
+        return (), False
+    for 部分 in 内容:
+        部分の辞書 = 辞書か(部分)
+        if 部分の辞書 is None or 部分の辞書.get("type") != "tool_use":
+            continue
+        入力 = 辞書か(部分の辞書.get("input")) or {}
+        if 部分の辞書.get("name") == "Agent":
+            型 = 入力.get("subagent_type")
+            型List.append(型 if isinstance(型, str) else None)
+        if 部分の辞書.get("name") == "Bash":
+            コマンド = 入力.get("command")
+            コミットしたか = コミットしたか or (isinstance(コマンド, str) and "git commit" in コマンド)
+    return tuple(型List), コミットしたか
+
+
+def parse行(行: str, 番号: int) -> 応答 | None:
+    """assistant で usage を持つ行だけを応答にする。それ以外の行は None。JSON として読めない行は例外にする。"""
+    外側 = 辞書か(json.loads(行))
+    メッセージ = 辞書か(外側.get("message")) if 外側 is not None else None
+    if メッセージ is None or メッセージ.get("role") != "assistant":
+        return None
+    使用量 = 辞書か(メッセージ.get("usage"))
+    if 使用量 is None:
+        return None
+    文脈 = sum(値 for 鍵 in ("input_tokens", "cache_read_input_tokens", "cache_creation_input_tokens")
+               if isinstance(値 := 使用量.get(鍵, 0), int))
+    型List, コミットしたか = parse内容(メッセージ.get("content"))
+    return 応答(番号=番号, 文脈=文脈, 起動した体の型List=型List, コミットしたか=コミットしたか)
+
+
+def read会話の記録(パス: Path) -> 会話の記録:
+    応答List: list[応答] = []
+    読めなかった行 = 0
+    with パス.open(encoding="utf-8") as ファイル:
+        for 行 in ファイル:
+            try:
+                結果 = parse行(行, len(応答List) + 1)
+            except json.JSONDecodeError:
+                読めなかった行 += 1
+                continue
+            if 結果 is not None:
+                応答List.append(結果)
+    return 会話の記録(応答List=tuple(応答List), 読めなかった行の件数=読めなかった行)
+
+
+def find会話の記録のパス(設定フォルダ: Path, agentIdの頭: str) -> Path:
+    候補List = sorted((設定フォルダ / "projects").glob(f"*/*/subagents/agent-{agentIdの頭}*.jsonl"))
+    if not 候補List:
+        raise 測れないError(f"agentId の頭 {agentIdの頭} の記録が {設定フォルダ}/projects の下に無い")
+    if len(候補List) > 1:
+        raise 測れないError(f"agentId の頭 {agentIdの頭} が複数の記録に当たる: " + ", ".join(str(候補) for 候補 in 候補List))
+    return 候補List[0]
+
+
+def calc区切り(記録: 会話の記録) -> 区切り:
+    読み直しの終わり = next((応答 for 応答 in 記録.応答List if 応答.警察官を起動したか()), None)
+    if 読み直しの終わり is None:
+        return 区切り(読み直しの終わり=None, 考え直しの終わり=None)
+    考え直しの終わり = next((応答 for 応答 in 記録.応答List
+                      if 応答.番号 >= 読み直しの終わり.番号 and 応答.仕事を前へ進めたか()), None)
+    return 区切り(読み直しの終わり=読み直しの終わり, 考え直しの終わり=考え直しの終わり)
+
+
+def 万(トークン数: int) -> str:
+    return f"{トークン数 / 10000:.1f}万"
+
+
+def 読み直しの欄(区切り: 区切り) -> str:
+    if 区切り.読み直しの終わり is None:
+        return "測れない(警察官を起動していない)"
+    return f"文脈 約{万(区切り.読み直しの終わり.文脈)}・応答{区切り.読み直しの終わり.番号}回"
+
+
+def 考え直しの欄(区切り: 区切り) -> str:
+    if 区切り.読み直しの終わり is None or 区切り.考え直しの終わり is None:
+        return "測れない(最初に前へ進めた応答が無い)"
+    終わり, 始め = 区切り.考え直しの終わり, 区切り.読み直しの終わり
+    return f"+約{万(終わり.文脈 - 始め.文脈)}・応答{終わり.番号 - 始め.番号}回"
+
+
+def 表の1行(名前: str, 前任の文脈: int | None, 後任: 会話の記録, 区切り: 区切り) -> str:
+    前任の欄 = "(前任を渡していない)" if 前任の文脈 is None else f"約{万(前任の文脈)}"
+    全体 = f"応答{len(後任.応答List)}回・最後の文脈 約{万(後任.最後の文脈())}"
+    return f"| {名前} | {前任の欄} | {読み直しの欄(区切り)} | {考え直しの欄(区切り)} | {全体} |"
+
+
+def calc費用の見積もり(前任の文脈: int, 後任: 会話の記録, 区切り: 区切り, 単価: float) -> tuple[int, float, float] | None:
+    """残りの応答の回数・続けた場合のドル・交代した場合のドルを返す。後任がまだ前へ進めていなければ None。"""
+    if 区切り.考え直しの終わり is None:
+        return None
+    残り回数 = len(後任.応答List) - 区切り.考え直しの終わり.番号
+    残りの増え = 後任.最後の文脈() - 区切り.考え直しの終わり.文脈
+    続けた = 残り回数 * (前任の文脈 + 残りの増え / 2) * 単価 / 1_000_000
+    交代した = sum(応答.文脈 for 応答 in 後任.応答List) * 単価 / 1_000_000
+    return 残り回数, 続けた, 交代した
+
+
+def print内訳(前任: 会話の記録 | None, 後任: 会話の記録, 区切り: 区切り, 単価: float) -> None:
+    print("\n内訳")
+    print(f"- 後任の応答 {len(後任.応答List)}回・最後の文脈 {後任.最後の文脈()}・読めなかった行 {後任.読めなかった行の件数}件")
+    if 区切り.読み直しの終わり is not None:
+        print(f"- 読み直しの終わり: 応答{区切り.読み直しの終わり.番号}回目(文脈 {区切り.読み直しの終わり.文脈})")
+    if 区切り.考え直しの終わり is not None:
+        終わり = 区切り.考え直しの終わり
+        理由 = "コミット" if 終わり.コミットしたか else "体の起動" + str(終わり.起動した体の型List)
+        print(f"- 考え直しの終わり: 応答{終わり.番号}回目(文脈 {終わり.文脈}。{理由})")
+    if 前任 is None:
+        return
+    前任の文脈 = 前任.最後の文脈()
+    print(f"- 前任の最後の文脈 {前任の文脈}・応答{len(前任.応答List)}回・読めなかった行 {前任.読めなかった行の件数}件")
+    見積もり = calc費用の見積もり(前任の文脈, 後任, 区切り, 単価)
+    if 見積もり is None:
+        print("- 費用の見積もり: 後任がまだ前へ進めていないので出せない")
+        return
+    残り回数, 続けた, 交代した = 見積もり
+    print(f"- キャッシュの読み込みの見積もり(単価 {単価}ドル/100万): 残りの応答 {残り回数}回。"
+          f"続けた場合 約${続けた:.1f}・交代した場合 約${交代した:.1f}・差 約${続けた - 交代した:+.1f}(正なら交代のほうが安い)")
+
+
+def try_parse引数(引数List: list[str]) -> argparse.Namespace:
+    パーサー = argparse.ArgumentParser(description="交代した後任(と前任)の会話の記録から交代の費用を測る")
+    パーサー.add_argument("後任", help="後任の agentId(短い頭でよい)")
+    パーサー.add_argument("--前任", help="前任の agentId(短い頭でよい)")
+    パーサー.add_argument("--名前", help="表の先頭の欄(既定は後任の agentId の頭)")
+    パーサー.add_argument("--単価", type=float, default=既定の単価, help="100万トークンあたりのドル")
+    パーサー.add_argument("--設定フォルダ", type=Path, default=Path.home() / ".claude-personal")
+    return パーサー.parse_args(引数List)
+
+
+def main(引数List: list[str]) -> int:
+    引数 = try_parse引数(引数List)
+    try:
+        後任 = read会話の記録(find会話の記録のパス(引数.設定フォルダ, 引数.後任))
+        前任 = None if 引数.前任 is None else read会話の記録(find会話の記録のパス(引数.設定フォルダ, 引数.前任))
+    except 測れないError as 失敗:
+        print(f"測れない: {失敗}", file=sys.stderr)
+        return 2
+    区切り = calc区切り(後任)
+    前任の文脈 = None if 前任 is None else 前任.最後の文脈()
+    print(表の1行(引数.名前 or 引数.後任, 前任の文脈, 後任, 区切り))
+    print内訳(前任, 後任, 区切り, 引数.単価)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
