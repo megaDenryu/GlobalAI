@@ -42,7 +42,6 @@
 import copy
 import io
 import json
-import re
 import subprocess
 import sys
 import tomllib
@@ -56,6 +55,7 @@ import 検問の件数
 import 置き場の外の候補
 import 読む量の測り
 import 遡る材料
+from クリアの合図の登録 import calcクリアの登録の抜け, クリアの合図のhook
 from issueへの書き込み import (
     PCの印, calc続けるコメント, findまたは作るissue, parseコメントの位置, read開いた自動のissueList,
     write集計コメント, 伏せる, 表の欄, 開いたissue, 開いているか,
@@ -71,7 +71,6 @@ from 道具の置き場の出た回 import 古いファイルを消す as 古い
 本文を貼る長さ = 3000
 コメントの数の道具 = Path(__file__).resolve().parents[2] / "scripts" / "コメントの数を数える.py"
 コメントの数を数える上限の秒 = 300
-クリアの合図のhook = "hooks/自分のコンパクション/合図の入口.py"
 登録すべき_hook = ["hooks/非推奨語の検査/入口.py", "hooks/非推奨語の検査/コードの入口.py",
                   "hooks/ハーネスの変更の知らせ/入口.py", "hooks/ハーネスの記録の集め/入口.py", "hooks/道具の置き場の知らせ/入口.py",
                   "hooks/hookの失敗の知らせ/入口.py",
@@ -130,45 +129,6 @@ def 登録すべき_hookList(設定フォルダ: Path) -> list[str]:
     if VMの設定フォルダか(設定フォルダ):
         return [h for h in 登録すべき_hook if not h.startswith(VMで登録しなくてよい_hook接頭辞)]
     return 登録すべき_hook
-
-
-def clearに合うmatcherか(値: object) -> bool:
-    if 値 in (None, "", "*"):
-        return True
-    if not isinstance(値, str):
-        return False
-    try:
-        return re.fullmatch(値, "clear") is not None
-    except re.error:
-        return False
-
-
-def クリアの合図が登録されているか(項目: object) -> bool:
-    """1つのイベントについて clear を受け取る合図の入口が登録されているかを見る"""
-    if not isinstance(項目, list):
-        return False
-    for 組 in 項目:
-        if not isinstance(組, dict) or not clearに合うmatcherか(組.get("matcher")):
-            continue
-        hookList = 組.get("hooks")
-        if not isinstance(hookList, list):
-            continue
-        for hook in hookList:
-            if isinstance(hook, dict) and hook.get("type") == "command":
-                コマンド = hook.get("command")
-                if isinstance(コマンド, str) and クリアの合図のhook in コマンド.replace("\\", "/"):
-                    return True
-    return False
-
-
-def calcクリアの登録の抜け(設定の本文: str) -> list[str]:
-    try:
-        設定: object = json.loads(設定の本文)
-    except ValueError:
-        設定 = None  # 読めない設定は、登録を確認できなかったものとして数える
-    hookの設定 = 設定.get("hooks") if isinstance(設定, dict) else None
-    return [f"{イベント}(clear) の {クリアの合図のhook}" for イベント in ("SessionStart", "SessionEnd")
-            if not クリアの合図が登録されているか(hookの設定.get(イベント) if isinstance(hookの設定, dict) else None)]
 
 
 def 登録の抜けを書く(状態: dict, 書き込まない: bool) -> None:
