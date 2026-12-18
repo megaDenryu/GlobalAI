@@ -26,7 +26,8 @@ from 再開のモデル import 再開のモデル, parse再開のモデル
 
 出来事Kind = Literal["進め始めた", "進んだ", "道具がさばいた", "止まった", "再起動係がさばいた"]
 出来事KindList: tuple[出来事Kind, ...] = get_args(出来事Kind)
-バージョン = 形式のバージョン(リリース=0, 開発=7)
+バージョン = 形式のバージョン(リリース=0, 開発=8)
+短い再開の指示 = "再起動した。この会話の続きから、作業を続ける。"  # 再開の指示のファイルを省いたときに、再開した Claude Code へ送る文
 
 列挙の型 = TypeVar("列挙の型", bound=Enum)
 
@@ -54,7 +55,7 @@ class 再起動の依頼:
     claudeのプロセス: int  # メインセッションの Claude Code の PID。これが無くなったら終わったと見なす
     作業場所: str  # 端末のアプリの作業場所(Orca のワークスペース)。再起動係のタブをここに開く
     再開の引数List: list[str]  # シェルで `claude` の後ろに付ける引数
-    再開の指示のファイル: Path
+    再開の指示のファイル: Path | None  # 省いたときは、短い再開の指示を送る(同じ会話に戻るので、会話に残っていることは書かなくてよい)
     時刻: datetime  # UTC。依頼を書いた時刻。この後の Stop の合図を、メインセッションの応答の終わりとして待つ
     試しか: bool  # 道具を試すための回か。真なら、打ち切っても声を出さず、結果の履歴の要約に数えない
     起動の引数List: list[str] | None  # メインセッションの Claude Code の起動の引数(記録のため)。読めなかったら None(理由は入口の出力に出す)
@@ -65,7 +66,7 @@ class 再起動の依頼:
 
     def to中身(self) -> dict[str, object]:
         return {"セッション": self.セッション, "ハンドル": self.ハンドル, "claudeのプロセス": self.claudeのプロセス, "作業場所": self.作業場所,
-                "再開の引数List": self.再開の引数List, "再開の指示のファイル": str(self.再開の指示のファイル), "時刻": self.時刻.isoformat(),
+                "再開の引数List": self.再開の引数List, "再開の指示のファイル": None if self.再開の指示のファイル is None else str(self.再開の指示のファイル), "時刻": self.時刻.isoformat(),
                 "試しか": self.試しか, "起動の引数List": self.起動の引数List, "入口のプロセス": self.入口のプロセス,
                 "再開のモデル": self.再開のモデル.モデル, "モデルの取得元": self.再開のモデル.取得元}
 
@@ -73,7 +74,8 @@ class 再起動の依頼:
     def parse中身(cls, 中身: dict[str, object]) -> "再起動の依頼":
         return cls(セッション=欄(中身, "セッション", str), ハンドル=欄(中身, "ハンドル", str), claudeのプロセス=欄(中身, "claudeのプロセス", int),
                    作業場所=欄(中身, "作業場所", str), 再開の引数List=parse文字のList(中身.get("再開の引数List"), "再開の引数List"),
-                   再開の指示のファイル=Path(欄(中身, "再開の指示のファイル", str)), 時刻=時刻の欄(中身, "時刻"),
+                   再開の指示のファイル=None if 中身.get("再開の指示のファイル") is None else Path(欄(中身, "再開の指示のファイル", str)),
+                   時刻=時刻の欄(中身, "時刻"),
                    試しか=真偽の欄(中身, "試しか"), 起動の引数List=None if 中身.get("起動の引数List") is None else parse文字のList(中身.get("起動の引数List"), "起動の引数List"),
                    入口のプロセス=None if 中身.get("入口のプロセス") is None else 欄(中身, "入口のプロセス", int),
                    再開のモデル=parse再開のモデル(中身))
@@ -81,8 +83,12 @@ class 再起動の依頼:
     def to再開のコマンド(self) -> str:
         return " ".join(["claude", *self.再開の引数List])
 
+    def to再開の指示の文(self) -> str:
+        return 短い再開の指示 if self.再開の指示のファイル is None else self.再開の指示のファイル.read_text(encoding="utf-8")
+
     def to手で戻す手順(self) -> str:
-        return f"メインセッションのペインで `{self.to再開のコマンド()}` を打ち、{self.再開の指示のファイル.as_posix()} の中身を入力する"
+        入力 = f"「{短い再開の指示}」" if self.再開の指示のファイル is None else f"{self.再開の指示のファイル.as_posix()} の中身"
+        return f"メインセッションのペインで `{self.to再開のコマンド()}` を打ち、{入力}を入力する"
 
 
 @dataclass(frozen=True)
