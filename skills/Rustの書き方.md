@@ -278,7 +278,7 @@ Cargo は `tests/` の直下の `.rs` ファイル1つを、独立した実行�
 
 `unsafe` を書いてよいクレートを、リポジトリの CLAUDE.md で限る。ほかのクレートは `#![forbid(unsafe_code)]` を持ち、削除しない。外部の生のハンドルを公開の API に出さず、公開する型は安全な型にする。すべての `unsafe` ブロックの直前に `// 安全性:` の注釈で、そのブロックが健全である根拠(誰がどの不変条件を保証しているか)を書く。根拠を書けない unsafe は設計が誤っている。
 
-コメントのタグは、`~/.claude/規約/コード/分割とコメント.md` の「コメント」の9つ(`@rejected`・`@external`・`@coupled`・`@safety`・`@see`・`@contract`・`@proof`・`@purpose`・`@explain`)である。unsafe の安全性の根拠には `@safety` を付ける。
+コメントのタグは、`~/.claude/規約/コード/分割とコメント.md` の「コメント」の一覧(今は`@rejected`・`@external`・`@coupled`・`@safety`・`@see`・`@contract`・`@proof`・`@purpose`・`@explain` の9つ)にある。unsafe の安全性の根拠には `@safety` を付ける。
 
 ### 10.2 panic とエラー
 
