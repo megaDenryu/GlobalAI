@@ -22,7 +22,9 @@
 ## Claude とのやり取り
 
 - **基本は常駐の双方向ストリーミングでつなぐ**: 素の `claude -p "指示"` のような 1 回きりの呼び出しは使わない。薄いブリッジ `{GlobalAI}/scripts/claude_bridge.py` で常駐させ、出力を間引いて監視しつつ、プレーンテキスト(1 行)でいつでも追加指示・介入を送れるようにする。
-  - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ>`(再開時は `--resume <ID>`、スマホ連携時は `--remote-control`、生ログが必要なら `--raw-log <パス>`)
+  - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ>`(再開時は `--resume <ID>`、モデル/強さは `--model` / `--effort`、スマホ連携時は `--remote-control`、階層ツリーのファイル出力は `--tree-file <パス>`、生ログが必要なら `--raw-log <パス>`)
+  - モデルと effort: 基本は `--model` / `--effort` を付けず既定(`~/.claude/settings.json`)で起動し、明確に軽い単発作業だけ `--model sonnet --effort medium` に下げる。
+  - 配下の階層・役割・model/effort は `Agent` の起動(`spawn`)・完了(`done`)で自動追跡される。`/tree` を送ると現在のツリーがその場で表示される。
   - 直接コマンドを組み立てる場合、`--output-format stream-json` を `--print` と併用するには **`--verbose` が必須**。stdin は `{"type":"user","message":{"role":"user","content":"..."}}` を 1 行ずつ UTF-8 で送る。
   - 起動時に出力される `[init] session_id=...` を控え、オーナーから求められたらすぐに伝えられるようにする(`~/.gemini/config/active-modes/<会話ID>.json` にも反映)。
   - 終了するときは `/quit` を送る。
