@@ -1,30 +1,37 @@
 """Claude Code を --output-format stream-json で常駐起動し、仲介役(Gemini)が監視・介入するための薄いブリッジ。
 
 使い方:
-  python scripts/claude_bridge.py --cwd <作業ディレクトリ> [--resume <ID>] [--model <名前>] [--effort <段階>] [--name <名前>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--agents-dir <パス>]
+  python scripts/claude_bridge.py --cwd <作業ディレクトリ> [--resume <ID>] [--model <名前>] [--effort <段階>] [--name <名前>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--agents-dir <パス>] [--ui] [--ui-port 7950] [--no-open]
 
 - stdin にプレーンテキストを 1 行送ると、stream-json の user メッセージに包んで Claude へ送る
 - 先頭が '{' で type キーを持つ JSON 行はそのまま Claude へ渡す
-- '/tree' で現在追跡中のエージェント階層(役・model・effort・状態)を表示する
-- '/quit' または EOF で Claude を綺麗に終了し、最後の session_id を出して終える
+- '/tree' で現在追跡中のエージェント階層(役・model・effort・ctx・状態)を表示する
+- '/quit' または EOF(または Web UI の終了ボタン)で Claude を綺麗に終了し、最後の session_id を出して終える
+- --ui を付けると http://127.0.0.1:7950(固定)でツリー・チャット状況・介入 UI を提供する
 - stdout(および --log)には stream_event 等を間引いた要約だけを出す(--raw-log 指定時は生 NDJSON も保存)
 """
 from __future__ import annotations
 
 import argparse
 import json
+import os
+import queue
 import re
 import subprocess
 import sys
 import threading
 import time
+import webbrowser
 import xml.etree.ElementTree as ET
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, IO
 
+from claude_bridge_server import BridgeEventBus, DEFAULT_UI_HOST, DEFAULT_UI_PORT, start_ui_server
+
 TOOL_SUMMARY_LIMIT = 140
 THINKING_SUMMARY_LIMIT = 240
+MAX_MESSAGES_PER_NODE = 200
 EFFORT_CHOICES = ("low", "medium", "high", "xhigh", "max")
 
 
@@ -47,6 +54,7 @@ class AgentNode:
     finished_at: float | None = None
     ctx_tokens: int | None = None
     ctx_limit: int | None = None
+    messages: list[dict[str, Any]] = field(default_factory=list)
 
 
 def parse_frontmatter_agent(text: str) -> tuple[str, AgentDefaults] | None:
@@ -207,6 +215,8 @@ class AgentTracker:
         requested_effort: str | None,
         tree_file: str | None,
         model_windows: dict[str, int] | None = None,
+        cwd: str = "",
+        bus: BridgeEventBus | None = None,
     ) -> None:
         self._lock = threading.Lock()
         self._defaults = defaults
@@ -216,16 +226,58 @@ class AgentTracker:
         self._root_session_id = ""
         self._root_model = "?"
         self._root_effort = requested_effort or "default"
+        self._root_cwd = cwd
         self._root_ctx_tokens: int | None = None
         self._root_ctx_limit: int | None = None
+        self._root_cost_usd = 0.0
+        self._root_started_at = time.time()
+        self._root_ended_at: float | None = None
+        self._root_alive = True
+        self._root_messages: list[dict[str, Any]] = []
         self._tree_path = Path(tree_file) if tree_file else None
+        self._bus = bus
 
-    def on_init(self, session_id: str, model: str) -> None:
+    def _notify(self) -> None:
+        if self._bus is not None:
+            self._bus.notify()
+
+    def _append_message(self, node_id: str | None, role: str, text: str, now: float) -> None:
+        entry = {"role": role, "text": text, "ts": now}
+        with self._lock:
+            if node_id and node_id in self._nodes:
+                buf = self._nodes[node_id].messages
+            else:
+                buf = self._root_messages
+            buf.append(entry)
+            if len(buf) > MAX_MESSAGES_PER_NODE:
+                del buf[: len(buf) - MAX_MESSAGES_PER_NODE]
+        self._notify()
+
+    def record_message(self, node_id: str | None, role: str, text: str, now: float) -> None:
+        if text.strip():
+            self._append_message(node_id, role, text, now)
+
+    def on_init(self, session_id: str, model: str, cwd: str = "") -> None:
         with self._lock:
             self._root_session_id = session_id
             self._root_model = model
+            if cwd:
+                self._root_cwd = cwd
             self._root_ctx_limit = resolve_context_limit(model, self._model_windows)
         self._flush_tree()
+        self._notify()
+
+    def on_cost(self, cost_usd: float) -> None:
+        with self._lock:
+            self._root_cost_usd = cost_usd
+        self._notify()
+
+    def on_exit(self, now: float) -> None:
+        with self._lock:
+            self._root_alive = False
+            self._root_ended_at = now
+        self._flush_tree()
+        self._notify()
 
     def on_usage(self, parent_id: str | None, ctx_tokens: int) -> None:
         changed = False
@@ -240,10 +292,22 @@ class AgentTracker:
                 changed = True
         if changed:
             self._flush_tree()
+            self._notify()
 
     def root_ctx_text(self) -> str:
         with self._lock:
             return format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
+
+    def format_intervention(self, target: str, text: str) -> tuple[str, str | None]:
+        """Return (payload_text_for_claude, node_id_for_local_history)."""
+        if target == "main":
+            return text, None
+        with self._lock:
+            node = self._nodes.get(target)
+            if node is None:
+                return text, None
+            label = f"{node.subagent_type} id={node.tool_use_id[:8]}"
+            return f"[介入先: {label}] {text}", node.tool_use_id
 
     def on_spawn(self, tool_use_id: str, parent_id: str | None, tool_input: dict[str, Any], now: float) -> str | None:
         with self._lock:
@@ -274,7 +338,11 @@ class AgentTracker:
             parent_label = self._nodes[parent_id].subagent_type if parent_id and parent_id in self._nodes else "main"
             desc_part = f' "{description}"' if description else ""
             line = f"[spawn] {parent_label} -> {subagent_type} ({model} / {effort}){desc_part} id={tool_use_id[:8]}"
+            prompt_text = tool_input.get("prompt")
+            if isinstance(prompt_text, str) and prompt_text.strip():
+                node.messages.append({"role": "system", "text": f"[命令] {prompt_text.strip()}", "ts": now})
         self._flush_tree()
+        self._notify()
         return line
 
     def on_done(self, tool_use_id: str, is_error: bool, now: float) -> str | None:
@@ -289,8 +357,52 @@ class AgentTracker:
             ctx_text = f" {ctx_part}" if ctx_part else ""
             desc_part = f' "{node.description}"' if node.description else ""
             line = f"[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part}{ctx_text} ({elapsed}) id={tool_use_id[:8]}"
+            node.messages.append({"role": "result", "text": line, "ts": now})
         self._flush_tree()
+        self._notify()
         return line
+
+    def snapshot(self) -> dict[str, Any]:
+        with self._lock:
+            nodes = [
+                {
+                    "id": self._nodes[nid].tool_use_id,
+                    "parent_id": self._nodes[nid].parent_id,
+                    "subagent_type": self._nodes[nid].subagent_type,
+                    "model": self._nodes[nid].model,
+                    "effort": self._nodes[nid].effort,
+                    "description": self._nodes[nid].description,
+                    "status": self._nodes[nid].status,
+                    "started_at": self._nodes[nid].started_at,
+                    "finished_at": self._nodes[nid].finished_at,
+                    "ctx_tokens": self._nodes[nid].ctx_tokens,
+                    "ctx_limit": self._nodes[nid].ctx_limit,
+                    "message_count": len(self._nodes[nid].messages),
+                }
+                for nid in self._order
+            ]
+            return {
+                "main": {
+                    "session_id": self._root_session_id,
+                    "model": self._root_model,
+                    "effort": self._root_effort,
+                    "cwd": self._root_cwd,
+                    "ctx_tokens": self._root_ctx_tokens,
+                    "ctx_limit": self._root_ctx_limit,
+                    "cost_usd": self._root_cost_usd,
+                    "started_at": self._root_started_at,
+                    "ended_at": self._root_ended_at,
+                    "alive": self._root_alive,
+                    "message_count": len(self._root_messages),
+                },
+                "nodes": nodes,
+            }
+
+    def get_messages(self, node_id: str) -> list[dict[str, Any]]:
+        with self._lock:
+            if node_id == "main" or node_id not in self._nodes:
+                return list(self._root_messages)
+            return list(self._nodes[node_id].messages)
 
     def render_tree(self, now: float | None = None) -> str:
         ts = time.time() if now is None else now
@@ -412,11 +524,15 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
         if subtype == "init" and isinstance(session_id, str) and session_id not in seen_sessions:
             seen_sessions.add(session_id)
             model = str(event.get("model", "?"))
-            cwd = event.get("cwd", "?")
-            tracker.on_init(session_id, model)
-            return [f"[init] session_id={session_id} model={model} cwd={cwd}"]
+            cwd = str(event.get("cwd", ""))
+            tracker.on_init(session_id, model, cwd)
+            summary = f"[init] session_id={session_id} model={model} cwd={cwd or '?'}"
+            tracker.record_message(None, "system", summary, now)
+            return [summary]
         if subtype in ("error", "warning"):
-            return [f"[system:{subtype}] {truncate(json.dumps(event, ensure_ascii=False), 300)}"]
+            summary = f"[system:{subtype}] {truncate(json.dumps(event, ensure_ascii=False), 300)}"
+            tracker.record_message(None, "system", summary, now)
+            return [summary]
         return []
     if event_type == "assistant":
         parent = event.get("parent_tool_use_id")
@@ -439,6 +555,7 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
             if btype == "text":
                 text = block.get("text")
                 if isinstance(text, str) and text.strip():
+                    tracker.record_message(parent_id, "assistant", text, now)
                     lines.append(f"{prefix} {text}")
             elif btype == "tool_use":
                 if block.get("name") == "Agent":
@@ -447,21 +564,23 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
                     if isinstance(tool_use_id, str) and isinstance(tool_input, dict):
                         spawn_line = tracker.on_spawn(tool_use_id, parent_id, tool_input, now)
                         if spawn_line is not None:
+                            tracker.record_message(parent_id, "tool", spawn_line, now)
                             lines.append(spawn_line)
                         continue
-                lines.append(f"{prefix} {summarize_tool_use(block)}")
+                tool_summary = summarize_tool_use(block)
+                tracker.record_message(parent_id, "tool", tool_summary, now)
+                lines.append(f"{prefix} {tool_summary}")
             elif btype == "thinking":
                 thinking = block.get("thinking")
                 if isinstance(thinking, str) and thinking.strip():
-                    lines.append(f"{prefix} [thinking] {truncate(thinking, THINKING_SUMMARY_LIMIT)}")
+                    trimmed = truncate(thinking, THINKING_SUMMARY_LIMIT)
+                    tracker.record_message(parent_id, "thinking", trimmed, now)
+                    lines.append(f"{prefix} [thinking] {trimmed}")
         return lines
     if event_type == "user":
         message = event.get("message")
         if not isinstance(message, dict):
             return []
-        ctx_tokens = extract_context_tokens(message)
-        if ctx_tokens is not None:
-            tracker.on_usage(parent_id, ctx_tokens)
         content = message.get("content")
         if not isinstance(content, list):
             return []
@@ -479,7 +598,10 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
         stop = event.get("stop_reason", "?")
         session_id = event.get("session_id", "?")
         cost = event.get("total_cost_usd")
-        cost_text = f" cost=${cost:.4f}" if isinstance(cost, (int, float)) else ""
+        cost_text = ""
+        if isinstance(cost, (int, float)) and not isinstance(cost, bool):
+            tracker.on_cost(float(cost))
+            cost_text = f" cost=${cost:.4f}"
         ctx_part = tracker.root_ctx_text()
         ctx_text = f" {ctx_part}" if ctx_part else ""
         summary = f"[result] subtype={subtype} stop_reason={stop} session_id={session_id}{ctx_text}{cost_text}"
@@ -487,9 +609,12 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
             err = event.get("result") or event.get("error")
             if isinstance(err, str) and err.strip():
                 summary += f" detail={truncate(err, 240)}"
+        tracker.record_message(None, "result", summary, now)
         return [summary]
     if event_type == "error":
-        return [f"[error] {truncate(json.dumps(event, ensure_ascii=False), 300)}"]
+        summary = f"[error] {truncate(json.dumps(event, ensure_ascii=False), 300)}"
+        tracker.record_message(None, "system", summary, now)
+        return [summary]
     return []
 
 
@@ -520,11 +645,15 @@ def run_bridge(args: argparse.Namespace) -> int:
     log_file = open_log(args.log)
     raw_file = open_log(args.raw_log)
     writer = Writer(log_file)
+    bus = BridgeEventBus()
     seen_sessions: set[str] = set()
     last_session_id = args.resume or ""
-    tracker = AgentTracker(load_agent_defaults(args.agents_dir), args.effort, args.tree_file)
-    cmd = build_command(args)
+    tracker = AgentTracker(load_agent_defaults(args.agents_dir), args.effort, args.tree_file, cwd=args.cwd, bus=bus)
+    stdin_lock = threading.Lock()
+    quit_event = threading.Event()
+    ui_server = None
 
+    cmd = build_command(args)
     try:
         proc = subprocess.Popen(
             cmd,
@@ -540,6 +669,45 @@ def run_bridge(args: argparse.Namespace) -> int:
         if raw_file is not None:
             raw_file.close()
         return 2
+
+    def send_to_claude(target: str, text: str) -> tuple[bool, str]:
+        if proc.poll() is not None or proc.stdin is None:
+            return False, "claude process is not running"
+        payload_text, hist_node = tracker.format_intervention(target, text)
+        encoded = encode_input_line(payload_text)
+        if encoded is None:
+            return False, "empty message"
+        with stdin_lock:
+            try:
+                proc.stdin.write(encoded)
+                proc.stdin.flush()
+            except OSError as error:
+                return False, str(error)
+        now = time.time()
+        tracker.record_message(None, "user", payload_text, now)
+        if hist_node is not None:
+            tracker.record_message(hist_node, "user", f"(メイン経由で介入) {text}", now)
+        writer.emit(f"[send] {payload_text}")
+        return True, "sent"
+
+    if args.ui:
+        try:
+            ui_server, _ = start_ui_server(
+                args.ui_port,
+                bus,
+                tracker.snapshot,
+                tracker.get_messages,
+                send_to_claude,
+                quit_event.set,
+            )
+        except OSError as error:
+            writer.emit(f"[exit] failed to start UI on {DEFAULT_UI_HOST}:{args.ui_port}: {error}")
+            quit_event.set()
+        else:
+            url = f"http://{DEFAULT_UI_HOST}:{args.ui_port}/"
+            writer.emit(f"[ui] {url}")
+            if not args.no_open:
+                webbrowser.open(url)
 
     def pump_stdout() -> None:
         nonlocal last_session_id
@@ -569,41 +737,65 @@ def run_bridge(args: argparse.Namespace) -> int:
         for raw_bytes in proc.stderr:
             line = raw_bytes.decode("utf-8", errors="replace").strip()
             if line:
-                writer.emit(f"[stderr] {truncate(line, 300)}")
+                msg = f"[stderr] {truncate(line, 300)}"
+                tracker.record_message(None, "system", msg, time.time())
+                writer.emit(msg)
+
+    input_queue: queue.Queue[str | None] = queue.Queue()
+
+    def pump_stdin() -> None:
+        # BufferedReader のロックを握ったまま終了すると Windows で _enter_buffered_busy が起きるため os.read を使う
+        fd = sys.stdin.fileno()
+        buf = b""
+        while not quit_event.is_set():
+            try:
+                chunk = os.read(fd, 4096)
+            except OSError:
+                input_queue.put(None)
+                return
+            if not chunk:
+                if buf:
+                    input_queue.put(buf.decode("utf-8", errors="replace").strip())
+                input_queue.put(None)
+                return
+            buf += chunk
+            while b"\n" in buf:
+                line, buf = buf.split(b"\n", 1)
+                input_queue.put(line.decode("utf-8", errors="replace").strip())
 
     t_out = threading.Thread(target=pump_stdout, daemon=True)
     t_err = threading.Thread(target=pump_stderr, daemon=True)
+    t_in = threading.Thread(target=pump_stdin, daemon=True)
     t_out.start()
     t_err.start()
+    t_in.start()
 
     try:
-        assert proc.stdin is not None
-        while proc.poll() is None:
-            raw_in = sys.stdin.buffer.readline()
-            if not raw_in:
-                break
-            text = raw_in.decode("utf-8", errors="replace").strip()
-            if text == "/quit":
+        while proc.poll() is None and not quit_event.is_set():
+            try:
+                text = input_queue.get(timeout=0.1)
+            except queue.Empty:
+                continue
+            if text is None or text == "/quit":
                 break
             if text == "/tree":
                 writer.emit(tracker.render_tree())
                 continue
-            encoded = encode_input_line(text)
-            if encoded is None:
-                continue
-            try:
-                proc.stdin.write(encoded)
-                proc.stdin.flush()
-            except OSError:
-                break
+            if text:
+                ok, detail = send_to_claude("main", text)
+                if not ok:
+                    writer.emit(f"[send:error] {detail}")
+                    break
     except KeyboardInterrupt:
         pass
     finally:
+        quit_event.set()
         if proc.stdin is not None:
-            try:
-                proc.stdin.close()
-            except OSError:
-                pass
+            with stdin_lock:
+                try:
+                    proc.stdin.close()
+                except OSError:
+                    pass
         deadline = time.time() + 5.0
         while proc.poll() is None and time.time() < deadline:
             time.sleep(0.1)
@@ -615,6 +807,10 @@ def run_bridge(args: argparse.Namespace) -> int:
                 proc.kill()
         t_out.join(timeout=2.0)
         t_err.join(timeout=1.0)
+        tracker.on_exit(time.time())
+        if ui_server is not None:
+            ui_server.shutdown()
+            ui_server.server_close()
         writer.emit(f"[exit] rc={proc.returncode} session_id={last_session_id or '?'}")
         if log_file is not None:
             log_file.close()
@@ -636,6 +832,9 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--raw-log", help="生 NDJSON ログの追記先パス")
     parser.add_argument("--tree-file", help="エージェント階層ツリーを都度書き出すパス")
     parser.add_argument("--agents-dir", help="エージェント定義の既定 model/effort を読むフォルダ(省略時は GlobalAI/agents と ~/.claude/agents)")
+    parser.add_argument("--ui", action="store_true", help=f"Web UI(http://{DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}/)を同時起動する")
+    parser.add_argument("--ui-port", type=int, default=DEFAULT_UI_PORT, help=f"Web UI の固定ポート(既定: {DEFAULT_UI_PORT})")
+    parser.add_argument("--no-open", action="store_true", help="--ui 起動時にブラウザを自動で開かない")
     parser.add_argument("--safe-mode", action="store_true", help="検証用: Claude 側のカスタマイズを無効化")
     parser.add_argument("--no-session-persistence", action="store_true", help="検証用: セッションを保存しない")
     return parser.parse_args()

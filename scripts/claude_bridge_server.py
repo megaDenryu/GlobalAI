@@ -1,0 +1,210 @@
+"""claude_bridge.py の Web UI 用 HTTP/SSE サーバー(標準ライブラリのみ・127.0.0.1 固定)。
+
+- ポートは既定 7950 固定(使用中なら隣へずらさず起動を失敗させる。スキル port-ledger)
+- GET  /                     -> scripts/claude_bridge_ui.html
+- GET  /api/state            -> メインと全配下エージェントのツリー状態
+- GET  /api/messages?node=ID -> 指定ノード(既定 main)のチャット履歴
+- GET  /api/events?after=N   -> SSE で状態・メッセージ変化をリアルタイム配信
+- POST /api/send             -> {"target": "main" | "<id>", "text": "..."} を Claude へ送信
+- POST /api/quit             -> ブリッジの終了を要求
+"""
+from __future__ import annotations
+
+import json
+import threading
+import time
+from http import HTTPStatus
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from typing import Any, Callable
+from urllib.parse import parse_qs, urlparse
+
+DEFAULT_UI_HOST = "127.0.0.1"
+DEFAULT_UI_PORT = 7950
+UI_HTML_PATH = Path(__file__).resolve().with_name("claude_bridge_ui.html")
+
+
+class BridgeEventBus:
+    """状態更新やメッセージ追加を SSE クライアントへ知らせる軽量カウンタ。"""
+
+    def __init__(self) -> None:
+        self._cond = threading.Condition()
+        self._seq = 0
+
+    @property
+    def seq(self) -> int:
+        with self._cond:
+            return self._seq
+
+    def notify(self) -> int:
+        with self._cond:
+            self._seq += 1
+            self._cond.notify_all()
+            return self._seq
+
+    def wait_next(self, after: int, timeout: float) -> int:
+        with self._cond:
+            if self._seq <= after:
+                self._cond.wait(timeout=timeout)
+            return self._seq
+
+
+class StrictHTTPServer(ThreadingHTTPServer):
+    daemon_threads = True
+    allow_reuse_address = False
+
+    def __init__(
+        self,
+        server_address: tuple[str, int],
+        handler_cls: type[BaseHTTPRequestHandler],
+        bus: BridgeEventBus,
+        get_state: Callable[[], dict[str, Any]],
+        get_messages: Callable[[str], list[dict[str, Any]]],
+        send_message: Callable[[str, str], tuple[bool, str]],
+        request_quit: Callable[[], None],
+    ) -> None:
+        self.bus = bus
+        self.get_state = get_state
+        self.get_messages = get_messages
+        self.send_message = send_message
+        self.request_quit = request_quit
+        super().__init__(server_address, handler_cls)
+
+
+def make_handler() -> type[BaseHTTPRequestHandler]:
+    class BridgeUIHandler(BaseHTTPRequestHandler):
+        protocol_version = "HTTP/1.1"
+
+        def log_message(self, format: str, *args: Any) -> None:
+            return
+
+        def _server(self) -> StrictHTTPServer:
+            assert isinstance(self.server, StrictHTTPServer)
+            return self.server
+
+        def _send_bytes(self, status: HTTPStatus, content_type: str, body: bytes) -> None:
+            self.send_response(status)
+            self.send_header("Content-Type", content_type)
+            self.send_header("Content-Length", str(len(body)))
+            self.send_header("Cache-Control", "no-store")
+            self.end_headers()
+            self.wfile.write(body)
+
+        def _send_json(self, status: HTTPStatus, payload: dict[str, Any]) -> None:
+            body = json.dumps(payload, ensure_ascii=False).encode("utf-8")
+            self._send_bytes(status, "application/json; charset=utf-8", body)
+
+        def _read_json_body(self) -> dict[str, Any] | None:
+            raw_len = self.headers.get("Content-Length", "0")
+            try:
+                length = int(raw_len)
+            except ValueError:
+                return None
+            if length < 0 or length > 1_000_000:
+                return None
+            raw = self.rfile.read(length) if length > 0 else b"{}"
+            try:
+                data = json.loads(raw.decode("utf-8"))
+            except (UnicodeDecodeError, json.JSONDecodeError):
+                return None
+            return data if isinstance(data, dict) else None
+
+        def do_GET(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path in ("/", "/index.html"):
+                try:
+                    html = UI_HTML_PATH.read_bytes()
+                except OSError as error:
+                    self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(error)})
+                    return
+                self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html)
+                return
+            if parsed.path == "/api/state":
+                srv = self._server()
+                state = srv.get_state()
+                state["seq"] = srv.bus.seq
+                self._send_json(HTTPStatus.OK, state)
+                return
+            if parsed.path == "/api/messages":
+                qs = parse_qs(parsed.query)
+                node_id = qs.get("node", ["main"])[0] or "main"
+                msgs = self._server().get_messages(node_id)
+                self._send_json(HTTPStatus.OK, {"node": node_id, "messages": msgs, "seq": self._server().bus.seq})
+                return
+            if parsed.path == "/api/events":
+                self._serve_sse(parsed.query)
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not found"})
+
+        def _serve_sse(self, query: str) -> None:
+            qs = parse_qs(query)
+            try:
+                after = int(qs.get("after", ["0"])[0])
+            except ValueError:
+                after = 0
+            self.send_response(HTTPStatus.OK)
+            self.send_header("Content-Type", "text/event-stream; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Connection", "keep-alive")
+            self.end_headers()
+            bus = self._server().bus
+            last = after
+            try:
+                while True:
+                    current = bus.wait_next(last, timeout=15.0)
+                    if current != last:
+                        last = current
+                        chunk = f"data: {json.dumps({'seq': last})}\n\n".encode("utf-8")
+                    else:
+                        chunk = b": ping\n\n"
+                    self.wfile.write(chunk)
+                    self.wfile.flush()
+            except (BrokenPipeError, ConnectionResetError, OSError):
+                return
+
+        def do_POST(self) -> None:
+            parsed = urlparse(self.path)
+            if parsed.path == "/api/send":
+                body = self._read_json_body()
+                if body is None:
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid json"})
+                    return
+                target = body.get("target", "main")
+                text = body.get("text", "")
+                if not isinstance(target, str) or not isinstance(text, str) or not text.strip():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "target and non-empty text required"})
+                    return
+                ok, detail = self._server().send_message(target.strip() or "main", text.strip())
+                status = HTTPStatus.OK if ok else HTTPStatus.CONFLICT
+                self._send_json(status, {"ok": ok, "detail": detail})
+                return
+            if parsed.path == "/api/quit":
+                self._server().request_quit()
+                self._send_json(HTTPStatus.OK, {"ok": True, "ts": time.time()})
+                return
+            self._send_json(HTTPStatus.NOT_FOUND, {"ok": False, "error": "not found"})
+
+    return BridgeUIHandler
+
+
+def start_ui_server(
+    port: int,
+    bus: BridgeEventBus,
+    get_state: Callable[[], dict[str, Any]],
+    get_messages: Callable[[str], list[dict[str, Any]]],
+    send_message: Callable[[str, str], tuple[bool, str]],
+    request_quit: Callable[[], None],
+) -> tuple[StrictHTTPServer, threading.Thread]:
+    """127.0.0.1:<port> で待ち受け開始する。ポートが使用中なら OSError をそのまま送出する。"""
+    server = StrictHTTPServer(
+        (DEFAULT_UI_HOST, port),
+        make_handler(),
+        bus,
+        get_state,
+        get_messages,
+        send_message,
+        request_quit,
+    )
+    thread = threading.Thread(target=server.serve_forever, daemon=True)
+    thread.start()
+    return server, thread
