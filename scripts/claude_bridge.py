@@ -5,7 +5,7 @@
 
 - stdin にプレーンテキストを 1 行送ると、stream-json の user メッセージに包んで Claude へ送る
 - stdin から送った行のうち、先頭が '{' で type キーを持つ JSON 行はそのまま Claude へ渡す(Web UI から送った本文は必ず user メッセージに包む)
-- '/tree' で現在追跡中のエージェント階層(役・model・effort・ctx・状態)を表示する
+- '/tree' で現在追跡中のエージェント階層(役・model・effort・ctx・キャッシュ残り時間 TTL・状態)を表示する
 - '/quit'・Web UI の終了ボタン・Claude の終了で、Claude を綺麗に終了し、最後の session_id を出して終える。
   stdin の EOF でも終えるが、--ui のときは EOF で終えず、UI の終了ボタンか Claude の終了を待つ(stdin の無い起動でも UI だけで操作できるようにするため)
 - --ui を付けると http://127.0.0.1:7950(固定。台帳 skills/ポート台帳.md)でツリー・チャット状況・介入 UI を提供する
@@ -196,18 +196,22 @@ def extract_context_tokens(message: dict[str, Any]) -> int | None:
 
 
 def extract_cache_signal(message: dict[str, Any]) -> tuple[int | None, str | None, bool]:
-    """Return (ttl_sec, ttl_label, cache_hit) from assistant message.usage."""
+    """Return (ttl_sec, ttl_label, cache_hit) from assistant message.usage.
+    When both 5m and 1h creation tokens appear, prefer 5m because it expires sooner.
+    """
     usage = message.get("usage")
     if not isinstance(usage, dict):
         return None, None, False
     creation = usage.get("cache_creation")
     if isinstance(creation, dict):
-        h1 = creation.get("ephemeral_1h_input_tokens")
-        if isinstance(h1, int) and not isinstance(h1, bool) and h1 > 0:
-            return 3600, "1h", True
         m5 = creation.get("ephemeral_5m_input_tokens")
-        if isinstance(m5, int) and not isinstance(m5, bool) and m5 > 0:
+        h1 = creation.get("ephemeral_1h_input_tokens")
+        has_m5 = isinstance(m5, int) and not isinstance(m5, bool) and m5 > 0
+        has_h1 = isinstance(h1, int) and not isinstance(h1, bool) and h1 > 0
+        if has_m5:
             return 300, "5m", True
+        if has_h1:
+            return 3600, "1h", True
     read_tokens = usage.get("cache_read_input_tokens")
     if isinstance(read_tokens, int) and not isinstance(read_tokens, bool) and read_tokens > 0:
         return None, None, True
@@ -235,17 +239,22 @@ def format_ctx(tokens: int | None, limit: int | None) -> str:
     return f"ctx={format_tokens(tokens)}"
 
 
-def format_cache_ttl(expires_at: float | None, ttl_label: str | None, now: float) -> str:
+def format_cache_ttl(expires_at: float | None, ttl_label: str | None, now: float, include_clock: bool = False) -> str:
     if expires_at is None:
         return ""
     remaining = max(0, int(expires_at - now))
     label = ttl_label or "?"
-    if remaining >= 600:
-        return f"TTL={remaining // 60}m({label})"
-    minutes, secs = divmod(remaining, 60)
-    if minutes > 0:
-        return f"TTL={minutes}m{secs:02d}s({label})"
-    return f"TTL={secs}s({label})"
+    if remaining == 0:
+        base = f"TTL=期限切れ({label})"
+    elif remaining > 600:
+        base = f"TTL={remaining // 60}m({label})"
+    else:
+        minutes, secs = divmod(remaining, 60)
+        base = f"TTL={minutes}m{secs:02d}s({label})" if minutes > 0 else f"TTL={secs}s({label})"
+    if include_clock and remaining > 0:
+        clock = time.strftime("%H:%M:%S", time.localtime(expires_at))
+        return f"{base}@{clock}"
+    return base
 
 
 def format_elapsed(start: float, end: float | None, now: float) -> str:
@@ -267,6 +276,7 @@ class AgentTracker:
         bus: BridgeEventBus | None = None,
     ) -> None:
         self._lock = threading.Lock()
+        self._flush_lock = threading.Lock()
         self._defaults = defaults
         self._model_windows = load_model_windows() if model_windows is None else model_windows
         self._nodes: dict[str, AgentNode] = {}
@@ -342,31 +352,48 @@ class AgentTracker:
         ts = time.time() if now is None else now
         changed = False
         with self._lock:
-            if parent_id and parent_id in self._nodes:
-                node = self._nodes[parent_id]
+            if parent_id is not None:
+                node = self._nodes.get(parent_id)
+                if node is None:
+                    # 未追跡のサブエージェントの使用量でメインの ctx・TTL を上書きしない
+                    return
                 if ctx_tokens is not None and node.ctx_tokens != ctx_tokens:
                     node.ctx_tokens = ctx_tokens
                     changed = True
                 if cache_ttl_sec is not None:
-                    node.cache_ttl_sec = cache_ttl_sec
-                    node.cache_ttl_label = cache_ttl_label
-                    node.cache_expires_at = ts + cache_ttl_sec
-                    changed = True
+                    new_exp = ts + cache_ttl_sec
+                    if node.cache_ttl_sec != cache_ttl_sec or node.cache_ttl_label != cache_ttl_label:
+                        node.cache_ttl_sec = cache_ttl_sec
+                        node.cache_ttl_label = cache_ttl_label
+                        node.cache_expires_at = new_exp
+                        changed = True
+                    elif node.cache_expires_at is None or new_exp > node.cache_expires_at + 1.0:
+                        node.cache_expires_at = new_exp
+                        changed = True
                 elif cache_hit and node.cache_ttl_sec is not None:
-                    node.cache_expires_at = ts + node.cache_ttl_sec
-                    changed = True
+                    new_exp = ts + node.cache_ttl_sec
+                    if node.cache_expires_at is None or new_exp > node.cache_expires_at + 1.0:
+                        node.cache_expires_at = new_exp
+                        changed = True
             else:
                 if ctx_tokens is not None and self._root_ctx_tokens != ctx_tokens:
                     self._root_ctx_tokens = ctx_tokens
                     changed = True
                 if cache_ttl_sec is not None:
-                    self._root_cache_ttl_sec = cache_ttl_sec
-                    self._root_cache_ttl_label = cache_ttl_label
-                    self._root_cache_expires_at = ts + cache_ttl_sec
-                    changed = True
+                    new_exp = ts + cache_ttl_sec
+                    if self._root_cache_ttl_sec != cache_ttl_sec or self._root_cache_ttl_label != cache_ttl_label:
+                        self._root_cache_ttl_sec = cache_ttl_sec
+                        self._root_cache_ttl_label = cache_ttl_label
+                        self._root_cache_expires_at = new_exp
+                        changed = True
+                    elif self._root_cache_expires_at is None or new_exp > self._root_cache_expires_at + 1.0:
+                        self._root_cache_expires_at = new_exp
+                        changed = True
                 elif cache_hit and self._root_cache_ttl_sec is not None:
-                    self._root_cache_expires_at = ts + self._root_cache_ttl_sec
-                    changed = True
+                    new_exp = ts + self._root_cache_ttl_sec
+                    if self._root_cache_expires_at is None or new_exp > self._root_cache_expires_at + 1.0:
+                        self._root_cache_expires_at = new_exp
+                        changed = True
         if changed:
             self._flush_tree()
             self._notify()
@@ -487,14 +514,14 @@ class AgentTracker:
                 return list(self._root_messages)
             return list(self._nodes[node_id].messages)
 
-    def render_tree(self, now: float | None = None) -> str:
+    def render_tree(self, now: float | None = None, include_clock: bool = False) -> str:
         ts = time.time() if now is None else now
         with self._lock:
             header = f"[main] {self._root_model} / {self._root_effort}"
             root_ctx = format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
             if root_ctx:
                 header += f" {root_ctx}"
-            root_ttl = format_cache_ttl(self._root_cache_expires_at, self._root_cache_ttl_label, ts)
+            root_ttl = format_cache_ttl(self._root_cache_expires_at, self._root_cache_ttl_label, ts, include_clock=include_clock)
             if root_ttl:
                 header += f" {root_ttl}"
             if self._root_session_id:
@@ -515,7 +542,7 @@ class AgentTracker:
                     elapsed = format_elapsed(node.started_at, node.finished_at, ts)
                     ctx_part = format_ctx(node.ctx_tokens, node.ctx_limit)
                     ctx_text = f" {ctx_part}" if ctx_part else ""
-                    ttl_part = format_cache_ttl(node.cache_expires_at, node.cache_ttl_label, ts)
+                    ttl_part = format_cache_ttl(node.cache_expires_at, node.cache_ttl_label, ts, include_clock=include_clock) if node.status == "running" else ""
                     ttl_text = f" {ttl_part}" if ttl_part else ""
                     desc_part = f' "{node.description}"' if node.description else ""
                     lines.append(f"{prefix}{connector}[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part}{ctx_text}{ttl_text} {elapsed}")
@@ -527,14 +554,15 @@ class AgentTracker:
     def _flush_tree(self) -> None:
         if self._tree_path is None:
             return
-        try:
-            self._tree_path.parent.mkdir(parents=True, exist_ok=True)
-            text = self.render_tree() + "\n"
-            tmp = self._tree_path.with_name(self._tree_path.name + ".tmp")
-            tmp.write_text(text, encoding="utf-8", newline="\n")
-            tmp.replace(self._tree_path)
-        except OSError:
-            return
+        with self._flush_lock:
+            try:
+                self._tree_path.parent.mkdir(parents=True, exist_ok=True)
+                text = self.render_tree(include_clock=True) + "\n"
+                tmp = self._tree_path.with_name(self._tree_path.name + ".tmp")
+                tmp.write_text(text, encoding="utf-8", newline="\n")
+                tmp.replace(self._tree_path)
+            except OSError:
+                return
 
 
 def build_command(args: argparse.Namespace, claude_exe: str) -> list[str]:

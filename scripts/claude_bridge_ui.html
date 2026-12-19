@@ -25,8 +25,8 @@
     --rail: #2f3a4f;
     --tick: #4b5d7e;
     --text: #e8ecf4;
-    --text-dim: #9aa3b8;
-    --text-faint: #6c758a;
+    --text-dim: #a0a9be;
+    --text-faint: #8e98ad;
     --accent: #68a4ff;
     --accent-soft: rgba(104, 164, 255, 0.14);
     --green: #3fd69a;
@@ -36,7 +36,7 @@
     --red: #ff6b6b;
     --red-soft: rgba(255, 107, 107, 0.12);
     --cyan: #5ed0e0;
-    --violet: #b694ff;
+    --violet: #c9b8f5;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     --sans: "Segoe UI", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
     --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
@@ -169,11 +169,6 @@
     color: var(--text-dim);
     font-weight: 500;
   }
-  .hdr-divider {
-    width: 1px;
-    height: 18px;
-    background: var(--line);
-  }
   .btn-stop {
     font-family: inherit;
     font-size: 12px;
@@ -259,9 +254,6 @@
     width: 11px;
     height: 1px;
     background: var(--rail);
-  }
-  .tree-children > .tree-group:last-child {
-    position: relative;
   }
 
   .node {
@@ -375,7 +367,7 @@
     white-space: nowrap;
   }
   .tag.effort-high { color: var(--amber); border-color: rgba(242, 189, 78, 0.35); }
-  .tag.effort-xhigh, .tag.effort-max { color: var(--red); border-color: rgba(255, 107, 107, 0.35); }
+  .tag.effort-xhigh { color: var(--red); border-color: rgba(255, 107, 107, 0.35); }
   .node-desc {
     color: var(--text-dim);
     font-size: 11px;
@@ -457,6 +449,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    flex-wrap: wrap;
   }
   #chat-title {
     font-size: 13.5px;
@@ -469,6 +462,7 @@
   /* セグメント風の表示切替(状態が形・記号・件数で見える) */
   .filters {
     display: inline-flex;
+    flex-wrap: wrap;
     background: var(--bg-well);
     border: 1px solid var(--line);
     border-radius: 5px;
@@ -568,7 +562,7 @@
     padding: 8px 12px;
     font-size: 12px;
     line-height: 1.55;
-    color: #c9b8f5;
+    color: var(--violet);
     background: #151220;
     border-color: #2c2444;
     border-left: 2px dashed rgba(182, 148, 255, 0.55);
@@ -643,12 +637,14 @@
     cursor: pointer;
     box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
     opacity: 0;
+    visibility: hidden;
     pointer-events: none;
     transform: translateY(6px);
-    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease), visibility 180ms var(--ease);
   }
   .scroll-latest.show {
     opacity: 1;
+    visibility: visible;
     pointer-events: auto;
     transform: translateY(0);
   }
@@ -673,6 +669,7 @@
     align-items: center;
     justify-content: space-between;
     gap: 10px;
+    flex-wrap: wrap;
     font-size: 11.5px;
     color: var(--text-dim);
   }
@@ -681,6 +678,7 @@
     align-items: center;
     gap: 8px;
     min-width: 0;
+    flex-wrap: wrap;
   }
   .target-pill {
     font-family: var(--mono);
@@ -712,7 +710,8 @@
   #send-status {
     font-family: var(--mono);
     font-size: 11px;
-    white-space: nowrap;
+    white-space: normal;
+    word-break: break-word;
   }
   #send-status.ok { color: var(--green); }
   #send-status.err { color: var(--red); }
@@ -736,8 +735,19 @@
     transition: border-color 140ms var(--ease);
   }
   textarea:focus {
-    outline: none;
+    outline: 2px solid transparent;
     border-color: var(--accent);
+  }
+  textarea:disabled {
+    opacity: 0.6;
+  }
+  .node:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .session-btn:disabled {
+    opacity: 0.45;
+    cursor: default;
   }
   .composer.routed textarea:focus {
     border-color: var(--amber);
@@ -774,7 +784,6 @@
       justify-content: flex-start;
       gap: 12px;
     }
-    .hdr-divider { display: none; }
     main {
       grid-template-columns: 1fr;
       grid-template-rows: 230px 1fr;
@@ -790,8 +799,8 @@
 <header>
   <div class="hdr-identity">
     <span id="hdr-project" class="project-name" title="作業ディレクトリ">接続待ち</span>
-    <span id="hdr-conn" class="conn-badge"><span class="pulse-dot"></span><span>接続中</span></span>
-    <button id="hdr-session" class="session-btn" type="button" title="クリックしてセッションIDをコピー">-</button>
+    <span id="hdr-conn" class="conn-badge"><span class="pulse-dot"></span><span>接続待ち</span></span>
+    <button id="hdr-session" class="session-btn" type="button" disabled title="クリックしてセッションIDをコピー">-</button>
   </div>
   <div class="hdr-metrics">
     <div class="metric">
@@ -819,7 +828,7 @@
       <span class="pane-label">エージェント階層</span>
       <span id="node-count" class="count-chip">0</span>
     </div>
-    <div id="tree"></div>
+    <div id="tree" role="tree" aria-label="エージェント一覧"></div>
   </section>
   <section class="chat-pane" aria-label="会話履歴と介入">
     <div class="chat-header">
@@ -868,8 +877,15 @@ const state = {
   seq: -1,
   filters: { assistant: true, tool: true, thinking: true, result: true },
   lastRenderedNode: null,
+  lastTreeKey: "",
+  lastMsgKey: "",
+  lastConnKey: "",
+  connError: null, // null | "disconnected" | "auth_expired"
   sending: false,
   statusTimer: null,
+  sse: null,
+  sseTimer: null,
+  sseDelayMs: 2000,
 };
 
 const ROLE_LABELS = {
@@ -932,14 +948,20 @@ function ctxText(tokens, limit) {
   return `ctx ${fmtTokens(tokens)}`;
 }
 
-function cacheMeta(expiresAt, ttlLabel) {
+function cacheMeta(expiresAt, ttlLabel, ttlSec) {
   if (expiresAt == null) return { text: "TTL -", cls: "" };
   const rem = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
   const label = ttlLabel || "?";
+  const baseSec = (typeof ttlSec === "number" && ttlSec > 0) ? ttlSec : (label === "1h" ? 3600 : 300);
+  const warnAt = Math.min(600, Math.floor(baseSec * 0.4));
+  const hotAt = Math.min(120, Math.floor(baseSec * 0.1));
   if (rem === 0) return { text: `✕ 期限切れ(${label})`, cls: "ttl-hot" };
-  if (rem <= 120) return { text: `⚠ ${Math.floor(rem / 60)}m${String(rem % 60).padStart(2, "0")}s(${label})`, cls: "ttl-hot" };
-  if (rem <= 600) return { text: `⚠ ${Math.floor(rem / 60)}m${String(rem % 60).padStart(2, "0")}s(${label})`, cls: "ttl-warn" };
-  return { text: `⏱ ${Math.floor(rem / 60)}m(${label})`, cls: "ttl-ok" };
+  const timeStr = rem > 600
+    ? `${Math.floor(rem / 60)}m(${label})`
+    : (rem >= 60 ? `${Math.floor(rem / 60)}m${String(rem % 60).padStart(2, "0")}s(${label})` : `${rem}s(${label})`);
+  if (rem <= hotAt) return { text: `▲ ${timeStr}`, cls: "ttl-hot" };
+  if (rem <= warnAt) return { text: `⚠ ${timeStr}`, cls: "ttl-warn" };
+  return { text: `⏱ ${timeStr}`, cls: "ttl-ok" };
 }
 
 function makeEl(tag, className, text) {
@@ -955,10 +977,50 @@ function applyStatusChip(el, status) {
   el.textContent = `${meta.symbol} ${meta.label}`;
 }
 
-function applyTtlBadge(el, expiresAt, ttlLabel) {
-  const meta = cacheMeta(expiresAt, ttlLabel);
+function applyTtlBadge(el, expiresAt, ttlLabel, ttlSec) {
+  const meta = cacheMeta(expiresAt, ttlLabel, ttlSec);
   el.className = meta.cls ? `ttl-badge ${meta.cls}` : "ttl-badge";
   el.textContent = meta.text;
+}
+
+function showNodeTtl(isRoot, status, expiresAt) {
+  return expiresAt != null && (isRoot || status === "running");
+}
+
+function httpErrorText(status, fallback) {
+  if (status === 403) return "認証切れです。ページを再読み込みしてください";
+  if (status === 400) return `入力形式が不正です(${fallback || "400"})`;
+  if (status >= 500) return `サーバーエラーです(HTTP ${status})`;
+  return fallback ? `HTTP ${status}: ${fallback}` : `HTTP ${status}`;
+}
+
+function renderConnBadge() {
+  const conn = document.getElementById("hdr-conn");
+  let cls = "conn-badge";
+  let label = "接続待ち";
+  if (state.connError === "auth_expired") {
+    cls = "conn-badge dead";
+    label = "認証切れ";
+  } else if (state.connError === "disconnected") {
+    cls = "conn-badge dead";
+    label = "接続断";
+  } else if (state.snapshot) {
+    if (state.snapshot.main.alive) {
+      cls = "conn-badge live";
+      label = "接続中";
+    } else {
+      cls = "conn-badge dead";
+      label = "停止";
+    }
+  }
+  const key = `${cls}|${label}`;
+  if (key === state.lastConnKey) return;
+  state.lastConnKey = key;
+  conn.className = cls;
+  conn.replaceChildren(
+    makeEl("span", "pulse-dot"),
+    makeEl("span", "", label),
+  );
 }
 
 function setSendStatus(text, kind) {
@@ -980,26 +1042,79 @@ function renderHeader(snap) {
   proj.textContent = pathBasename(m.cwd);
   proj.title = m.cwd || "作業ディレクトリ不明";
 
-  const conn = document.getElementById("hdr-conn");
-  conn.className = m.alive ? "conn-badge live" : "conn-badge dead";
-  conn.replaceChildren(
-    makeEl("span", "pulse-dot"),
-    makeEl("span", "", m.alive ? "接続中" : "停止"),
-  );
+  renderConnBadge();
 
   const sessBtn = document.getElementById("hdr-session");
+  sessBtn.disabled = !m.session_id;
   sessBtn.textContent = m.session_id ? `#${m.session_id.slice(0, 8)}` : "-";
   sessBtn.title = m.session_id ? `クリックでコピー: ${m.session_id}` : "セッションID未確定";
 
   document.getElementById("hdr-model").textContent = `${m.model} / ${m.effort}`;
   document.getElementById("hdr-ctx").textContent = ctxText(m.ctx_tokens, m.ctx_limit);
-  applyTtlBadge(document.getElementById("hdr-cache"), m.cache_expires_at, m.cache_ttl_label);
+  applyTtlBadge(document.getElementById("hdr-cache"), m.cache_expires_at, m.cache_ttl_label, m.cache_ttl_sec);
   document.getElementById("hdr-cost").textContent = `$${(m.cost_usd || 0).toFixed(4)}`;
   document.getElementById("node-count").textContent = `${1 + snap.nodes.length}`;
 }
 
-function renderTree(snap) {
+function treeStructKey(snap) {
+  const m = snap.main;
+  const parts = [
+    state.selected,
+    m.model, m.effort, m.alive ? 1 : 0, m.ctx_tokens, m.ctx_limit,
+    m.cache_ttl_sec, m.cache_expires_at != null ? 1 : 0, m.message_count,
+  ];
+  for (const n of snap.nodes) {
+    parts.push(
+      n.id, n.parent_id, n.subagent_type, n.model, n.effort, n.status,
+      n.description, n.ctx_tokens, n.ctx_limit, n.cache_ttl_sec,
+      n.cache_expires_at != null ? 1 : 0, n.message_count,
+    );
+  }
+  return parts.join("\x1f");
+}
+
+function updateLiveTimers(snap) {
+  const m = snap.main;
+  applyTtlBadge(document.getElementById("hdr-cache"), m.cache_expires_at, m.cache_ttl_label, m.cache_ttl_sec);
+  const byId = new Map();
+  byId.set("main", {
+    isRoot: true, status: m.alive ? "running" : "stopped",
+    started_at: m.started_at, finished_at: m.alive ? null : m.ended_at,
+    cache_expires_at: m.cache_expires_at, cache_ttl_label: m.cache_ttl_label, cache_ttl_sec: m.cache_ttl_sec,
+  });
+  for (const n of snap.nodes) {
+    byId.set(n.id, { isRoot: false, ...n });
+  }
+  for (const el of document.querySelectorAll("[data-ttl-for]")) {
+    const info = byId.get(el.getAttribute("data-ttl-for"));
+    if (info && showNodeTtl(info.isRoot, info.status, info.cache_expires_at)) {
+      applyTtlBadge(el, info.cache_expires_at, info.cache_ttl_label, info.cache_ttl_sec);
+    }
+  }
+  for (const el of document.querySelectorAll("[data-elapsed-for]")) {
+    const info = byId.get(el.getAttribute("data-elapsed-for"));
+    if (info) el.textContent = fmtElapsed(info.started_at, info.finished_at);
+  }
+  const sel = getSelectedInfo(snap);
+  const chatCache = document.getElementById("chat-cache");
+  if (showNodeTtl(sel.id === "main", sel.status, sel.cache_expires_at)) {
+    chatCache.hidden = false;
+    applyTtlBadge(chatCache, sel.cache_expires_at, sel.cache_ttl_label, sel.cache_ttl_sec);
+  } else {
+    chatCache.hidden = true;
+  }
+}
+
+function renderTree(snap, forceRebuild = false) {
+  const nextKey = treeStructKey(snap);
+  if (!forceRebuild && nextKey === state.lastTreeKey) {
+    updateLiveTimers(snap);
+    return;
+  }
+  state.lastTreeKey = nextKey;
   const tree = document.getElementById("tree");
+  const prevScroll = tree.scrollTop;
+  const activeId = document.activeElement?.getAttribute?.("data-node-id") || null;
   tree.innerHTML = "";
   const byId = new Map(snap.nodes.map((n) => [n.id, n]));
   const children = new Map();
@@ -1009,17 +1124,30 @@ function renderTree(snap) {
     children.get(key).push(n);
   }
 
+  function selectNode(nodeId) {
+    state.selected = nodeId;
+    renderTree(state.snapshot, true);
+    renderChatHeader(state.snapshot);
+    loadMessages(true);
+  }
+
   function buildGroup(node, isRoot) {
     const group = makeEl("div", "tree-group");
+    const isSelected = node.id === state.selected;
     const card = makeEl(
       "div",
-      `node ${isRoot ? "root-node" : ""} status-${node.status}${node.id === state.selected ? " selected" : ""}`,
+      `node ${isRoot ? "root-node" : ""} status-${node.status}${isSelected ? " selected" : ""}`,
     );
-    card.addEventListener("click", () => {
-      state.selected = node.id;
-      renderTree(state.snapshot);
-      renderChatHeader(state.snapshot);
-      loadMessages(true);
+    card.setAttribute("role", "treeitem");
+    card.setAttribute("tabindex", "0");
+    card.setAttribute("aria-selected", String(isSelected));
+    card.setAttribute("data-node-id", node.id);
+    card.addEventListener("click", () => selectNode(node.id));
+    card.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" || e.key === " ") {
+        e.preventDefault();
+        selectNode(node.id);
+      }
     });
 
     const top = makeEl("div", "node-top");
@@ -1036,9 +1164,10 @@ function renderTree(snap) {
       ? "effort-high"
       : (node.effort === "xhigh" || node.effort === "max" ? "effort-xhigh" : "");
     specs.appendChild(makeEl("span", effortCls ? `tag ${effortCls}` : "tag", node.effort));
-    if (node.cache_expires_at != null) {
+    if (showNodeTtl(isRoot, node.status, node.cache_expires_at)) {
       const ttl = makeEl("span", "ttl-badge");
-      applyTtlBadge(ttl, node.cache_expires_at, node.cache_ttl_label);
+      ttl.setAttribute("data-ttl-for", node.id);
+      applyTtlBadge(ttl, node.cache_expires_at, node.cache_ttl_label, node.cache_ttl_sec);
       specs.appendChild(ttl);
     }
     card.appendChild(specs);
@@ -1066,9 +1195,11 @@ function renderTree(snap) {
     card.appendChild(budget);
 
     const foot = makeEl("div", "node-foot");
+    const elapsedEl = makeEl("span", "", fmtElapsed(node.started_at, node.finished_at));
+    elapsedEl.setAttribute("data-elapsed-for", node.id);
     foot.append(
       makeEl("span", "", `${node.message_count}件`),
-      makeEl("span", "", fmtElapsed(node.started_at, node.finished_at)),
+      elapsedEl,
     );
     card.appendChild(foot);
 
@@ -1077,6 +1208,7 @@ function renderTree(snap) {
     const kids = children.get(node.id) || [];
     if (kids.length > 0) {
       const kidWrap = makeEl("div", "tree-children");
+      kidWrap.setAttribute("role", "group");
       for (const child of kids) {
         kidWrap.appendChild(buildGroup({
           id: child.id,
@@ -1091,6 +1223,7 @@ function renderTree(snap) {
           ctx_limit: child.ctx_limit,
           cache_expires_at: child.cache_expires_at,
           cache_ttl_label: child.cache_ttl_label,
+          cache_ttl_sec: child.cache_ttl_sec,
           message_count: child.message_count,
         }, false));
       }
@@ -1113,8 +1246,14 @@ function renderTree(snap) {
     ctx_limit: m.ctx_limit,
     cache_expires_at: m.cache_expires_at,
     cache_ttl_label: m.cache_ttl_label,
+    cache_ttl_sec: m.cache_ttl_sec,
     message_count: m.message_count,
   }, true));
+  tree.scrollTop = prevScroll;
+  if (activeId) {
+    const focusEl = tree.querySelector(`[data-node-id="${CSS.escape(activeId)}"]`);
+    if (focusEl) focusEl.focus({ preventScroll: true });
+  }
 }
 
 function getSelectedInfo(snap) {
@@ -1129,6 +1268,7 @@ function getSelectedInfo(snap) {
       ctx_limit: m.ctx_limit,
       cache_expires_at: m.cache_expires_at,
       cache_ttl_label: m.cache_ttl_label,
+      cache_ttl_sec: m.cache_ttl_sec,
       status: m.alive ? "running" : "stopped",
     };
   }
@@ -1146,6 +1286,7 @@ function getSelectedInfo(snap) {
     ctx_limit: n.ctx_limit,
     cache_expires_at: n.cache_expires_at,
     cache_ttl_label: n.cache_ttl_label,
+    cache_ttl_sec: n.cache_ttl_sec,
     status: n.status,
   };
 }
@@ -1162,7 +1303,13 @@ function renderChatHeader(snap) {
   effEl.className = effortCls ? `tag ${effortCls}` : "tag";
   effEl.textContent = info.effort;
   document.getElementById("chat-ctx").textContent = ctxText(info.ctx_tokens, info.ctx_limit);
-  applyTtlBadge(document.getElementById("chat-cache"), info.cache_expires_at, info.cache_ttl_label);
+  const chatCache = document.getElementById("chat-cache");
+  if (showNodeTtl(info.id === "main", info.status, info.cache_expires_at)) {
+    chatCache.hidden = false;
+    applyTtlBadge(chatCache, info.cache_expires_at, info.cache_ttl_label, info.cache_ttl_sec);
+  } else {
+    chatCache.hidden = true;
+  }
 
   const composer = document.getElementById("composer");
   const pill = document.getElementById("target-pill");
@@ -1199,9 +1346,16 @@ function updateScrollButton() {
   btn.classList.toggle("show", gap > 140);
 }
 
-function renderMessages(messages, forceScroll) {
+function renderMessages(messages, nodeId, forceScroll) {
   updateFilterCounts(messages);
+  const filterKey = `${state.filters.assistant ? 1 : 0}${state.filters.tool ? 1 : 0}${state.filters.thinking ? 1 : 0}${state.filters.result ? 1 : 0}`;
+  const last = messages.length > 0 ? messages[messages.length - 1] : null;
+  const msgKey = `${nodeId}|${messages.length}|${last ? last.ts : 0}|${filterKey}`;
+  if (!forceScroll && msgKey === state.lastMsgKey) return;
+  state.lastMsgKey = msgKey;
+
   const box = document.getElementById("messages");
+  const prevScroll = box.scrollTop;
   const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.innerHTML = "";
   const visible = messages.filter((m) => {
@@ -1236,6 +1390,8 @@ function renderMessages(messages, forceScroll) {
   }
   if (forceScroll || atBottom) {
     box.scrollTop = box.scrollHeight;
+  } else {
+    box.scrollTop = prevScroll;
   }
   updateScrollButton();
 }
@@ -1244,30 +1400,71 @@ function renderMessages(messages, forceScroll) {
 const BRIDGE_TOKEN = "__BRIDGE_TOKEN__";
 const AUTH_HEADERS = { "X-Bridge-Token": BRIDGE_TOKEN };
 
+function stopEvents() {
+  if (state.sseTimer) {
+    clearTimeout(state.sseTimer);
+    state.sseTimer = null;
+  }
+  if (state.sse) {
+    state.sse.close();
+    state.sse = null;
+  }
+}
+
 async function loadState() {
-  const res = await fetch("/api/state", { headers: AUTH_HEADERS });
-  if (!res.ok) return;
-  const snap = await res.json();
-  state.snapshot = snap;
-  state.seq = snap.seq;
-  renderHeader(snap);
-  renderTree(snap);
-  renderChatHeader(snap);
+  try {
+    const res = await fetch("/api/state", { headers: AUTH_HEADERS });
+    if (res.status === 403) {
+      state.connError = "auth_expired";
+      stopEvents();
+      renderConnBadge();
+      setSendStatus("認証切れです。ページを再読み込みしてください", "err");
+      return false;
+    }
+    if (!res.ok) {
+      state.connError = "disconnected";
+      renderConnBadge();
+      return false;
+    }
+    const snap = await res.json();
+    state.connError = null;
+    state.snapshot = snap;
+    state.seq = snap.seq;
+    renderHeader(snap);
+    renderTree(snap);
+    renderChatHeader(snap);
+    return true;
+  } catch {
+    state.connError = "disconnected";
+    renderConnBadge();
+    return false;
+  }
 }
 
 async function loadMessages(forceScroll = false) {
   const target = state.selected;
-  const res = await fetch(`/api/messages?node=${encodeURIComponent(target)}`, { headers: AUTH_HEADERS });
-  if (!res.ok) return;
-  const data = await res.json();
-  if (target !== state.selected) return;
-  renderMessages(data.messages || [], forceScroll || state.lastRenderedNode !== target);
-  state.lastRenderedNode = target;
+  try {
+    const res = await fetch(`/api/messages?node=${encodeURIComponent(target)}`, { headers: AUTH_HEADERS });
+    if (res.status === 403) {
+      state.connError = "auth_expired";
+      stopEvents();
+      renderConnBadge();
+      return;
+    }
+    if (!res.ok) return;
+    const data = await res.json();
+    if (target !== state.selected) return;
+    renderMessages(data.messages || [], target, forceScroll || state.lastRenderedNode !== target);
+    state.lastRenderedNode = target;
+  } catch {
+    // 接続断の表示は loadState 側で扱う
+  }
 }
 
 async function refreshAll() {
-  await loadState();
-  await loadMessages(false);
+  const ok = await loadState();
+  if (ok) await loadMessages(false);
+  return ok;
 }
 
 async function sendText() {
@@ -1278,28 +1475,35 @@ async function sendText() {
   if (!text) return;
   state.sending = true;
   sendBtn.disabled = true;
+  input.disabled = true;
   sendBtn.textContent = "送信中…";
+  let sentOk = false;
   try {
     const res = await fetch("/api/send", {
       method: "POST",
       headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
       body: JSON.stringify({ target: state.selected, text }),
     });
-    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    const data = await res.json().catch(() => ({ ok: false, error: "" }));
     if (res.ok && data.ok) {
+      sentOk = true;
       input.value = "";
       setSendStatus("送信しました", "ok");
-      await refreshAll();
     } else {
-      const reason = data.detail || data.error || `HTTP ${res.status}`;
-      setSendStatus(`送信失敗(${reason}) — ブリッジの状態を確認してください`, "err");
+      const msg = httpErrorText(res.status, data.detail || data.error);
+      setSendStatus(`送信失敗: ${msg}`, "err");
     }
-  } catch (err) {
-    setSendStatus(`通信失敗(${err instanceof Error ? err.message : "接続切断"}) — 再起動が必要かもしれません`, "err");
+  } catch {
+    setSendStatus("通信失敗: ブリッジへ届きません。起動状態を確認してください", "err");
   } finally {
     state.sending = false;
     sendBtn.disabled = false;
+    input.disabled = false;
     sendBtn.textContent = "送信";
+    input.focus();
+  }
+  if (sentOk) {
+    await refreshAll();
   }
 }
 
@@ -1313,7 +1517,7 @@ document.getElementById("input").addEventListener("keydown", (e) => {
 document.getElementById("btn-reset-target").addEventListener("click", () => {
   state.selected = "main";
   if (state.snapshot) {
-    renderTree(state.snapshot);
+    renderTree(state.snapshot, true);
     renderChatHeader(state.snapshot);
     loadMessages(true);
   }
@@ -1337,10 +1541,15 @@ document.getElementById("messages").addEventListener("scroll", updateScrollButto
 document.getElementById("btn-quit").addEventListener("click", async () => {
   if (!confirm("監視ブリッジと Claude の常駐セッションを停止しますか？")) return;
   try {
-    await fetch("/api/quit", { method: "POST", headers: { ...AUTH_HEADERS, "Content-Type": "application/json" }, body: "{}" });
-    setSendStatus("停止を要求しました", "ok");
+    const res = await fetch("/api/quit", { method: "POST", headers: { ...AUTH_HEADERS, "Content-Type": "application/json" }, body: "{}" });
+    const data = await res.json().catch(() => ({ ok: false, error: "" }));
+    if (res.ok && data.ok) {
+      setSendStatus("停止を要求しました", "ok");
+    } else {
+      setSendStatus(`停止要求に失敗: ${httpErrorText(res.status, data.detail || data.error)}`, "err");
+    }
   } catch {
-    setSendStatus("停止要求の送信に失敗しました", "err");
+    setSendStatus("停止要求の送信に失敗しました(通信断)", "err");
   }
 });
 for (const btn of document.querySelectorAll(".filter-btn")) {
@@ -1355,22 +1564,45 @@ for (const btn of document.querySelectorAll(".filter-btn")) {
   });
 }
 
+function scheduleReconnect() {
+  if (state.connError === "auth_expired" || state.sseTimer) return;
+  const delay = state.sseDelayMs;
+  state.sseDelayMs = Math.min(30000, state.sseDelayMs * 2);
+  state.sseTimer = setTimeout(() => {
+    state.sseTimer = null;
+    if (state.connError !== "auth_expired") {
+      refreshAll().then(() => connectEvents());
+    }
+  }, delay);
+}
+
 function connectEvents() {
+  if (state.connError === "auth_expired") return;
+  stopEvents();
   const es = new EventSource(`/api/events?after=${Math.max(0, state.seq)}&token=${encodeURIComponent(BRIDGE_TOKEN)}`);
-  es.onmessage = () => { refreshAll(); };
+  state.sse = es;
+  es.onopen = () => {
+    state.sseDelayMs = 2000;
+  };
+  es.onmessage = () => {
+    state.sseDelayMs = 2000;
+    refreshAll();
+  };
   es.onerror = () => {
-    es.close();
-    setTimeout(connectEvents, 2000);
+    stopEvents();
+    if (state.connError !== "auth_expired") {
+      state.connError = "disconnected";
+      renderConnBadge();
+      scheduleReconnect();
+    }
   };
 }
 
-refreshAll().then(connectEvents);
+refreshAll().finally(() => {
+  if (state.connError !== "auth_expired") connectEvents();
+});
 setInterval(() => {
-  if (state.snapshot) {
-    renderHeader(state.snapshot);
-    renderTree(state.snapshot);
-    renderChatHeader(state.snapshot);
-  }
+  if (state.snapshot) updateLiveTimers(state.snapshot);
 }, 2000);
 </script>
 </body>

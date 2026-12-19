@@ -26,7 +26,7 @@
   - Web UI は、ブリッジが起動ごとに作る合言葉を埋め込んだ画面からしか送れない(外のページからの要求は拒まれる)。UI から送った文は、JSON の形でも、必ず利用者の発言として Claude へ渡る。`--ui` で起動したときは、標準入力が閉じても終わらず、UI の終了ボタンか `/quit` で終える。
   - 配下ノード宛てに Web UI から介入文を送ると、Claude の仕様上メインセッション経由(`[介入先: <役名> id=...]`)として届く。
   - モデルと effort: **`effort` の default(省略)は絶対禁止。** `--effort` は必ず明示指定する(基本は `medium`、難しい判断・原因調査が多いなら `high`。`xhigh` と `max` は使わない)。`--model` も明示する(基本は `opus`、明確に軽い単発作業だけ `sonnet`)。
-  - 配下の階層・役割・model/effort は `Agent` の起動(`spawn`)・完了(`done`)で自動追跡される。`/tree` を送ると現在のツリーがその場で表示される。
+  - 配下の階層・役割・model/effort・キャッシュ残り時間(TTL)は `Agent` の起動(`spawn`)・完了(`done`)と `assistant` の使用量で自動追跡される。`/tree` を送ると現在のツリーがその場で表示される(`--tree-file` には待機中も古さに気づけるよう期限時刻 `@HH:MM:SS` を添える)。
   - 直接コマンドを組み立てる場合、`--output-format stream-json` を `--print` と併用するには **`--verbose` が必須**。stdin は `{"type":"user","message":{"role":"user","content":"..."}}` を 1 行ずつ UTF-8 で送る。
   - 起動時に出力される `[init] session_id=...` を控え、オーナーから求められたらすぐに伝えられるようにする(`~/.gemini/config/active-modes/<会話ID>.json` にも反映)。
   - 終了するときは `/quit` を送る。
