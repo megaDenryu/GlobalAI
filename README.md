@@ -261,6 +261,8 @@ claude-dir = "~/.claude-personal"
 
 実装は `tools/gemini_pairing.py` にある。
 
+なお、自動コンパクション後にモードを忘れないよう、Antigravity の `~/.gemini/config/hooks.json` の `PreInvocation` に `{GlobalAI}/hooks/gemini_active_mode/入口.py` を登録すると、各ターンの最初に `~/.gemini/config/active-modes/<会話ID>.json` を読んで現在のモードを 1 行だけ差し込み、最終更新から 1 週間以上経った状態ファイルを自動で削除する。
+
 ## アーカイブ
 
 `archive/` には、今は使わないが、今後のハーネス改善の資料として残すものを置く。**生成器は `archive/` から何も生成しない。** 文書から指すときは、`{GlobalAI}/archive/...` で書いてよい。
