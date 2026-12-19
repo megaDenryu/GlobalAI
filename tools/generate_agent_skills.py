@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Claude Code and Codex skills, and Claude Code agents, rules, and commands, from GlobalAI documents.
+"""Generate Claude Code, Codex, and Gemini skills (including opted-in rules for Gemini), and Claude Code agents, rules, and commands, from GlobalAI documents.
 
 受け止められずに落ちた例外は、引数(生成先のパスと選択肢)と例外の跡を遡る材料(`hooks/ハーネスの記録の集め/遡る材料.py`)に書く。
 """
@@ -26,7 +26,9 @@ SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
 SUPPORTED_SKILL_TYPES = {"global"}
 SKILL_TARGETS = ("claude", "codex", "gemini")
-DEFAULT_SKILL_TARGETS = frozenset({"claude", "codex"})
+DEFAULT_SKILL_TARGETS = frozenset({"claude", "codex", "gemini"})
+RULE_TARGETS = ("claude", "gemini")
+DEFAULT_RULE_TARGETS = frozenset({"claude"})
 SUPPORTED_AGENT_TYPES = {"global"}
 SUPPORTED_RULE_TYPES = {"global"}
 CLAUDE_AGENT_FIELDS = ("model", "effort", "omitClaudeMd", "tools")
@@ -142,6 +144,8 @@ class Rule:
     source: Path
     feature: str = ""
     directory: str = ""
+    targets: frozenset[str] = DEFAULT_RULE_TARGETS
+    gemini_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -284,16 +288,20 @@ def read_body(content: list[str]) -> str:
     return "\n".join(content).lstrip("\n").rstrip("\n") + "\n"
 
 
-def read_skill_targets(path: Path, values: dict[str, str]) -> frozenset[str]:
+def read_targets(path: Path, values: dict[str, str], allowed: tuple[str, ...], default: frozenset[str]) -> frozenset[str]:
     if "targets" not in values:
-        return DEFAULT_SKILL_TARGETS
+        return default
     raw = [part.strip() for part in values["targets"].split(",")]
     if not raw or any(not part for part in raw) or len(raw) != len(set(raw)):
         raise ValueError(f"{path}: <targets> must be a non-empty comma-separated list without duplicates: {values['targets']!r}")
-    unknown = sorted(set(raw) - set(SKILL_TARGETS))
+    unknown = sorted(set(raw) - set(allowed))
     if unknown:
-        raise ValueError(f"{path}: unknown target(s) in <targets>: {', '.join(unknown)}; known targets: {', '.join(SKILL_TARGETS)}")
+        raise ValueError(f"{path}: unknown target(s) in <targets>: {', '.join(unknown)}; known targets: {', '.join(allowed)}")
     return frozenset(raw)
+
+
+def read_skill_targets(path: Path, values: dict[str, str]) -> frozenset[str]:
+    return read_targets(path, values, SKILL_TARGETS, DEFAULT_SKILL_TARGETS)
 
 
 def read_skill(path: Path) -> Skill:
@@ -363,10 +371,21 @@ def attach_rule_bodies(agents: list[Agent], rules: list[Rule]) -> list[Agent]:
 
 def read_rule(path: Path, root_tag: str = "rule", kind: type[Rule] = Rule) -> Rule:
     root, content = read_document(path, root_tag)
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature", "directory"}, {"reads"})
+    optional = {"reads", "feature", "directory"}
+    if root_tag == "rule":
+        optional |= {"targets", "gemini_name"}
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, optional, {"reads"})
     check_common(path, root_tag, SUPPORTED_RULE_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
+    targets = read_targets(path, values, RULE_TARGETS, DEFAULT_RULE_TARGETS) if root_tag == "rule" else DEFAULT_RULE_TARGETS
+    gemini_name = values.get("gemini_name", "")
+    if gemini_name and not SKILL_NAME_PATTERN.fullmatch(gemini_name):
+        raise ValueError(f"{path}: <gemini_name> must use lowercase English letters, digits, and hyphens")
+    if "gemini" in targets and not gemini_name:
+        raise ValueError(f"{path}: <gemini_name> is required when <targets> includes gemini")
+    if gemini_name and "gemini" not in targets:
+        raise ValueError(f"{path}: <gemini_name> is set but <targets> does not include gemini")
     body = read_body(content)
     reads = read_reads(path, root)
     if reads:
@@ -374,7 +393,7 @@ def read_rule(path: Path, root_tag: str = "rule", kind: type[Rule] = Rule) -> Ru
     directory = values.get("directory", "")
     if directory and not AGENT_NAME_PATTERN.fullmatch(directory):
         raise ValueError(f"{path}: <directory> must not contain whitespace or path characters")
-    return kind(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory)
+    return kind(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory, targets, gemini_name)
 
 
 def read_command(path: Path) -> Command:
@@ -438,8 +457,8 @@ def check_read_sections(documents: list[Document], registry: dict[str, Document]
 
 def build_registry(documents: list[Document]) -> dict[str, Document]:
     """Name each document that a reading table can point to by the path that the table writes.
-    Skills that do not target Claude are not generated under ~/.claude/skills, so leave them out."""
-    return {document_path(item): item for item in documents if not isinstance(item, Skill) or "claude" in item.targets}
+    Skills and rules that do not target Claude are not generated under ~/.claude, so leave them out."""
+    return {document_path(item): item for item in documents if not isinstance(item, (Skill, Rule)) or "claude" in item.targets}
 
 
 def load_sources(global_root: Path) -> tuple[list[Skill], list[Agent], list[Rule], list[Command]]:
@@ -525,7 +544,7 @@ def render_reads_table(item: Document, registry: dict[str, Document]) -> str:
 
 
 def features_in(item: Document) -> set[str]:
-    """Collect the feature names that a document uses: its own, its <read> entries', and its body blocks'."""
+    """Collect the feature names that a document uses: its own, its <read> entries', its body blocks', and target-implied features (opencode / agy)."""
     names = set(split_features(item.feature))
     for entry in item.reads:
         names |= set(split_features(entry.feature))
@@ -533,7 +552,7 @@ def features_in(item: Document) -> set[str]:
     names |= {match.group(1) for match in FEATURE_INLINE_PATTERN.finditer(body)}
     if getattr(item, "opencode", None) is not None:
         names.add(OPENCODE_FEATURE)
-    if isinstance(item, Skill) and "gemini" in item.targets:
+    if isinstance(item, (Skill, Rule)) and "gemini" in item.targets:
         names.add(AGY_FEATURE)
     return names
 
@@ -603,6 +622,32 @@ def render_skill(skill: Skill, registry: dict[str, Document]) -> str:
         + render_repository_circumstances(skill.name, "このスキルを使う者は")
         + render_reads_table(skill, registry)
         + skill.body
+    )
+
+
+def check_gemini_names(skills: list[Skill], rules: list[Rule]) -> None:
+    """Fail on duplicate Gemini skill/rule-skill names regardless of whether this PC is paired with Gemini."""
+    seen: dict[str, Path] = {}
+    for skill in skills:
+        if "gemini" not in skill.targets:
+            continue
+        if skill.name in seen:
+            raise ValueError(f"{skill.source}: skill name {skill.name!r} collides with {seen[skill.name]}")
+        seen[skill.name] = skill.source
+    for rule in rules:
+        if "gemini" not in rule.targets:
+            continue
+        if rule.gemini_name in seen:
+            raise ValueError(f"{rule.source}: <gemini_name> {rule.gemini_name!r} collides with {seen[rule.gemini_name]}")
+        seen[rule.gemini_name] = rule.source
+
+
+def render_gemini_rule_skill(rule: Rule, registry: dict[str, Document]) -> str:
+    description = json.dumps(rule.when_to_use, ensure_ascii=False)
+    return (
+        f"---\nname: {rule.gemini_name}\ndescription: {description}\n---\n\n{GENERATED_MARKER}\n\n"
+        + render_reads_table(rule, registry)
+        + rule.body
     )
 
 
@@ -713,7 +758,8 @@ def planned_files(
 ) -> list[Output]:
     """Plan the files to write. The documents name their files as ~/.claude/... and {GlobalAI}/..., so rewrite those prefixes to the real directories.
     Each skill root gets the skills whose <targets> include its target name (claude, codex, or gemini).
-    The Gemini skills are not planned when the agy feature is off.
+    The Gemini root also gets every rule whose <targets> include gemini, rendered as <gemini_name>/SKILL.md.
+    The Gemini skills and rule-skills are not planned when the agy feature is off.
     The opencode agents are planned only for the config directory paired with opencode (`opencode_agents_root`), and not when the opencode feature is off."""
     prefix = display_prefix(home, claude_dir)
 
@@ -729,21 +775,33 @@ def planned_files(
     for target_name, skill_root in skill_roots:
         if target_name == "gemini" and AGY_FEATURE in off:
             continue
+        emitted_names: dict[str, Path] = {}
         for skill in skills:
             if target_name not in skill.targets:
                 continue
+            emitted_names[skill.name] = skill.source
             main = skill_root / skill.name / "SKILL.md"
             files.append(text_output(main, render_skill(skill, registry)))
             base = skill.source.parent
             files += [Output(skill_root / skill.name / extra.relative_to(base), extra.read_bytes(), main) for extra in skill.extras]
+        if target_name == "gemini":
+            for rule in rules:
+                if "gemini" not in rule.targets:
+                    continue
+                if rule.gemini_name in emitted_names:
+                    raise ValueError(f"{rule.source}: <gemini_name> {rule.gemini_name!r} collides with {emitted_names[rule.gemini_name]}")
+                emitted_names[rule.gemini_name] = rule.source
+                main = skill_root / rule.gemini_name / "SKILL.md"
+                files.append(text_output(main, render_gemini_rule_skill(rule, registry)))
     files += [text_output(claude_dir / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
     if opencode_agents_root is not None and OPENCODE_FEATURE not in off:
         files += [text_output(opencode_agents_root / f"{item.name}.md", render_opencode_agent(item, registry)) for item in agents if item.opencode is not None]
-    files += [text_output(claude_dir / "規約" / item.directory / f"{item.name}.md", render_claude_rule(item, registry)) for item in rules]
+    claude_rules = [item for item in rules if "claude" in item.targets]
+    files += [text_output(claude_dir / "規約" / item.directory / f"{item.name}.md", render_claude_rule(item, registry)) for item in claude_rules]
     files += [text_output(claude_dir / "commands" / f"{item.name}.md", render_claude_command(item, registry)) for item in commands]
-    has_reading_table = any(rule.reads for rule in rules)
+    has_reading_table = any(rule.reads for rule in claude_rules)
     if has_reading_table:
-        files.append(text_output(claude_dir / READING_TABLE_FILE, render_reading_table_index(rules, registry)))
+        files.append(text_output(claude_dir / READING_TABLE_FILE, render_reading_table_index(claude_rules, registry)))
     claude_md = render_claude_md(global_root, claude_dir, off, has_reading_table)
     if claude_md is not None:
         files.append(text_output(claude_dir / "CLAUDE.md", claude_md))
@@ -841,7 +899,8 @@ def main() -> int:
     parser.add_argument(
         "--claude-dir", type=Path,
         help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set. "
-        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.toml",
+        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.toml; "
+        "Gemini skills/rules (<home>/.gemini/config/skills) via globalai-gemini.toml; opencode agents via globalai-opencode.toml",
     )
     parser.add_argument("--check", action="store_true", help="Report missing or outdated files without writing")
     parser.add_argument("--force", action="store_true", help="Overwrite existing files without the generated marker")
@@ -850,6 +909,7 @@ def main() -> int:
     global_root = Path(__file__).resolve().parents[1]
     try:
         skills, agents, rules, commands = load_sources(global_root)
+        check_gemini_names(skills, rules)
         home = args.home.expanduser().resolve()
         claude_dir = (args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude")
         all_documents: list[Document] = [*skills, *agents, *rules, *commands]
