@@ -2,7 +2,7 @@
 
 このフォルダは、Claude CodeとCodexが共通で参照する作業手順・規約・エージェント・コマンドを管理する。スキル正本は `skills/` に置く。1つのファイルで足りるスキルは日本語名のMarkdownファイル、スクリプトなどの複数のファイルを持つスキルは `skills/<フォルダ名>/SKILL.md` と同じフォルダのほかのファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。opencodeのエージェント(`.config\opencodegents`)は、opencodeと組になる設定フォルダを生成するときだけ作る(「opencodeのエージェントと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。opencodeのエージェント(`.config\opencodegents`)は、opencodeと組になる設定フォルダを生成するときだけ作る(「opencodeのエージェントと組になる設定フォルダ」)。Gemini(Antigravity)用のスキル(`.gemini\config\skills`)は、Geminiと組になる設定フォルダを生成するときだけ作る(「Gemini用のスキルと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
@@ -12,7 +12,7 @@
 
 ## 正本の書式
 
-正本の先頭にはXMLのコードブロックを1つ置き、その後に `## 内容` を置く。XMLには `type`、英語名の `name`、スキルを使う条件の `when_to_use` を書く。手順本文はXMLに入れず、`## 内容` 以下に通常のMarkdownで書く。`when_to_use` は生成先のClaudeとCodexの `description` にそのまま複写する。
+正本の先頭にはXMLのコードブロックを1つ置き、その後に `## 内容` を置く。XMLには `type`、英語名の `name`、スキルを使う条件の `when_to_use` を書く。任意の `targets` に `claude`・`codex`・`gemini` をカンマ区切りで書くと、その出力先にだけ生成する(省略時は `claude,codex`。`gemini` は `agy` の目印がオンで Gemini と組になる設定フォルダのときだけ生成する)。手順本文はXMLに入れず、`## 内容` 以下に通常のMarkdownで書く。`when_to_use` は生成先の `description` にそのまま複写する。
 
 ````markdown
 ```xml
@@ -60,7 +60,7 @@
 | [議論と資料の表現手段](skills/議論と資料の表現手段.md) | `global` | `discussion-materials` | オーナーと設計を議論するとき、議論の資料や画面の仕様書を作るとき、外部の AI(Gemini)と議論するとき |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
 | [日本語のリネームの流れ](skills/日本語のリネームの流れ.md) | `global`(目印 `agy`) | `japanese-rename-flow` | 既存のコードの日本語の識別子とコメントを、ファイルごとに検査して付け替える流れ。duet が gemini-task を通して回す流れを含む。 |
-| [Claudeとの仲介モード](skills/Claudeとの仲介モード.md) | `global`(目印 `agy`) | `claude-mediation-mode` | オーナーとClaudeの仲介役として対話するときに使う。Claude CLIの呼び出しや会話ログの読み取りを行い、自然な日本語で中継する。 |
+| [Claudeとの仲介モード](skills/Claudeとの仲介モード.md) | `global`(目印 `agy`・出力先 `gemini`) | `claude-mediation-mode` | オーナーとClaudeの仲介役として対話するときに使う。Claude CLIの呼び出しや会話ログの読み取りを行い、自然な日本語で中継する。 |
 | [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
 | [app-standard-spec](skills/app-standard-spec.md) | `global` | `app-standard-spec` | アプリ標準仕様。 |
 | [gh-cli](skills/gh-cli.md) | `global` | `gh-cli` | GitHub CLI (gh) の導入状況・呼び出し方・認証・主な用途。 |
@@ -243,6 +243,23 @@ claude-dir = "~/.claude-personal"
 - `update_claude_config.py` が、gitでない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.config/opencode/agents` を含めない。手書きの定義も入る場所であり、コピーから書き戻すと手書きの定義まで消えるためである。生成し直せば、opencodeのエージェントは作り直せる
 
 実装は `tools/opencode_pairing.py`(組)・`tools/opencode_agent.py`(定義の先頭の欄)・`tools/target_markers.py`(本文の実行先ごとの範囲)にある。
+
+## Gemini用のスキルと組になる設定フォルダ
+
+Gemini(Antigravity)と組になる設定フォルダとは、`~/.gemini/config/skills` に生成するスキルの中身の元にする Claude の設定フォルダのことである。`~/.gemini/config/skills` は PC に1か所しかないが、Claude の設定フォルダは PC に複数ありうる。そこで、Gemini と組になる設定フォルダを、PC ごとに1つ、`~/.gemini/config/globalai-gemini.toml` に書く。
+
+```toml
+# Gemini(Antigravity)用のスキルと組になる設定フォルダ
+claude-dir = "~/.claude-personal"
+```
+
+- 書式と値の書き方は、Codex の `globalai-codex.toml`・opencode の `globalai-opencode.toml` と同じである(読むのは `tools/pairing_file.py`)
+- 生成器は、組になる設定フォルダを生成するときで、かつ `agy` の目印がオンのときだけ、正本の `<targets>` に `gemini` を含むスキルを `~/.gemini/config/skills/<name>/SKILL.md` へ生成する。ほかの設定フォルダの生成と `--check` は、`~/.gemini/config` に触らない
+- 生成の印の無い手書きのスキルが同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無いスキルは、`STALE` の対象にもならず、削除されない
+- このファイルが無い PC は、Gemini 用のスキルを自動生成しないものとして扱い、`~/.gemini/config` に何も作らない。このとき、生成の印のあるスキルが `~/.gemini/config/skills` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
+- `update_claude_config.py` が、git でない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.gemini/config/skills` を含めない。手書きのスキルも入る場所であり、コピーから書き戻すと手書きのスキルまで消えるためである
+
+実装は `tools/gemini_pairing.py` にある。
 
 ## アーカイブ
 

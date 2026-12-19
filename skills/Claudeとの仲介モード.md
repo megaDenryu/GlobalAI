@@ -3,6 +3,7 @@
   <type>global</type>
   <name>claude-mediation-mode</name>
   <feature>agy</feature>
+  <targets>gemini</targets>
   <when_to_use>オーナーとClaudeの仲介役として対話するときに使う。Claude CLIの呼び出しや会話ログの読み取りを行い、オーナーへは自然な日本語で整理・説明し、Claudeへは正確な指示や応答を渡す。</when_to_use>
 </skill>
 ```

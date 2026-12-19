@@ -16,6 +16,7 @@ from typing import Callable, TypeVar
 
 from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
 from codex_pairing import CodexPairing
+from gemini_pairing import GeminiPairing
 from opencode_agent import OpencodeSpec, read_opencode_spec, render_opencode_frontmatter
 from opencode_pairing import OpencodePairing
 from target_markers import CLAUDE_CODE_TARGET, OPENCODE_TARGET, apply_target, check_no_target_markers
@@ -24,6 +25,8 @@ from toml_settings import read_toml_settings
 SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
 SUPPORTED_SKILL_TYPES = {"global"}
+SKILL_TARGETS = ("claude", "codex", "gemini")
+DEFAULT_SKILL_TARGETS = frozenset({"claude", "codex"})
 SUPPORTED_AGENT_TYPES = {"global"}
 SUPPORTED_RULE_TYPES = {"global"}
 CLAUDE_AGENT_FIELDS = ("model", "effort", "omitClaudeMd", "tools")
@@ -57,6 +60,8 @@ FEATURES_FILE = "globalai-features.toml"
 FEATURE_NAME_PATTERN = re.compile(r"^[a-z][a-z0-9-]*$")
 # opencode のエージェントを作るエージェントは、この目印がオフの PC では opencode のエージェントを作らない
 OPENCODE_FEATURE = "opencode"
+# Gemini(Antigravity) 用のスキルは、この目印がオフの PC では生成しない
+AGY_FEATURE = "agy"
 # 目印が付く本文の範囲。行をまるごと囲む形(目印だけの行で挟む)と、行の中を囲む形がある
 FEATURE_BLOCK_PATTERN = re.compile(r"^<!-- feature:([a-z][a-z0-9-]*) -->\n(.*?)^<!-- /feature -->\n", re.DOTALL | re.MULTILINE)
 FEATURE_INLINE_PATTERN = re.compile(r"<!-- feature:([a-z][a-z0-9-]*) -->(.*?)<!-- /feature -->", re.DOTALL)
@@ -109,6 +114,7 @@ class Skill:
     feature: str = ""
     body: str = ""
     extras: tuple[Path, ...] = ()
+    targets: frozenset[str] = DEFAULT_SKILL_TARGETS
 
 
 @dataclass(frozen=True)
@@ -278,13 +284,26 @@ def read_body(content: list[str]) -> str:
     return "\n".join(content).lstrip("\n").rstrip("\n") + "\n"
 
 
+def read_skill_targets(path: Path, values: dict[str, str]) -> frozenset[str]:
+    if "targets" not in values:
+        return DEFAULT_SKILL_TARGETS
+    raw = [part.strip() for part in values["targets"].split(",")]
+    if not raw or any(not part for part in raw) or len(raw) != len(set(raw)):
+        raise ValueError(f"{path}: <targets> must be a non-empty comma-separated list without duplicates: {values['targets']!r}")
+    unknown = sorted(set(raw) - set(SKILL_TARGETS))
+    if unknown:
+        raise ValueError(f"{path}: unknown target(s) in <targets>: {', '.join(unknown)}; known targets: {', '.join(SKILL_TARGETS)}")
+    return frozenset(raw)
+
+
 def read_skill(path: Path) -> Skill:
     """Read a skill. A skill in a folder (`<folder>/SKILL.md`) may have other files, which are generated beside it."""
     root, content = read_document(path, "skill")
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature"}, {"reads"})
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature", "targets"}, {"reads"})
     check_common(path, "skill", SUPPORTED_SKILL_TYPES, values)
     if not SKILL_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must use lowercase English letters, digits, and hyphens")
+    targets = read_skill_targets(path, values)
     body = read_body(content)
     reads = read_reads(path, root)
     if reads:
@@ -292,7 +311,7 @@ def read_skill(path: Path) -> Skill:
     extras: tuple[Path, ...] = ()
     if path.name == "SKILL.md":
         extras = tuple(sorted(item.resolve() for item in path.parent.rglob("*") if item.is_file() and item != path and "__pycache__" not in item.parts))
-    return Skill(values["type"], values["name"], values["when_to_use"], reads, path.resolve(), read_feature(path, values), body, extras)
+    return Skill(values["type"], values["name"], values["when_to_use"], reads, path.resolve(), read_feature(path, values), body, extras, targets)
 
 
 def read_agent(path: Path) -> Agent:
@@ -418,8 +437,9 @@ def check_read_sections(documents: list[Document], registry: dict[str, Document]
 
 
 def build_registry(documents: list[Document]) -> dict[str, Document]:
-    """Name each document that a reading table can point to by the path that the table writes."""
-    return {document_path(item): item for item in documents}
+    """Name each document that a reading table can point to by the path that the table writes.
+    Skills that do not target Claude are not generated under ~/.claude/skills, so leave them out."""
+    return {document_path(item): item for item in documents if not isinstance(item, Skill) or "claude" in item.targets}
 
 
 def load_sources(global_root: Path) -> tuple[list[Skill], list[Agent], list[Rule], list[Command]]:
@@ -513,6 +533,8 @@ def features_in(item: Document) -> set[str]:
     names |= {match.group(1) for match in FEATURE_INLINE_PATTERN.finditer(body)}
     if getattr(item, "opencode", None) is not None:
         names.add(OPENCODE_FEATURE)
+    if isinstance(item, Skill) and "gemini" in item.targets:
+        names.add(AGY_FEATURE)
     return names
 
 
@@ -686,11 +708,12 @@ def insertion_texts(items: list[Document], global_root: Path, claude_dir: Path, 
 
 
 def planned_files(
-    skills: list[Skill], agents: list[Agent], rules: list[Rule], commands: list[Command], skill_roots: list[Path], opencode_agents_root: Path | None,
+    skills: list[Skill], agents: list[Agent], rules: list[Rule], commands: list[Command], skill_roots: list[tuple[str, Path]], opencode_agents_root: Path | None,
     home: Path, claude_dir: Path, global_root: Path, off: set[str],
 ) -> list[Output]:
     """Plan the files to write. The documents name their files as ~/.claude/... and {GlobalAI}/..., so rewrite those prefixes to the real directories.
-    Every skill root gets the same skills with the same rewriting, so the Codex skills name the files of the paired config directory.
+    Each skill root gets the skills whose <targets> include its target name (claude, codex, or gemini).
+    The Gemini skills are not planned when the agy feature is off.
     The opencode agents are planned only for the config directory paired with opencode (`opencode_agents_root`), and not when the opencode feature is off."""
     prefix = display_prefix(home, claude_dir)
 
@@ -703,8 +726,12 @@ def planned_files(
         check_no_target_markers(text, str(path))
         return Output(path, localize(fill_insertions(text, insertions, str(path)), prefix, global_root), path)
 
-    for skill_root in skill_roots:
+    for target_name, skill_root in skill_roots:
+        if target_name == "gemini" and AGY_FEATURE in off:
+            continue
         for skill in skills:
+            if target_name not in skill.targets:
+                continue
             main = skill_root / skill.name / "SKILL.md"
             files.append(text_output(main, render_skill(skill, registry)))
             base = skill.source.parent
@@ -744,14 +771,14 @@ def is_generated(path: Path) -> bool:
     return path.is_file() and GENERATED_MARKER in path.read_text(encoding="utf-8-sig", errors="ignore")
 
 
-def find_orphans(claude_dir: Path, skill_roots: list[Path], opencode_agents_root: Path | None, kept: set[Path]) -> list[Path]:
+def find_orphans(claude_dir: Path, skill_roots: list[tuple[str, Path]], opencode_agents_root: Path | None, kept: set[Path]) -> list[Path]:
     """List the generated files (with the marker) that no GlobalAI document produces any more, such as the output of a deleted document."""
     orphans: list[Path] = []
     for pattern in ("agents/*.md", "規約/**/*.md", "commands/*.md"):
         orphans += [path for path in claude_dir.glob(pattern) if path not in kept and is_generated(path)]
     if opencode_agents_root is not None:
         orphans += [path for path in opencode_agents_root.glob("*.md") if path not in kept and is_generated(path)]
-    for skills_root in skill_roots:
+    for _, skills_root in skill_roots:
         for main in skills_root.glob("*/SKILL.md"):
             if main not in kept and is_generated(main):
                 orphans += [path for path in main.parent.rglob("*") if path.is_file()]
@@ -774,6 +801,16 @@ def warn_unpaired_opencode_agents(pairing: OpencodePairing) -> None:
         print(
             f"warning: {pairing.agents_root} has generated agents, but {pairing.file} does not exist, so no run updates them. "
             "Write `claude-dir = \"~/.claude-personal\"` (the config directory paired with opencode) there, or delete the generated agents",
+            file=sys.stderr,
+        )
+
+
+def warn_unpaired_gemini_skills(pairing: GeminiPairing) -> None:
+    """Gemini skills generated before the pairing file existed are updated by no run, so say so on every run until the PC is set up."""
+    if pairing.paired_dir is None and any(is_generated(main) for main in pairing.skills_root.glob("*/SKILL.md")):
+        print(
+            f"warning: {pairing.skills_root} has generated skills, but {pairing.file} does not exist, so no run updates them. "
+            "Write `claude-dir = \"~/.claude-personal\"` (the config directory paired with Gemini) there, or delete the generated Gemini skills",
             file=sys.stderr,
         )
 
@@ -821,10 +858,16 @@ def main() -> int:
         off = read_feature_switches(claude_dir, known)
         pairing = CodexPairing.read(home)
         opencode_pairing = OpencodePairing.read(home)
-        skill_roots = [claude_dir / "skills"] + ([pairing.skills_root] if pairing.is_paired(claude_dir) else [])
+        gemini_pairing = GeminiPairing.read(home)
+        skill_roots: list[tuple[str, Path]] = [("claude", claude_dir / "skills")]
+        if pairing.is_paired(claude_dir):
+            skill_roots.append(("codex", pairing.skills_root))
+        if gemini_pairing.is_paired(claude_dir):
+            skill_roots.append(("gemini", gemini_pairing.skills_root))
         opencode_agents_root = opencode_pairing.agents_root if opencode_pairing.is_paired(claude_dir) else None
         warn_unpaired_codex_skills(pairing)
         warn_unpaired_opencode_agents(opencode_pairing)
+        warn_unpaired_gemini_skills(gemini_pairing)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]
         every_skill, every_agent, every_rule, every_command = everything
         all_files = planned_files(every_skill, every_agent, every_rule, every_command, skill_roots, opencode_agents_root, home, claude_dir, global_root, set())
@@ -861,16 +904,17 @@ def main() -> int:
             if not changes and not stale:
                 codex = "included" if pairing.is_paired(claude_dir) else "left untouched (not paired with this directory)"
                 opencode = "included" if opencode_agents_root is not None else "left untouched (not paired with this directory)"
+                gemini = "included" if gemini_pairing.is_paired(claude_dir) else "left untouched (not paired with this directory)"
                 print(
                     f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); "
-                    f"features off: {', '.join(sorted(off)) or 'none'}; Codex skills: {codex}; opencode agents: {opencode}"
+                    f"features off: {', '.join(sorted(off)) or 'none'}; Codex skills: {codex}; opencode agents: {opencode}; Gemini skills: {gemini}"
                 )
             return 1 if changes or stale else 0
 
         for output in changes:
             write_output(output)
             print(f"Wrote {output.path}")
-        roots = {claude_dir, pairing.codex_dir, opencode_pairing.config_dir}
+        roots = {claude_dir, pairing.codex_dir, opencode_pairing.config_dir, gemini_pairing.config_dir}
         for path in stale:
             path.unlink()
             for stop in roots:
