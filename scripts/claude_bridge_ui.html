@@ -128,6 +128,12 @@
   }
   .badge.effort-high { color: var(--yellow); }
   .badge.effort-xhigh, .badge.effort-max { color: var(--red); }
+  .cache-ok { color: var(--green); }
+  .cache-warn { color: var(--yellow); }
+  .cache-hot { color: var(--red); }
+  .pill.cache-ok { border-color: rgba(61, 220, 151, 0.5); color: var(--green); }
+  .pill.cache-warn { border-color: rgba(244, 193, 80, 0.5); color: var(--yellow); }
+  .pill.cache-hot { border-color: rgba(255, 107, 107, 0.5); color: var(--red); }
   .node-desc {
     color: var(--muted);
     font-size: 11px;
@@ -245,6 +251,7 @@
   <span id="hdr-conn" class="pill">connecting</span>
   <span id="hdr-model" class="pill">-</span>
   <span id="hdr-ctx" class="pill">ctx -</span>
+  <span id="hdr-cache" class="pill">TTL -</span>
   <span id="hdr-cost" class="pill">$0.00</span>
   <span id="hdr-session" class="pill">-</span>
   <div class="spacer"></div>
@@ -264,6 +271,7 @@
       <span id="chat-model" class="badge">-</span>
       <span id="chat-effort" class="badge">-</span>
       <span id="chat-ctx" class="badge">-</span>
+      <span id="chat-cache" class="badge">TTL -</span>
       <span id="chat-status" class="badge">-</span>
       <div class="spacer"></div>
       <div class="filters">
@@ -334,6 +342,24 @@ function ctxText(tokens, limit) {
   return `ctx ${fmtTokens(tokens)}`;
 }
 
+function cacheClass(expiresAt) {
+  if (expiresAt == null) return "";
+  const rem = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
+  if (rem <= 120) return "cache-hot";
+  if (rem <= 600) return "cache-warn";
+  return "cache-ok";
+}
+
+function cacheText(expiresAt, ttlLabel) {
+  if (expiresAt == null) return "TTL -";
+  const rem = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
+  const label = ttlLabel || "?";
+  if (rem >= 600) return `TTL ${Math.floor(rem / 60)}m(${label})`;
+  const m = Math.floor(rem / 60);
+  const s = rem % 60;
+  return m > 0 ? `TTL ${m}m${String(s).padStart(2, "0")}s(${label})` : `TTL ${s}s(${label})`;
+}
+
 function makeBadge(text, extraClass) {
   const el = document.createElement("span");
   el.className = extraClass ? `badge ${extraClass}` : "badge";
@@ -348,6 +374,10 @@ function renderHeader(snap) {
   conn.className = m.alive ? "pill live" : "pill dead";
   document.getElementById("hdr-model").textContent = `${m.model} / ${m.effort}`;
   document.getElementById("hdr-ctx").textContent = ctxText(m.ctx_tokens, m.ctx_limit);
+  const hdrCache = document.getElementById("hdr-cache");
+  const hdrCacheCls = cacheClass(m.cache_expires_at);
+  hdrCache.textContent = cacheText(m.cache_expires_at, m.cache_ttl_label);
+  hdrCache.className = hdrCacheCls ? `pill ${hdrCacheCls}` : "pill";
   document.getElementById("hdr-cost").textContent = `$${(m.cost_usd || 0).toFixed(4)}`;
   document.getElementById("hdr-session").textContent = m.session_id ? m.session_id.slice(0, 8) : "-";
   document.getElementById("node-count").textContent = String(1 + snap.nodes.length);
@@ -412,6 +442,10 @@ function renderTree(snap) {
     const right = document.createElement("span");
     right.textContent = `${node.message_count}件 ${fmtElapsed(node.started_at, node.finished_at)}`;
     meta.appendChild(right);
+    if (node.cache_expires_at != null) {
+      const ttlSpan = makeBadge(cacheText(node.cache_expires_at, node.cache_ttl_label), cacheClass(node.cache_expires_at));
+      meta.appendChild(ttlSpan);
+    }
     el.appendChild(meta);
 
     tree.appendChild(el);
@@ -427,6 +461,8 @@ function renderTree(snap) {
         finished_at: child.finished_at,
         ctx_tokens: child.ctx_tokens,
         ctx_limit: child.ctx_limit,
+        cache_expires_at: child.cache_expires_at,
+        cache_ttl_label: child.cache_ttl_label,
         message_count: child.message_count,
       }, depth + 1);
     }
@@ -444,6 +480,8 @@ function renderTree(snap) {
     finished_at: m.alive ? null : m.ended_at,
     ctx_tokens: m.ctx_tokens,
     ctx_limit: m.ctx_limit,
+    cache_expires_at: m.cache_expires_at,
+    cache_ttl_label: m.cache_ttl_label,
     message_count: m.message_count,
   }, 0);
 }
@@ -451,14 +489,34 @@ function renderTree(snap) {
 function getSelectedInfo(snap) {
   if (state.selected === "main") {
     const m = snap.main;
-    return { id: "main", label: "main", model: m.model, effort: m.effort, ctx_tokens: m.ctx_tokens, ctx_limit: m.ctx_limit, status: m.alive ? "running" : "stopped" };
+    return {
+      id: "main",
+      label: "main",
+      model: m.model,
+      effort: m.effort,
+      ctx_tokens: m.ctx_tokens,
+      ctx_limit: m.ctx_limit,
+      cache_expires_at: m.cache_expires_at,
+      cache_ttl_label: m.cache_ttl_label,
+      status: m.alive ? "running" : "stopped",
+    };
   }
   const n = snap.nodes.find((x) => x.id === state.selected);
   if (!n) {
     state.selected = "main";
     return getSelectedInfo(snap);
   }
-  return { id: n.id, label: `${n.subagent_type} (${n.id.slice(0, 8)})`, model: n.model, effort: n.effort, ctx_tokens: n.ctx_tokens, ctx_limit: n.ctx_limit, status: n.status };
+  return {
+    id: n.id,
+    label: `${n.subagent_type} (${n.id.slice(0, 8)})`,
+    model: n.model,
+    effort: n.effort,
+    ctx_tokens: n.ctx_tokens,
+    ctx_limit: n.ctx_limit,
+    cache_expires_at: n.cache_expires_at,
+    cache_ttl_label: n.cache_ttl_label,
+    status: n.status,
+  };
 }
 
 function renderChatHeader(snap) {
@@ -467,6 +525,10 @@ function renderChatHeader(snap) {
   document.getElementById("chat-model").textContent = info.model;
   document.getElementById("chat-effort").textContent = info.effort;
   document.getElementById("chat-ctx").textContent = ctxText(info.ctx_tokens, info.ctx_limit);
+  const chatCache = document.getElementById("chat-cache");
+  const chatCacheCls = cacheClass(info.cache_expires_at);
+  chatCache.textContent = cacheText(info.cache_expires_at, info.cache_ttl_label);
+  chatCache.className = chatCacheCls ? `badge ${chatCacheCls}` : "badge";
   document.getElementById("chat-status").textContent = info.status;
   document.getElementById("target-hint").textContent = info.id === "main"
     ? "送信先: メインセッション(直接送信)"
@@ -589,7 +651,11 @@ function connectEvents() {
 
 refreshAll().then(connectEvents);
 setInterval(() => {
-  if (state.snapshot) renderTree(state.snapshot);
+  if (state.snapshot) {
+    renderHeader(state.snapshot);
+    renderTree(state.snapshot);
+    renderChatHeader(state.snapshot);
+  }
 }, 2000);
 </script>
 </body>

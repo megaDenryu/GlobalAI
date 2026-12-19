@@ -64,6 +64,9 @@ class AgentNode:
     finished_at: float | None = None
     ctx_tokens: int | None = None
     ctx_limit: int | None = None
+    cache_ttl_sec: int | None = None
+    cache_ttl_label: str | None = None
+    cache_expires_at: float | None = None
     messages: list[dict[str, Any]] = field(default_factory=list)
 
 
@@ -192,6 +195,28 @@ def extract_context_tokens(message: dict[str, Any]) -> int | None:
     return total if found and total > 0 else None
 
 
+def extract_cache_signal(message: dict[str, Any]) -> tuple[int | None, str | None, bool]:
+    """Return (ttl_sec, ttl_label, cache_hit) from assistant message.usage."""
+    usage = message.get("usage")
+    if not isinstance(usage, dict):
+        return None, None, False
+    creation = usage.get("cache_creation")
+    if isinstance(creation, dict):
+        h1 = creation.get("ephemeral_1h_input_tokens")
+        if isinstance(h1, int) and not isinstance(h1, bool) and h1 > 0:
+            return 3600, "1h", True
+        m5 = creation.get("ephemeral_5m_input_tokens")
+        if isinstance(m5, int) and not isinstance(m5, bool) and m5 > 0:
+            return 300, "5m", True
+    read_tokens = usage.get("cache_read_input_tokens")
+    if isinstance(read_tokens, int) and not isinstance(read_tokens, bool) and read_tokens > 0:
+        return None, None, True
+    created_total = usage.get("cache_creation_input_tokens")
+    if isinstance(created_total, int) and not isinstance(created_total, bool) and created_total > 0:
+        return None, None, True
+    return None, None, False
+
+
 def format_tokens(tokens: int) -> str:
     if tokens >= 1_000_000:
         val = tokens / 1_000_000
@@ -208,6 +233,19 @@ def format_ctx(tokens: int | None, limit: int | None) -> str:
         pct = round(tokens / limit * 100)
         return f"ctx={format_tokens(tokens)}/{format_tokens(limit)}({pct}%)"
     return f"ctx={format_tokens(tokens)}"
+
+
+def format_cache_ttl(expires_at: float | None, ttl_label: str | None, now: float) -> str:
+    if expires_at is None:
+        return ""
+    remaining = max(0, int(expires_at - now))
+    label = ttl_label or "?"
+    if remaining >= 600:
+        return f"TTL={remaining // 60}m({label})"
+    minutes, secs = divmod(remaining, 60)
+    if minutes > 0:
+        return f"TTL={minutes}m{secs:02d}s({label})"
+    return f"TTL={secs}s({label})"
 
 
 def format_elapsed(start: float, end: float | None, now: float) -> str:
@@ -239,6 +277,9 @@ class AgentTracker:
         self._root_cwd = cwd
         self._root_ctx_tokens: int | None = None
         self._root_ctx_limit: int | None = None
+        self._root_cache_ttl_sec: int | None = None
+        self._root_cache_ttl_label: str | None = None
+        self._root_cache_expires_at: float | None = None
         self._root_cost_usd = 0.0
         self._root_started_at = time.time()
         self._root_ended_at: float | None = None
@@ -289,17 +330,43 @@ class AgentTracker:
         self._flush_tree()
         self._notify()
 
-    def on_usage(self, parent_id: str | None, ctx_tokens: int) -> None:
+    def on_usage(
+        self,
+        parent_id: str | None,
+        ctx_tokens: int | None,
+        cache_ttl_sec: int | None = None,
+        cache_ttl_label: str | None = None,
+        cache_hit: bool = False,
+        now: float | None = None,
+    ) -> None:
+        ts = time.time() if now is None else now
         changed = False
         with self._lock:
             if parent_id and parent_id in self._nodes:
                 node = self._nodes[parent_id]
-                if node.ctx_tokens != ctx_tokens:
+                if ctx_tokens is not None and node.ctx_tokens != ctx_tokens:
                     node.ctx_tokens = ctx_tokens
                     changed = True
-            elif self._root_ctx_tokens != ctx_tokens:
-                self._root_ctx_tokens = ctx_tokens
-                changed = True
+                if cache_ttl_sec is not None:
+                    node.cache_ttl_sec = cache_ttl_sec
+                    node.cache_ttl_label = cache_ttl_label
+                    node.cache_expires_at = ts + cache_ttl_sec
+                    changed = True
+                elif cache_hit and node.cache_ttl_sec is not None:
+                    node.cache_expires_at = ts + node.cache_ttl_sec
+                    changed = True
+            else:
+                if ctx_tokens is not None and self._root_ctx_tokens != ctx_tokens:
+                    self._root_ctx_tokens = ctx_tokens
+                    changed = True
+                if cache_ttl_sec is not None:
+                    self._root_cache_ttl_sec = cache_ttl_sec
+                    self._root_cache_ttl_label = cache_ttl_label
+                    self._root_cache_expires_at = ts + cache_ttl_sec
+                    changed = True
+                elif cache_hit and self._root_cache_ttl_sec is not None:
+                    self._root_cache_expires_at = ts + self._root_cache_ttl_sec
+                    changed = True
         if changed:
             self._flush_tree()
             self._notify()
@@ -387,6 +454,9 @@ class AgentTracker:
                     "finished_at": self._nodes[nid].finished_at,
                     "ctx_tokens": self._nodes[nid].ctx_tokens,
                     "ctx_limit": self._nodes[nid].ctx_limit,
+                    "cache_ttl_sec": self._nodes[nid].cache_ttl_sec,
+                    "cache_ttl_label": self._nodes[nid].cache_ttl_label,
+                    "cache_expires_at": self._nodes[nid].cache_expires_at,
                     "message_count": len(self._nodes[nid].messages),
                 }
                 for nid in self._order
@@ -399,6 +469,9 @@ class AgentTracker:
                     "cwd": self._root_cwd,
                     "ctx_tokens": self._root_ctx_tokens,
                     "ctx_limit": self._root_ctx_limit,
+                    "cache_ttl_sec": self._root_cache_ttl_sec,
+                    "cache_ttl_label": self._root_cache_ttl_label,
+                    "cache_expires_at": self._root_cache_expires_at,
                     "cost_usd": self._root_cost_usd,
                     "started_at": self._root_started_at,
                     "ended_at": self._root_ended_at,
@@ -421,6 +494,9 @@ class AgentTracker:
             root_ctx = format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
             if root_ctx:
                 header += f" {root_ctx}"
+            root_ttl = format_cache_ttl(self._root_cache_expires_at, self._root_cache_ttl_label, ts)
+            if root_ttl:
+                header += f" {root_ttl}"
             if self._root_session_id:
                 header += f" (session={self._root_session_id})"
             children: dict[str | None, list[str]] = {}
@@ -439,8 +515,10 @@ class AgentTracker:
                     elapsed = format_elapsed(node.started_at, node.finished_at, ts)
                     ctx_part = format_ctx(node.ctx_tokens, node.ctx_limit)
                     ctx_text = f" {ctx_part}" if ctx_part else ""
+                    ttl_part = format_cache_ttl(node.cache_expires_at, node.cache_ttl_label, ts)
+                    ttl_text = f" {ttl_part}" if ttl_part else ""
                     desc_part = f' "{node.description}"' if node.description else ""
-                    lines.append(f"{prefix}{connector}[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part}{ctx_text} {elapsed}")
+                    lines.append(f"{prefix}{connector}[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part}{ctx_text}{ttl_text} {elapsed}")
                     walk(node_id, prefix + ("   " if is_last else "│  "))
 
             walk(None, "")
@@ -549,8 +627,9 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
         if not isinstance(message, dict):
             return []
         ctx_tokens = extract_context_tokens(message)
-        if ctx_tokens is not None:
-            tracker.on_usage(parent_id, ctx_tokens)
+        cache_ttl_sec, cache_ttl_label, cache_hit = extract_cache_signal(message)
+        if ctx_tokens is not None or cache_ttl_sec is not None or cache_hit:
+            tracker.on_usage(parent_id, ctx_tokens, cache_ttl_sec, cache_ttl_label, cache_hit, now)
         content = message.get("content")
         if not isinstance(content, list):
             return []
