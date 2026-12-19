@@ -1,8 +1,8 @@
 """Antigravity (Gemini) のカスタム statusLine コマンド。Claude Code の statusline.mjs と同じ 2 行構成を表示する。
 
-- 1 行目: モデル名(+ effort) | 現在のモード(active-modes にあれば) | ctx % | 5h % / 7d % または quota % | $費用
+- 1 行目: モデル名(+ effort) | 現在のモード(active-modes にあれば) | ctx % | idle 経過時間(非作業時) | 5h % / 7d % | $費用
 - 2 行目: 作業ディレクトリ(~/...) [ブランチ ↑先行 ↓遅れ]
-- 標準入力の JSON は ~/.gemini/config/statusline/<conversation_id>.json にも書き出す(実スキーマ確認・連携用)
+- 標準入力の JSON は ~/.gemini/config/statusline/<conversation_id>.json にも書き出す(実スキーマ確認・前回アクティブ時刻の保持用)
 - 入力が壊れていても UI を壊さず終了コード 0 で終える
 """
 from __future__ import annotations
@@ -70,7 +70,36 @@ def extract_conversation_id(payload: dict[str, Any]) -> str | None:
     return None
 
 
-def dump_payload(payload: dict[str, Any], conversation_id: str | None, dump_dir: Path) -> None:
+def read_previous_last_active(conversation_id: str | None, dump_dir: Path) -> float | None:
+    if conversation_id is None:
+        return None
+    path = dump_dir / f"{conversation_id}.json"
+    if not path.is_file():
+        return None
+    try:
+        previous = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return None
+    return as_float(previous.get("last_active_at")) if isinstance(previous, dict) else None
+
+
+def resolve_last_active(payload: dict[str, Any], previous: float | None, now: float) -> float | None:
+    if payload.get("agent_state") == "working":
+        return now
+    if previous is not None:
+        return previous
+    transcript = payload.get("transcript_path")
+    if isinstance(transcript, str) and transcript:
+        candidate = Path(transcript)
+        if candidate.is_file():
+            try:
+                return candidate.stat().st_mtime
+            except OSError:
+                return None
+    return None
+
+
+def dump_payload(payload: dict[str, Any], conversation_id: str | None, dump_dir: Path, last_active_at: float | None) -> None:
     if conversation_id is None:
         return
     try:
@@ -82,7 +111,9 @@ def dump_payload(payload: dict[str, Any], conversation_id: str | None, dump_dir:
                     old.unlink()
             except OSError:
                 continue
-        record = {"received_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **payload}
+        record: dict[str, Any] = {"received_at": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()), **payload}
+        if last_active_at is not None:
+            record["last_active_at"] = last_active_at
         tmp = dump_dir / f"{conversation_id}.json.tmp"
         tmp.write_text(json.dumps(record, ensure_ascii=False), encoding="utf-8")
         tmp.replace(dump_dir / f"{conversation_id}.json")
@@ -177,21 +208,14 @@ def format_quota_parts(payload: dict[str, Any]) -> list[str]:
     return parts
 
 
-def format_cache_hit(context_window: dict[str, Any]) -> str | None:
-    usage = context_window.get("current_usage")
-    if not isinstance(usage, dict):
+def format_idle(payload: dict[str, Any], last_active_at: float | None, now: float) -> str | None:
+    # 作業中は「キャッシュが切れる前に返信するか」の判断が不要なので出さない
+    if payload.get("agent_state") == "working" or last_active_at is None:
         return None
-    cache_read = as_float(usage.get("cache_read_input_tokens"))
-    input_tokens = as_float(usage.get("input_tokens")) or 0.0
-    cache_create = as_float(usage.get("cache_creation_input_tokens")) or 0.0
-    if cache_read is None:
-        return None
-    total = cache_read + input_tokens + cache_create
-    if total <= 0:
-        return None
-    pct = cache_read / total * 100.0
-    color = "green" if pct >= 80 else "yellow" if pct >= 40 else "red"
-    return colorize(color, f"cache {round(pct)}%")
+    elapsed = max(0.0, now - last_active_at)
+    # Gemini 4 系の暗黙キャッシュは最低 5 分保証、それ以降はベストエフォート
+    color = "green" if elapsed < 5 * 60 else "yellow" if elapsed < 15 * 60 else "red"
+    return colorize(color, f"idle {format_duration(elapsed)}")
 
 
 def run_git(args: list[str], cwd: str) -> str | None:
@@ -237,7 +261,7 @@ def shorten_path(raw_path: str) -> str:
     return normalized
 
 
-def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path) -> str:
+def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path, last_active_at: float | None, now: float) -> str:
     parts: list[str] = []
     model_text = format_model(payload)
     if model_text:
@@ -250,9 +274,9 @@ def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path)
         used_pct = as_float(context_window.get("used_percentage"))
         if used_pct is not None:
             parts.append(colorize(usage_color(used_pct), f"ctx {round(used_pct)}%"))
-        cache_text = format_cache_hit(context_window)
-        if cache_text is not None:
-            parts.append(cache_text)
+    idle_text = format_idle(payload, last_active_at, now)
+    if idle_text is not None:
+        parts.append(idle_text)
     parts.extend(format_quota_parts(payload))
     cost = payload.get("cost")
     if isinstance(cost, dict):
@@ -289,8 +313,11 @@ def main() -> int:
         mode_dir = Path(mode_override) if mode_override else home / MODE_DIR_REL
         dump_dir = Path(dump_override) if dump_override else home / STATUSLINE_DUMP_DIR_REL
         conversation_id = extract_conversation_id(payload)
-        dump_payload(payload, conversation_id, dump_dir)
-        text = render(payload, conversation_id, mode_dir)
+        now = time.time()
+        previous = read_previous_last_active(conversation_id, dump_dir)
+        last_active_at = resolve_last_active(payload, previous, now)
+        dump_payload(payload, conversation_id, dump_dir, last_active_at)
+        text = render(payload, conversation_id, mode_dir, last_active_at, now)
         if text:
             sys.stdout.buffer.write(text.encode("utf-8"))
             sys.stdout.buffer.flush()
