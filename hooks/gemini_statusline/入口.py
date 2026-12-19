@@ -213,9 +213,13 @@ def format_idle(payload: dict[str, Any], last_active_at: float | None, now: floa
     if payload.get("agent_state") == "working" or last_active_at is None:
         return None
     elapsed = max(0.0, now - last_active_at)
-    # Gemini 4 系の暗黙キャッシュは最低 5 分保証、それ以降はベストエフォート
-    color = "green" if elapsed < 5 * 60 else "yellow" if elapsed < 15 * 60 else "red"
-    return colorize(color, f"idle {format_duration(elapsed)}")
+    duration = format_duration(elapsed)
+    # Gemini 4 系は 5 分までは保証、5〜14 分は目安の猶予、15 分以上は timeout 表示にする
+    if elapsed < 5 * 60:
+        return colorize("green", f"idle {duration}/5m")
+    if elapsed < 15 * 60:
+        return colorize("yellow", f"idle {duration}/14m")
+    return colorize("red", f"timeout {duration}")
 
 
 def run_git(args: list[str], cwd: str) -> str | None:
