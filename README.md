@@ -261,7 +261,12 @@ claude-dir = "~/.claude-personal"
 
 実装は `tools/gemini_pairing.py` にある。
 
-なお、自動コンパクション後にモードを忘れないよう、Antigravity の `~/.gemini/config/hooks.json` の `PreInvocation` に `{GlobalAI}/hooks/gemini_active_mode/入口.py` を登録すると、各ターンの最初に `~/.gemini/config/active-modes/<会話ID>.json` を読んで現在のモードを 1 行だけ差し込み、最終更新から 1 週間以上経った状態ファイルを自動で削除する。また、`~/.gemini/antigravity-cli/settings.json` の `statusLine` に `{GlobalAI}/hooks/gemini_statusline/入口.py` を登録すると、Claude Code の statusline と同じ 2 行構成(モデル・モード・ctx・クォータ・費用 / 作業ディレクトリ・ブランチ)を表示し、入力 JSON を `~/.gemini/config/statusline/<会話ID>.json` へ書き出す。
+### 別 PC での Gemini 連携セットアップ(フック・statusLine・注意点)
+
+- **モード維持フック**: `~/.gemini/config/hooks.json` の `PreInvocation` に `python <GlobalAI>/hooks/gemini_active_mode/入口.py` を登録する(既存のキーと別名で並べる)。各ターンの最初に `~/.gemini/config/active-modes/<会話ID>.json` を読んで現在のモードを 1 行だけ差し込み、最終更新から 1 週間以上経った状態ファイルを自動で削除する。
+- **statusLine**: `~/.gemini/antigravity-cli/settings.json` の `statusLine` に `python <GlobalAI>/hooks/gemini_statusline/入口.py` を登録する。Claude Code と同じ 2 行構成(1 行目: モデル・モード・`ctx %`・非作業時の `idle xm/5m` / `idle xm/14m` / `timeout xm`・`5h %`/`7d %`(実スキーマ `quota.gemini-5h` / `quota.gemini-weekly` とリセット残り時間) / 2 行目: `~/...` パスと `[branch ↑先行 ↓遅れ]`)を表示し、入力 JSON を `~/.gemini/config/statusline/<会話ID>.json` へ書き出す(7 日以上古いものは自動削除)。
+- **Windows の注意**: Antigravity CLI は `cmd /c` へ配列でコマンドを渡すため、パスに空白が無い場合はダブルクォートで囲まない(`python "C:\...\入口.py"` のように書くと `\"C:\...\入口.py\"` と誤認されて失敗する)。
+- **常時ルールの注意**: `~/.gemini/config/rules/` に `CLAUDE.md` 全文読込を強制するルールがあると、モードごとの読み込み方針と衝突する。YAML frontmatter(`trigger:`)が無いファイルは `Invalid rule trigger` エラーにもなるため置かない。
 
 ## アーカイブ
 
@@ -367,6 +372,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 | `scripts/自分を再起動する.py` | メインセッションが打つ。再起動の依頼を書き、hook `自分のコンパクション` の合図の席を取り、同じワークスペースの新しいタブに再起動係(Haiku の Claude Code。指示は `scripts/自分の再起動/再起動係への指示.md`)を起こし、再起動係が起きないか黙ったときに打ち切って知らせる見張り(`scripts/自分の再起動/見張り.py`)を切り離して起こす。`--待つ` を付けて Bash の `run_in_background` で走らせると、再起動が打ち切られたとき、入口が終了コード 5 で終わり、メインセッションへバックグラウンドの作業の終わりの知らせとして届く(`scripts/自分の再起動/入口で待つ.py`)。再開のコマンドには、引数 `--モデル`(無ければ会話の記録の最後のモデル)の `--model` を毎回付ける(`scripts/自分の再起動/再開のモデル.py`)。再開の指示のファイルは省いてよい(省くと短い文を送る)。端末のアプリに頼る部分は `scripts/端末のアプリ/` にある | スキル `self-restart` を使う者 |
 | `scripts/再起動係の道具.py` | 再起動係が打つ。メインセッションの応答の終わりを待ち、`/exit` を送り、終わる前の確認に答え、同じペインで `claude --resume` を打ち、立ち上がりを待って再開の指示を送り、届いたのを見る(`進める`)。知らない画面や、終わる前の確認に知らない種類の作業が並んだときは打ち切らずに再起動係へ回し、再起動係は画面を読んで `進める --画面 <種類>` で道具の知っている種類として進めるか、`画面を読む`・`キーを送る`・`記録する`・`終える` を使う。元のプロセスが終わった後に画面の読みが古くなるときは、端末が生きていれば画面を信じずに再開のコマンドを打ち、再開したプロセスを OS で確かめる。打ち切るときは、終わる前の確認が開いたままなら Esc で閉じてから、メインセッションのペイン・声(ONE.O.NET)・OS の通知・再起動係のペインの順に知らせる。結果を設定フォルダの下の `自分の再起動/結果/` に書く | 再起動係 |
 | `scripts/自分の再起動/見張り.py` | 再起動係が起きない・黙ったときに、再起動を打ち切り、メインセッションのペイン・声・OS の通知・再起動係のペインの順に知らせる。`scripts/自分を再起動する.py` がメインセッションの Claude Code から切り離して起こす | `scripts/自分を再起動する.py` |
+| `scripts/claude_bridge.py` | Claude Code を `-p --verbose --input-format stream-json --output-format stream-json --include-partial-messages --forward-subagent-text` で常駐起動し、プレーンテキスト 1 行の入力を user メッセージ JSON に包んで送り、出力から `stream_event` 等を間引いた要約だけを流す(`/quit` または EOF で終了)。`python scripts/claude_bridge.py --cwd <作業ディレクトリ> [--resume <ID>] [--remote-control] [--log <パス>] [--raw-log <パス>]` | スキル `claude-mediation-mode`(Gemini) |
 
 ## 読むファイルの表
 
