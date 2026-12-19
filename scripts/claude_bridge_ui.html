@@ -506,8 +506,12 @@ function renderMessages(messages, forceScroll) {
   if (forceScroll || atBottom) box.scrollTop = box.scrollHeight;
 }
 
+// サーバーが GET / のときに起動ごとの合言葉へ置き換える(claude_bridge_server.py の仕様)
+const BRIDGE_TOKEN = "__BRIDGE_TOKEN__";
+const AUTH_HEADERS = { "X-Bridge-Token": BRIDGE_TOKEN };
+
 async function loadState() {
-  const res = await fetch("/api/state");
+  const res = await fetch("/api/state", { headers: AUTH_HEADERS });
   if (!res.ok) return;
   const snap = await res.json();
   state.snapshot = snap;
@@ -519,7 +523,7 @@ async function loadState() {
 
 async function loadMessages(forceScroll = false) {
   const target = state.selected;
-  const res = await fetch(`/api/messages?node=${encodeURIComponent(target)}`);
+  const res = await fetch(`/api/messages?node=${encodeURIComponent(target)}`, { headers: AUTH_HEADERS });
   if (!res.ok) return;
   const data = await res.json();
   if (target !== state.selected) return;
@@ -540,7 +544,7 @@ async function sendText() {
   if (!text) return;
   const res = await fetch("/api/send", {
     method: "POST",
-    headers: { "Content-Type": "application/json" },
+    headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
     body: JSON.stringify({ target: state.selected, text }),
   });
   const data = await res.json().catch(() => ({ ok: false, detail: "error" }));
@@ -563,7 +567,7 @@ document.getElementById("input").addEventListener("keydown", (e) => {
 });
 document.getElementById("btn-quit").addEventListener("click", async () => {
   if (!confirm("Claude ブリッジを終了しますか？")) return;
-  await fetch("/api/quit", { method: "POST" });
+  await fetch("/api/quit", { method: "POST", headers: { ...AUTH_HEADERS, "Content-Type": "application/json" }, body: "{}" });
 });
 for (const btn of document.querySelectorAll(".filters button")) {
   btn.addEventListener("click", () => {
@@ -575,7 +579,7 @@ for (const btn of document.querySelectorAll(".filters button")) {
 }
 
 function connectEvents() {
-  const es = new EventSource(`/api/events?after=${Math.max(0, state.seq)}`);
+  const es = new EventSource(`/api/events?after=${Math.max(0, state.seq)}&token=${encodeURIComponent(BRIDGE_TOKEN)}`);
   es.onmessage = () => { refreshAll(); };
   es.onerror = () => {
     es.close();

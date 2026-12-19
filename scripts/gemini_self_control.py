@@ -11,6 +11,16 @@
 - 応答の終わり待ちは `~/.gemini/config/statusline/<会話ID>.json` の `agent_state` で判定する(新フック不要)。
 - 端末操作(画面読み取り・送信)は既存の `scripts/端末のアプリ/Orcaの端末.py` を再利用する。
 - ログは `~/.gemini/config/self-control/<会話ID>.log` に残る。
+
+仕様:
+- 目的: Antigravity(Gemini)が、Haiku などの別セッションを使わずに、自分の compact・clear・restart を区切りで行えるようにする。
+- 受け持つ範囲: 応答の終わりを待ち、入力欄が空であることを確かめてから、Orca の端末へ `/compact`・`/clear`・`/exit` と再開の指示を打つこと。
+  何をいつ起こすかの判断は Gemini が持ち、この道具は判断しない。
+- 入力と出力: 引数と環境変数(ANTIGRAVITY_CONVERSATION_ID・ORCA_TERMINAL_HANDLE・ANTIGRAVITY_AGENTAPI_EXE)。終了コードは、入口が 0(ワーカーを起こした)・2(引数か前提の誤り)・3(Orca が無い)、
+  ワーカーが 0(済んだ)・2(入力欄に下書きがあり止めた)・4(応答の終わりを待ちきれない)・5(打てなかった)・6(完了を見られなかった)・7(再開の指示を打てなかった)。
+- 再開の1行は、端末のシェル(agy.exe の親プロセス。--shell で指定もできる)に合わせて引用する。PowerShell では、引用したパスの前に `&` を付ける。
+- 良いの物差し: 頼んだ回のうち、再開の指示の送信まで済んだ回の割合と、下書きを守って止めた回(下書きを消した回は 0 でなければならない)。
+- 測るもの・残す所: 上のログ(段ごとの結果と終了コード)。見つける者・改善の流れと、ログを消すことは、まだ無い。作る issue は GlobalAI issue #283 である。
 """
 from __future__ import annotations
 
@@ -179,19 +189,45 @@ def is_pid_alive(pid: int) -> bool:
         return False
 
 
-def build_resume_command(conversation_id: str, agy_exe: str, model: str | None, effort: str | None) -> str:
-    # Windows の PowerShell/cmd 両方で通りやすいよう、空白を含むときだけクォートする
-    def q(token: str) -> str:
-        if any(c in token for c in (" ", "\t")):
-            return f'"{token}"'
-        return token
+SHELL_CHOICES = ("auto", "powershell", "cmd", "posix")
+POWERSHELL_NAMES = frozenset({"pwsh.exe", "powershell.exe"})
 
-    parts = [q(agy_exe), "--resume", conversation_id]
+
+def detect_terminal_shell(agy_pid: int | None) -> str:
+    """agy.exe の親プロセスの名前から、再開コマンドを打つ端末のシェルを決める。分からなければ powershell とみなす。"""
+    if sys.platform != "win32":
+        return "posix"
+    if agy_pid is None:
+        return "powershell"
+    ps_script = (
+        f"$p = Get-CimInstance Win32_Process -Filter \"ProcessId={agy_pid}\"; "
+        "if ($p) { (Get-CimInstance Win32_Process -Filter \"ProcessId=$($p.ParentProcessId)\").Name }"
+    )
+    try:
+        res = subprocess.run(["powershell", "-NoProfile", "-Command", ps_script], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=10)
+    except (OSError, subprocess.SubprocessError):
+        return "powershell"
+    name = res.stdout.strip().lower()
+    if name == "cmd.exe":
+        return "cmd"
+    return "powershell"
+
+
+def build_resume_command(conversation_id: str, agy_exe: str, model: str | None, effort: str | None, shell: str) -> str:
+    """端末の入力欄へ打つ `agy --resume` の1行を作る。
+    PowerShell では、引用符で囲んだパスを先頭に置くと文字列の式になって構文エラーになるので、呼び出し演算子 `&` を付ける。"""
+    parts = [agy_exe, "--resume", conversation_id]
     if model:
-        parts += ["--model", q(model)]
+        parts += ["--model", model]
     if effort:
         parts += ["--effort", effort]
-    return " ".join(parts) if sys.platform == "win32" else shlex.join(parts)
+    if shell == "posix":
+        return shlex.join(parts)
+    needs_quote = [any(c in token for c in (" ", "\t", "'", '"', "&", "(", ")", ";")) for token in parts]
+    if shell == "cmd":
+        return " ".join(f'"{token}"' if quote else token for token, quote in zip(parts, needs_quote))
+    quoted = [("'" + token.replace("'", "''") + "'") if quote else token for token, quote in zip(parts, needs_quote)]
+    return ("& " + " ".join(quoted)) if needs_quote[0] else " ".join(quoted)
 
 
 def wait_until_idle(conversation_id: str, timeout_sec: float, log_path: Path) -> bool:
@@ -365,7 +401,8 @@ def run_worker(args: argparse.Namespace) -> int:
     else:
         time.sleep(4.0)
     time.sleep(1.5)
-    resume_cmd = build_resume_command(conversation_id, args.agy_exe, args.model, args.effort)
+    shell = detect_terminal_shell(pid) if args.shell == "auto" else args.shell
+    resume_cmd = build_resume_command(conversation_id, args.agy_exe, args.model, args.effort, shell)
     if not send_text(orca, handle, resume_cmd, log_path, resume_cmd):
         return 5
     if not wait_for_agy_prompt(orca, handle, args.action_timeout, log_path):
@@ -395,7 +432,8 @@ def launch_entry(args: argparse.Namespace) -> int:
 
     agy_exe = os.environ.get("ANTIGRAVITY_AGENTAPI_EXE") or "agy"
     pid, cmdline = find_agy_process_info(args.pid)
-    resume_cmd = build_resume_command(conversation_id, agy_exe, args.model, args.effort)
+    shell = detect_terminal_shell(pid) if args.shell == "auto" else args.shell
+    resume_cmd = build_resume_command(conversation_id, agy_exe, args.model, args.effort, shell)
     log_path = log_path_for(conversation_id)
 
     if args.dry_run:
@@ -408,6 +446,7 @@ def launch_entry(args: argparse.Namespace) -> int:
         print(f"pid={pid} cmdline={cmdline or '?'}")
         print(f"agent_state={sl.get('agent_state') if sl else '?'} ctx={read_context_pct(sl)}")
         print(f"input_box={draft_state}")
+        print(f"shell={shell}")
         print(f"resume_cmd={resume_cmd}")
         print(f"log_path={log_path}")
         return 0
@@ -423,6 +462,8 @@ def launch_entry(args: argparse.Namespace) -> int:
         handle,
         "--agy-exe",
         agy_exe,
+        "--shell",
+        shell,
         "--wait-timeout",
         str(args.wait_timeout),
         "--action-timeout",
@@ -457,6 +498,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--handle", default="", help="既定: ORCA_TERMINAL_HANDLE")
     parser.add_argument("--pid", type=int, default=None, help="restart で終了を待つ agy.exe の PID")
     parser.add_argument("--agy-exe", default="agy", help="内部用: 再起動時に呼ぶ agy のパス")
+    parser.add_argument("--shell", choices=SHELL_CHOICES, default="auto", help="再開コマンドを打つ端末のシェル(既定 auto: agy.exe の親プロセスから決める)")
     parser.add_argument("--model", default=None, help="restart 時に付ける --model")
     parser.add_argument("--effort", default=None, help="restart 時に付ける --effort")
     parser.add_argument("--wait-timeout", type=float, default=600.0, help="応答終了待ちの上限秒")

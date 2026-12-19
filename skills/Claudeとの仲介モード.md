@@ -23,6 +23,7 @@
 
 - **基本は常駐の双方向ストリーミングでつなぐ**: 素の `claude -p "指示"` のような 1 回きりの呼び出しは使わない。薄いブリッジ `{GlobalAI}/scripts/claude_bridge.py` で常駐させ、出力を間引いて監視しつつ、プレーンテキスト(1 行)でいつでも追加指示・介入を送れるようにする。
   - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ> --model opus --effort medium --ui`(Web UI は `http://127.0.0.1:7950/` 固定。再開時は `--resume <ID>`、スマホ連携時は `--remote-control`、階層ツリーのファイル出力は `--tree-file <パス>`、生ログが必要なら `--raw-log <パス>`)
+  - Web UI は、ブリッジが起動ごとに作る合言葉を埋め込んだ画面からしか送れない(外のページからの要求は拒まれる)。UI から送った文は、JSON の形でも、必ず利用者の発言として Claude へ渡る。`--ui` で起動したときは、標準入力が閉じても終わらず、UI の終了ボタンか `/quit` で終える。
   - 配下ノード宛てに Web UI から介入文を送ると、Claude の仕様上メインセッション経由(`[介入先: <役名> id=...]`)として届く。
   - モデルと effort: **`effort` の default(省略)は絶対禁止。** `--effort` は必ず明示指定する(基本は `medium`、難しい判断・原因調査が多いなら `high`。`xhigh` と `max` は使わない)。`--model` も明示する(基本は `opus`、明確に軽い単発作業だけ `sonnet`)。
   - 配下の階層・役割・model/effort は `Agent` の起動(`spawn`)・完了(`done`)で自動追跡される。`/tree` を送ると現在のツリーがその場で表示される。
@@ -51,7 +52,7 @@
 
 - このモードに入ったら、`~/.gemini/config/active-modes/<会話ID>.json` に `mode`(`"claude-mediation-mode"`)と `skill_path`(この `SKILL.md` のパス)を書き込む。Claude のセッション ID が決まったら `claude_session_id` も書き足す。
 - 別のモードへ切り替えるときは同じファイルを上書きし、オーナーからモード終了の指示を受けたらファイルを削除する。
-- 最終更新から 1 週間以上経ったファイルは、`PreInvocation` フック(`{GlobalAI}/hooks/gemini_active_mode/入口.py`)が自動で削除する。
+- 最終更新から 1 週間以上経ったファイルは、`PreInvocation` フック(`{GlobalAI}/hooks/Geminiのモードの維持/入口.py`)が自動で削除する。
 
 ## 仲介モードに入ったら最初に読むもの
 
@@ -69,6 +70,13 @@
 
 - 必要なときだけ読むもの: `{GlobalAI}/rules/作業の進め方.md`(Claude の進め方が違反に見えたとき)、対象リポジトリの `CLAUDE.md`・`.claude/`。
 - 読まないもの: `{GlobalAI}/rules/文章と語.md`・`{GlobalAI}/data/deprecated_words.csv`(Claude 向けの言葉選び対策のため Gemini は不要)。
+
+## 仕様
+
+- 目的: オーナーが Gemini と話しながら、Claude Code の作業を監視し、介入し、結果を自然な日本語で受け取れるようにする。
+- 受け持つ範囲: Gemini が仲介役に入る条件・Claude とのつなぎ方・伝え方・モードの維持。Claude 側の役と判断は Claude の規約が持ち、Gemini は差し戻すだけにする。
+- 良いの物差し: オーナーが Claude の出力を読み直さずに判断できた回の割合と、Gemini の要約で事実・数値・未解決の論点が落ちたとオーナーが直した回(0 が良い)。
+- 測るもの・見つける者・改善の流れ: まだ無い。部品(ブリッジ・自己制御・モードの維持・状態行)の分と合わせて GlobalAI の issue #283 で作る。
 
 ## 参照するファイル
 

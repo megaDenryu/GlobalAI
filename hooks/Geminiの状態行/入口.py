@@ -4,6 +4,12 @@
 - 2 行目: 作業ディレクトリ(~/...) [ブランチ ↑先行 ↓遅れ]
 - 標準入力の JSON は ~/.gemini/config/statusline/<conversation_id>.json にも書き出す(実スキーマ確認・前回アクティブ時刻の保持用)
 - 入力が壊れていても UI を壊さず終了コード 0 で終える
+
+仕様:
+- 目的: オーナーが Antigravity の画面で、Claude Code と同じ形で、文脈の使用率・待ち時間・クォータを見て、区切りを判断できるようにする。
+- 受け持つ範囲: 入力の JSON から2行を作ることと、入力を会話ごとに書き出すこと(gemini_self_control.py が agent_state を読む)。
+- 良いの物差し: 欄が欠けて「?」を出した回が 0 であること。
+- 測るもの・残す所: 書き出した入力の JSON(7日で消す)。見つける者・改善の流れは、まだ無い。作る issue は GlobalAI issue #283 である。
 """
 from __future__ import annotations
 

@@ -1,14 +1,23 @@
 """Claude Code を --output-format stream-json で常駐起動し、仲介役(Gemini)が監視・介入するための薄いブリッジ。
 
 使い方:
-  python scripts/claude_bridge.py --cwd <作業ディレクトリ> --effort <段階> [--resume <ID>] [--model <名前>] [--name <名前>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--agents-dir <パス>] [--ui] [--ui-port 7950] [--no-open]
+  python scripts/claude_bridge.py --cwd <作業ディレクトリ> --model <名前> --effort <low|medium|high> [--resume <ID>] [--name <名前>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--agents-dir <パス>] [--ui] [--no-open]
 
 - stdin にプレーンテキストを 1 行送ると、stream-json の user メッセージに包んで Claude へ送る
-- 先頭が '{' で type キーを持つ JSON 行はそのまま Claude へ渡す
+- stdin から送った行のうち、先頭が '{' で type キーを持つ JSON 行はそのまま Claude へ渡す(Web UI から送った本文は必ず user メッセージに包む)
 - '/tree' で現在追跡中のエージェント階層(役・model・effort・ctx・状態)を表示する
-- '/quit' または EOF(または Web UI の終了ボタン)で Claude を綺麗に終了し、最後の session_id を出して終える
-- --ui を付けると http://127.0.0.1:7950(固定)でツリー・チャット状況・介入 UI を提供する
+- '/quit'・Web UI の終了ボタン・Claude の終了で、Claude を綺麗に終了し、最後の session_id を出して終える。
+  stdin の EOF でも終えるが、--ui のときは EOF で終えず、UI の終了ボタンか Claude の終了を待つ(stdin の無い起動でも UI だけで操作できるようにするため)
+- --ui を付けると http://127.0.0.1:7950(固定。台帳 skills/ポート台帳.md)でツリー・チャット状況・介入 UI を提供する
 - stdout(および --log)には stream_event 等を間引いた要約だけを出す(--raw-log 指定時は生 NDJSON も保存)
+
+仕様(スキル claude-mediation-mode との約束):
+- 目的: 仲介役(Gemini)が、Claude Code を1つの常駐プロセスとして動かし、出力を間引いて監視し、いつでも介入できるようにする。
+- --model と --effort は必須。effort は low/medium/high に限る(スキルが xhigh と max と既定値の省略を禁じているため)。
+- claude の実行ファイルは shutil.which で解決する(Windows で npm 版の claude.cmd も起動できるようにするため)。
+- 良いの物差し: オーナーと Gemini が、Claude のセッションを止めずに監視・介入できること。外から拒んだ UI の要求は 0 が普通である。
+- 測るもの・残す所: --log(間引いた要約)と --raw-log(生の NDJSON)を指定したときだけ追記する。UI が拒んだ要求の数は /api/state の ui_rejected に出るだけで、残さない。
+- 見つける者・改善の流れ: まだ無い。作る issue は GlobalAI issue #283 である。
 """
 from __future__ import annotations
 
@@ -17,6 +26,7 @@ import json
 import os
 import queue
 import re
+import shutil
 import subprocess
 import sys
 import threading
@@ -32,7 +42,7 @@ from claude_bridge_server import BridgeEventBus, DEFAULT_UI_HOST, DEFAULT_UI_POR
 TOOL_SUMMARY_LIMIT = 140
 THINKING_SUMMARY_LIMIT = 240
 MAX_MESSAGES_PER_NODE = 200
-EFFORT_CHOICES = ("low", "medium", "high", "xhigh", "max")
+EFFORT_CHOICES = ("low", "medium", "high")
 
 
 @dataclass(frozen=True)
@@ -449,9 +459,9 @@ class AgentTracker:
             return
 
 
-def build_command(args: argparse.Namespace) -> list[str]:
+def build_command(args: argparse.Namespace, claude_exe: str) -> list[str]:
     cmd = [
-        "claude",
+        claude_exe,
         "-p",
         "--verbose",
         "--input-format",
@@ -463,10 +473,7 @@ def build_command(args: argparse.Namespace) -> list[str]:
     ]
     if args.resume:
         cmd += ["--resume", args.resume]
-    if args.model:
-        cmd += ["--model", args.model]
-    if args.effort:
-        cmd += ["--effort", args.effort]
+    cmd += ["--model", args.model, "--effort", args.effort]
     if args.name:
         cmd += ["--name", args.name]
     if args.permission_mode:
@@ -618,11 +625,12 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
     return []
 
 
-def encode_input_line(line: str) -> bytes | None:
+def encode_input_line(line: str, allow_raw_json: bool) -> bytes | None:
+    """Wrap a line as a stream-json user message. Only lines typed on stdin (allow_raw_json) may pass a raw stream-json line through."""
     stripped = line.strip()
     if not stripped:
         return None
-    if stripped.startswith("{"):
+    if allow_raw_json and stripped.startswith("{"):
         try:
             obj = json.loads(stripped)
             if isinstance(obj, dict) and "type" in obj:
@@ -653,7 +661,15 @@ def run_bridge(args: argparse.Namespace) -> int:
     quit_event = threading.Event()
     ui_server = None
 
-    cmd = build_command(args)
+    claude_exe = shutil.which("claude")
+    if claude_exe is None:
+        writer.emit("[exit] failed to launch claude: claude was not found on PATH")
+        if log_file is not None:
+            log_file.close()
+        if raw_file is not None:
+            raw_file.close()
+        return 2
+    cmd = build_command(args, claude_exe)
     try:
         proc = subprocess.Popen(
             cmd,
@@ -670,11 +686,11 @@ def run_bridge(args: argparse.Namespace) -> int:
             raw_file.close()
         return 2
 
-    def send_to_claude(target: str, text: str) -> tuple[bool, str]:
+    def send_to_claude(target: str, text: str, allow_raw_json: bool = False) -> tuple[bool, str]:
         if proc.poll() is not None or proc.stdin is None:
             return False, "claude process is not running"
         payload_text, hist_node = tracker.format_intervention(target, text)
-        encoded = encode_input_line(payload_text)
+        encoded = encode_input_line(payload_text, allow_raw_json)
         if encoded is None:
             return False, "empty message"
         with stdin_lock:
@@ -693,7 +709,7 @@ def run_bridge(args: argparse.Namespace) -> int:
     if args.ui:
         try:
             ui_server, _ = start_ui_server(
-                args.ui_port,
+                DEFAULT_UI_PORT,
                 bus,
                 tracker.snapshot,
                 tracker.get_messages,
@@ -701,10 +717,10 @@ def run_bridge(args: argparse.Namespace) -> int:
                 quit_event.set,
             )
         except OSError as error:
-            writer.emit(f"[exit] failed to start UI on {DEFAULT_UI_HOST}:{args.ui_port}: {error}")
+            writer.emit(f"[exit] failed to start UI on {DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}: {error}")
             quit_event.set()
         else:
-            url = f"http://{DEFAULT_UI_HOST}:{args.ui_port}/"
+            url = f"http://{DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}/"
             writer.emit(f"[ui] {url}")
             if not args.no_open:
                 webbrowser.open(url)
@@ -743,20 +759,31 @@ def run_bridge(args: argparse.Namespace) -> int:
 
     input_queue: queue.Queue[str | None] = queue.Queue()
 
+    def end_of_stdin() -> None:
+        # --ui のときは EOF で終えず、UI の終了ボタンか Claude の終了を待つ
+        if args.ui:
+            writer.emit("[stdin] EOF; UI の終了ボタンか Claude の終了を待つ")
+            return
+        input_queue.put(None)
+
     def pump_stdin() -> None:
         # BufferedReader のロックを握ったまま終了すると Windows で _enter_buffered_busy が起きるため os.read を使う
-        fd = sys.stdin.fileno()
+        try:
+            fd = sys.stdin.fileno()
+        except (AttributeError, OSError, ValueError):
+            end_of_stdin()
+            return
         buf = b""
         while not quit_event.is_set():
             try:
                 chunk = os.read(fd, 4096)
             except OSError:
-                input_queue.put(None)
+                end_of_stdin()
                 return
             if not chunk:
                 if buf:
                     input_queue.put(buf.decode("utf-8", errors="replace").strip())
-                input_queue.put(None)
+                end_of_stdin()
                 return
             buf += chunk
             while b"\n" in buf:
@@ -782,7 +809,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                 writer.emit(tracker.render_tree())
                 continue
             if text:
-                ok, detail = send_to_claude("main", text)
+                ok, detail = send_to_claude("main", text, allow_raw_json=True)
                 if not ok:
                     writer.emit(f"[send:error] {detail}")
                     break
@@ -823,8 +850,8 @@ def parse_args() -> argparse.Namespace:
     parser = argparse.ArgumentParser(description="Claude Code stream-json mediation bridge")
     parser.add_argument("--cwd", required=True, help="作業ディレクトリ")
     parser.add_argument("--resume", help="再開する Claude セッション ID")
-    parser.add_argument("--model", help="モデル名(例: opus, sonnet, haiku)")
-    parser.add_argument("--effort", required=True, choices=EFFORT_CHOICES, help="推論の強さ(必須・default 禁止: low/medium/high/xhigh/max)")
+    parser.add_argument("--model", required=True, help="モデル名(必須。基本は opus、明確に軽い単発作業だけ sonnet)")
+    parser.add_argument("--effort", required=True, choices=EFFORT_CHOICES, help="推論の強さ(必須・default 禁止: low/medium/high。xhigh と max は使わない)")
     parser.add_argument("--name", help="セッションの表示名")
     parser.add_argument("--permission-mode", help="権限モード")
     parser.add_argument("--remote-control", action="store_true", help="--remote-control を付けて起動")
@@ -833,7 +860,6 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--tree-file", help="エージェント階層ツリーを都度書き出すパス")
     parser.add_argument("--agents-dir", help="エージェント定義の既定 model/effort を読むフォルダ(省略時は GlobalAI/agents と ~/.claude/agents)")
     parser.add_argument("--ui", action="store_true", help=f"Web UI(http://{DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}/)を同時起動する")
-    parser.add_argument("--ui-port", type=int, default=DEFAULT_UI_PORT, help=f"Web UI の固定ポート(既定: {DEFAULT_UI_PORT})")
     parser.add_argument("--no-open", action="store_true", help="--ui 起動時にブラウザを自動で開かない")
     parser.add_argument("--safe-mode", action="store_true", help="検証用: Claude 側のカスタマイズを無効化")
     parser.add_argument("--no-session-persistence", action="store_true", help="検証用: セッションを保存しない")
