@@ -3,293 +3,860 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Claude Bridge Monitor</title>
+<title>仲介モニター</title>
 <style>
+  /*
+   * 題材: Claude の階層(メイン → 大佐 → 兵士)を監視し、文脈とキャッシュ残り時間を見ながら安全に介入する司令卓。
+   * 造形原則(UIの造形と操作部品 / 製品を作るとき / エディター制作):
+   * - 作業面(メッセージ領域)は中立の暗灰色に保ち、色や状態の判断を邪魔しない。
+   * - 大胆さは1か所だけ: 構造の接続線(階層レール)と、主要パネルの控えめなコーナー罫(設計図の角印)。
+   * - 題名帯には道具名ではなく、見分けたいプロジェクト名・接続状態・セッションIDを置く。
+   * - 状態(稼働・完了・失敗・停止)と TTL 警告は、色だけでなく記号と文字でも区別する。
+   * - サブエージェント宛ての介入時は入力欄の色と案内を明確に変え、誤送信を防ぐ。
+   */
   :root {
-    --bg: #0f1117;
-    --panel: #161922;
-    --panel-2: #1c202c;
-    --border: #2a3040;
-    --text: #e6e9f2;
-    --muted: #8b93a7;
-    --accent: #5b9dff;
-    --green: #3ddc97;
-    --yellow: #f4c150;
+    --bg-well: #0b0e13;
+    --bg-panel: #12161f;
+    --bg-raised: #181d29;
+    --bg-hover: #1e2433;
+    --bg-selected: #1b2539;
+    --line: #252c3b;
+    --line-strong: #333d52;
+    --rail: #2f3a4f;
+    --tick: #4b5d7e;
+    --text: #e8ecf4;
+    --text-dim: #9aa3b8;
+    --text-faint: #6c758a;
+    --accent: #68a4ff;
+    --accent-soft: rgba(104, 164, 255, 0.14);
+    --green: #3fd69a;
+    --green-soft: rgba(63, 214, 154, 0.12);
+    --amber: #f2bd4e;
+    --amber-soft: rgba(242, 189, 78, 0.12);
     --red: #ff6b6b;
-    --cyan: #56cfe1;
-    --purple: #b388ff;
+    --red-soft: rgba(255, 107, 107, 0.12);
+    --cyan: #5ed0e0;
+    --violet: #b694ff;
     --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    --sans: "Segoe UI", "Hiragino Kaku Gothic ProN", "Yu Gothic UI", sans-serif;
+    --sans: "Segoe UI", "Yu Gothic UI", "Hiragino Kaku Gothic ProN", "Meiryo", sans-serif;
+    --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
   }
   * { box-sizing: border-box; }
   html, body {
     margin: 0;
     height: 100%;
-    background: var(--bg);
+    background: var(--bg-well);
     color: var(--text);
     font-family: var(--sans);
     font-size: 13px;
+    -webkit-font-smoothing: antialiased;
   }
-  body { display: flex; flex-direction: column; overflow: hidden; }
+  body {
+    display: flex;
+    flex-direction: column;
+    overflow: hidden;
+  }
+
+  /* 固定ヘッダー: プロジェクトと全体指標の軸を分ける */
   header {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 16px;
+    padding: 0 16px;
+    min-height: 48px;
+    background: linear-gradient(180deg, #161b26 0%, var(--bg-panel) 100%);
+    border-bottom: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.04);
+    flex-shrink: 0;
+  }
+  .hdr-identity {
     display: flex;
     align-items: center;
-    gap: 12px;
-    padding: 8px 14px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
-    flex-wrap: wrap;
+    gap: 10px;
+    min-width: 0;
   }
-  .brand { font-weight: 700; color: var(--cyan); letter-spacing: 0.02em; }
-  .pill {
+  .project-name {
+    font-size: 14px;
+    font-weight: 700;
+    letter-spacing: 0.02em;
+    color: var(--text);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    max-width: 240px;
+  }
+  .conn-badge {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
     font-family: var(--mono);
     font-size: 11px;
+    font-weight: 600;
     padding: 2px 8px;
-    border-radius: 999px;
-    background: var(--panel-2);
-    border: 1px solid var(--border);
+    border-radius: 4px;
+    border: 1px solid var(--line);
+    background: var(--bg-well);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .conn-badge.live {
+    color: var(--green);
+    border-color: rgba(63, 214, 154, 0.4);
+    background: var(--green-soft);
+  }
+  .conn-badge.dead {
+    color: var(--red);
+    border-color: rgba(255, 107, 107, 0.4);
+    background: var(--red-soft);
+  }
+  .pulse-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: currentColor;
+  }
+  .conn-badge.live .pulse-dot {
+    animation: pulse 2s ease-in-out infinite;
+  }
+  @keyframes pulse {
+    0%, 100% { opacity: 1; transform: scale(1); }
+    50% { opacity: 0.45; transform: scale(0.85); }
+  }
+  .session-btn {
+    font-family: var(--mono);
+    font-size: 11px;
+    color: var(--text-dim);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 4px;
+    padding: 2px 6px;
+    cursor: pointer;
+    transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
+  }
+  .session-btn:hover {
+    background: var(--bg-hover);
+    border-color: var(--line-strong);
     color: var(--text);
   }
-  .pill.live { border-color: rgba(61, 220, 151, 0.5); color: var(--green); }
-  .pill.dead { border-color: rgba(255, 107, 107, 0.5); color: var(--red); }
-  .spacer { flex: 1; }
-  button {
+  .hdr-metrics {
+    display: flex;
+    align-items: center;
+    justify-content: flex-end;
+    gap: 18px;
+    min-width: 0;
+    flex-wrap: wrap;
+  }
+  .metric {
+    display: flex;
+    align-items: baseline;
+    gap: 6px;
+    white-space: nowrap;
+  }
+  .metric-label {
+    font-size: 10px;
+    letter-spacing: 0.08em;
+    color: var(--text-faint);
+    text-transform: uppercase;
+  }
+  .metric-val {
+    font-family: var(--mono);
+    font-size: 12px;
+    font-weight: 600;
+    color: var(--text);
+  }
+  .metric-val.sub {
+    color: var(--text-dim);
+    font-weight: 500;
+  }
+  .hdr-divider {
+    width: 1px;
+    height: 18px;
+    background: var(--line);
+  }
+  .btn-stop {
     font-family: inherit;
     font-size: 12px;
-    color: var(--text);
-    background: var(--panel-2);
-    border: 1px solid var(--border);
-    border-radius: 6px;
-    padding: 5px 10px;
+    color: var(--text-dim);
+    background: transparent;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    padding: 4px 10px;
     cursor: pointer;
+    white-space: nowrap;
+    transition: background 140ms var(--ease), border-color 140ms var(--ease), color 140ms var(--ease);
   }
-  button:hover { border-color: var(--accent); }
-  button.primary { background: #1e4079; border-color: var(--accent); }
-  button.danger:hover { border-color: var(--red); color: var(--red); }
-  button.active { background: #23304a; border-color: var(--accent); color: var(--accent); }
+  .btn-stop:hover {
+    color: var(--red);
+    border-color: rgba(255, 107, 107, 0.55);
+    background: var(--red-soft);
+  }
+
+  /* 本体2区画 */
   main {
     flex: 1;
     display: grid;
-    grid-template-columns: 360px 1fr;
+    grid-template-columns: 344px 1fr;
     min-height: 0;
   }
+
+  /* 左: エージェント階層 */
   .tree-pane {
-    background: var(--panel);
-    border-right: 1px solid var(--border);
+    position: relative;
+    background: var(--bg-panel);
+    border-right: 1px solid var(--line);
     display: flex;
     flex-direction: column;
     min-height: 0;
   }
-  .pane-title {
-    padding: 8px 12px;
-    font-size: 11px;
-    font-weight: 600;
-    color: var(--muted);
-    letter-spacing: 0.05em;
-    border-bottom: 1px solid var(--border);
+  .pane-head {
     display: flex;
     align-items: center;
     justify-content: space-between;
+    padding: 9px 14px;
+    border-bottom: 1px solid var(--line);
+    flex-shrink: 0;
+  }
+  .pane-label {
+    font-size: 11px;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--text-dim);
+  }
+  .count-chip {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+    background: var(--bg-well);
+    border: 1px solid var(--line);
+    border-radius: 3px;
+    padding: 1px 6px;
   }
   #tree {
     flex: 1;
     overflow: auto;
-    padding: 8px;
+    padding: 10px 10px 16px;
   }
+
+  /* 階層レール付きのノード表現(大胆さはここ1か所) */
+  .tree-group {
+    position: relative;
+  }
+  .tree-children {
+    position: relative;
+    margin-left: 15px;
+    padding-left: 13px;
+    border-left: 1px solid var(--rail);
+  }
+  .tree-children > .tree-group {
+    position: relative;
+  }
+  .tree-children > .tree-group::before {
+    content: "";
+    position: absolute;
+    left: -13px;
+    top: 20px;
+    width: 11px;
+    height: 1px;
+    background: var(--rail);
+  }
+  .tree-children > .tree-group:last-child {
+    position: relative;
+  }
+
   .node {
-    padding: 7px 9px;
-    border-radius: 7px;
-    border: 1px solid transparent;
+    position: relative;
+    padding: 8px 10px;
+    margin-bottom: 6px;
+    border-radius: 5px;
+    background: var(--bg-raised);
+    border: 1px solid var(--line);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.03);
     cursor: pointer;
-    margin-bottom: 4px;
-    transition: background 0.12s, border-color 0.12s;
+    transition: background 140ms var(--ease), border-color 140ms var(--ease), opacity 140ms var(--ease);
   }
-  .node:hover { background: var(--panel-2); }
-  .node.selected { background: #1d2740; border-color: var(--accent); }
-  .node-row { display: flex; align-items: center; gap: 6px; }
-  .dot {
-    width: 8px;
-    height: 8px;
-    border-radius: 50%;
-    flex-shrink: 0;
+  .node.root-node {
+    background: linear-gradient(180deg, #1b2231 0%, #151a25 100%);
+    border-color: var(--line-strong);
   }
-  .dot.running { background: var(--green); box-shadow: 0 0 0 3px rgba(61, 220, 151, 0.2); }
-  .dot.done { background: var(--muted); }
-  .dot.error { background: var(--red); }
-  .node-role { font-weight: 600; white-space: nowrap; }
-  .badge {
+  .node.root-node::before,
+  .node.root-node::after {
+    content: "";
+    position: absolute;
+    width: 7px;
+    height: 7px;
+    pointer-events: none;
+    border-color: var(--tick);
+    border-style: solid;
+  }
+  .node.root-node::before {
+    top: -1px;
+    left: -1px;
+    border-width: 1px 0 0 1px;
+  }
+  .node.root-node::after {
+    bottom: -1px;
+    right: -1px;
+    border-width: 0 1px 1px 0;
+  }
+  .node:hover {
+    background: var(--bg-hover);
+    border-color: var(--line-strong);
+  }
+  .node.selected {
+    background: var(--bg-selected);
+    border-color: var(--accent);
+    box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .node.status-running {
+    box-shadow: inset 2px 0 0 var(--green), inset 0 1px 0 rgba(255, 255, 255, 0.03);
+  }
+  .node.status-running.selected {
+    box-shadow: inset 2px 0 0 var(--accent), inset 0 1px 0 rgba(255, 255, 255, 0.04);
+  }
+  .node.status-done {
+    opacity: 0.72;
+  }
+  .node.status-done:hover,
+  .node.status-done.selected {
+    opacity: 1;
+  }
+  .node.status-error {
+    border-color: rgba(255, 107, 107, 0.45);
+    box-shadow: inset 2px 0 0 var(--red);
+  }
+
+  .node-top {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    min-width: 0;
+  }
+  .state-chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 3px;
     font-family: var(--mono);
     font-size: 10px;
+    font-weight: 600;
     padding: 1px 5px;
-    border-radius: 4px;
-    background: rgba(255, 255, 255, 0.06);
-    color: var(--muted);
+    border-radius: 3px;
+    flex-shrink: 0;
     white-space: nowrap;
   }
-  .badge.effort-high { color: var(--yellow); }
-  .badge.effort-xhigh, .badge.effort-max { color: var(--red); }
-  .cache-ok { color: var(--green); }
-  .cache-warn { color: var(--yellow); }
-  .cache-hot { color: var(--red); }
-  .pill.cache-ok { border-color: rgba(61, 220, 151, 0.5); color: var(--green); }
-  .pill.cache-warn { border-color: rgba(244, 193, 80, 0.5); color: var(--yellow); }
-  .pill.cache-hot { border-color: rgba(255, 107, 107, 0.5); color: var(--red); }
-  .node-desc {
-    color: var(--muted);
-    font-size: 11px;
-    margin-top: 2px;
+  .state-running { color: var(--green); background: var(--green-soft); }
+  .state-done { color: var(--text-dim); background: rgba(255, 255, 255, 0.05); }
+  .state-error { color: var(--red); background: var(--red-soft); }
+  .state-stopped { color: var(--text-faint); background: rgba(255, 255, 255, 0.04); }
+
+  .node-role {
+    font-weight: 600;
+    font-size: 12.5px;
+    color: var(--text);
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .node-meta {
+  .node-specs {
     display: flex;
     align-items: center;
-    gap: 8px;
-    margin-top: 4px;
+    gap: 6px;
+    margin-top: 5px;
+    flex-wrap: wrap;
+  }
+  .tag {
     font-family: var(--mono);
     font-size: 10px;
-    color: var(--muted);
+    padding: 1px 5px;
+    border-radius: 3px;
+    background: var(--bg-well);
+    border: 1px solid var(--line);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .tag.effort-high { color: var(--amber); border-color: rgba(242, 189, 78, 0.35); }
+  .tag.effort-xhigh, .tag.effort-max { color: var(--red); border-color: rgba(255, 107, 107, 0.35); }
+  .node-desc {
+    color: var(--text-dim);
+    font-size: 11px;
+    margin-top: 4px;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .node-budget {
+    display: grid;
+    grid-template-columns: auto 1fr auto;
+    align-items: center;
+    gap: 8px;
+    margin-top: 6px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-dim);
+  }
+  .node-foot {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-top: 5px;
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-faint);
   }
   .ctx-bar {
-    flex: 1;
     height: 4px;
-    background: #252b3a;
-    border-radius: 999px;
+    background: var(--bg-well);
+    border-radius: 2px;
     overflow: hidden;
-    min-width: 48px;
+    border: 1px solid var(--line);
   }
-  .ctx-fill { height: 100%; border-radius: 999px; }
+  .ctx-fill {
+    height: 100%;
+    transition: width 220ms var(--ease);
+  }
   .ctx-ok { background: var(--green); }
-  .ctx-warn { background: var(--yellow); }
+  .ctx-warn { background: var(--amber); }
   .ctx-hot { background: var(--red); }
+
+  .ttl-badge {
+    font-family: var(--mono);
+    font-size: 10px;
+    font-weight: 600;
+    padding: 1px 5px;
+    border-radius: 3px;
+    border: 1px solid var(--line);
+    background: var(--bg-well);
+    color: var(--text-dim);
+    white-space: nowrap;
+  }
+  .ttl-ok { color: var(--green); border-color: rgba(63, 214, 154, 0.35); background: var(--green-soft); }
+  .ttl-warn { color: var(--amber); border-color: rgba(242, 189, 78, 0.4); background: var(--amber-soft); }
+  .ttl-hot { color: var(--red); border-color: rgba(255, 107, 107, 0.45); background: var(--red-soft); }
+
+  /* 右: 選択ノードの履歴と介入 */
   .chat-pane {
+    position: relative;
     display: flex;
     flex-direction: column;
     min-height: 0;
+    background: var(--bg-well);
   }
   .chat-header {
-    padding: 8px 14px;
-    background: var(--panel);
-    border-bottom: 1px solid var(--border);
     display: flex;
     align-items: center;
     gap: 10px;
+    padding: 8px 16px;
+    background: var(--bg-panel);
+    border-bottom: 1px solid var(--line);
     flex-wrap: wrap;
+    flex-shrink: 0;
   }
-  .filters { display: flex; gap: 4px; }
+  .chat-title-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  #chat-title {
+    font-size: 13.5px;
+    font-weight: 700;
+    color: var(--text);
+    white-space: nowrap;
+  }
+  .spacer { flex: 1; }
+
+  /* セグメント風の表示切替(状態が形・記号・件数で見える) */
+  .filters {
+    display: inline-flex;
+    background: var(--bg-well);
+    border: 1px solid var(--line);
+    border-radius: 5px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .filter-btn {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--text-faint);
+    background: transparent;
+    border: 1px solid transparent;
+    border-radius: 3px;
+    padding: 3px 8px;
+    cursor: pointer;
+    white-space: nowrap;
+    transition: background 140ms var(--ease), color 140ms var(--ease), border-color 140ms var(--ease);
+  }
+  .filter-btn:hover {
+    color: var(--text-dim);
+    background: rgba(255, 255, 255, 0.03);
+  }
+  .filter-btn[aria-pressed="true"] {
+    color: var(--text);
+    background: var(--bg-raised);
+    border-color: var(--line-strong);
+  }
+  .filter-check {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--accent);
+    width: 10px;
+    text-align: center;
+  }
+  .filter-btn[aria-pressed="false"] .filter-check {
+    color: var(--text-faint);
+  }
+  .filter-count {
+    font-family: var(--mono);
+    font-size: 10px;
+    color: var(--text-faint);
+  }
+
+  /* メッセージ作業面: 中立・読みやすい行幅 */
+  .messages-wrap {
+    position: relative;
+    flex: 1;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
   #messages {
     flex: 1;
     overflow: auto;
-    padding: 12px 16px;
+    padding: 16px 20px 24px;
     display: flex;
     flex-direction: column;
-    gap: 8px;
+    gap: 10px;
   }
   .msg {
-    padding: 8px 11px;
-    border-radius: 8px;
-    border: 1px solid var(--border);
-    background: var(--panel);
+    width: 100%;
+    max-width: 860px;
+    padding: 10px 14px;
+    border-radius: 5px;
+    border: 1px solid var(--line);
+    background: var(--bg-panel);
     white-space: pre-wrap;
     word-break: break-word;
-    line-height: 1.5;
+    line-height: 1.62;
+    font-size: 13.5px;
   }
-  .msg.user { background: #182a45; border-color: #2f558e; align-self: flex-end; max-width: 85%; }
-  .msg.assistant { background: var(--panel-2); }
-  .msg.tool { font-family: var(--mono); font-size: 11px; color: var(--cyan); background: #121822; }
-  .msg.thinking { font-size: 11px; color: var(--purple); background: #191525; border-color: #362952; }
-  .msg.result { font-family: var(--mono); font-size: 11px; color: var(--green); background: #12201b; border-color: #214e3d; }
-  .msg.system { font-family: var(--mono); font-size: 11px; color: var(--yellow); background: #211c12; border-color: #54421d; }
+  .msg.assistant {
+    background: #141923;
+    border-color: var(--line-strong);
+    box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.025);
+  }
+  .msg.user {
+    align-self: flex-end;
+    max-width: min(76%, 720px);
+    background: #17273f;
+    border-color: #2f548c;
+  }
+  .msg.tool {
+    padding: 5px 10px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--cyan);
+    background: #0f141c;
+    border-color: #1f2a38;
+    border-left: 2px solid rgba(94, 208, 224, 0.5);
+  }
+  .msg.thinking {
+    padding: 8px 12px;
+    font-size: 12px;
+    line-height: 1.55;
+    color: #c9b8f5;
+    background: #151220;
+    border-color: #2c2444;
+    border-left: 2px dashed rgba(182, 148, 255, 0.55);
+  }
+  .msg.result {
+    padding: 6px 11px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--green);
+    background: #101b17;
+    border-color: #1e4233;
+    border-left: 2px solid var(--green);
+  }
+  .msg.system {
+    padding: 6px 11px;
+    font-family: var(--mono);
+    font-size: 11.5px;
+    line-height: 1.45;
+    color: var(--amber);
+    background: #1c170f;
+    border-color: #4a3a19;
+    border-left: 2px solid var(--amber);
+  }
   .msg-head {
     display: flex;
+    align-items: center;
     justify-content: space-between;
+    gap: 12px;
     font-family: var(--mono);
     font-size: 10px;
-    color: var(--muted);
-    margin-bottom: 4px;
+    letter-spacing: 0.04em;
+    color: var(--text-faint);
+    margin-bottom: 5px;
   }
+  .msg.tool .msg-head,
+  .msg.result .msg-head,
+  .msg.system .msg-head {
+    margin-bottom: 3px;
+  }
+  .msg-body {
+    margin: 0;
+  }
+  .empty {
+    margin: auto;
+    max-width: 420px;
+    text-align: center;
+    padding: 28px 24px;
+    border: 1px dashed var(--line-strong);
+    border-radius: 6px;
+    color: var(--text-dim);
+    line-height: 1.7;
+  }
+  .empty strong {
+    display: block;
+    color: var(--text);
+    font-size: 13px;
+    margin-bottom: 6px;
+  }
+  .scroll-latest {
+    position: absolute;
+    right: 22px;
+    bottom: 14px;
+    font-family: inherit;
+    font-size: 11.5px;
+    font-weight: 600;
+    color: var(--text);
+    background: var(--bg-raised);
+    border: 1px solid var(--accent);
+    border-radius: 999px;
+    padding: 5px 12px;
+    cursor: pointer;
+    box-shadow: 0 6px 20px rgba(0, 0, 0, 0.45);
+    opacity: 0;
+    pointer-events: none;
+    transform: translateY(6px);
+    transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+  }
+  .scroll-latest.show {
+    opacity: 1;
+    pointer-events: auto;
+    transform: translateY(0);
+  }
+
+  /* 介入入力欄: 宛先がサブエージェントのときは枠と帯で誤送信を防ぐ */
   .composer {
-    padding: 10px 14px;
-    background: var(--panel);
-    border-top: 1px solid var(--border);
+    padding: 10px 16px 12px;
+    background: var(--bg-panel);
+    border-top: 1px solid var(--line);
     display: flex;
     flex-direction: column;
-    gap: 6px;
+    gap: 7px;
+    flex-shrink: 0;
+    transition: border-color 160ms var(--ease), background 160ms var(--ease);
   }
-  .composer-target {
-    font-size: 11px;
-    color: var(--muted);
+  .composer.routed {
+    border-top-color: rgba(242, 189, 78, 0.65);
+    background: linear-gradient(180deg, rgba(242, 189, 78, 0.06) 0%, var(--bg-panel) 100%);
+  }
+  .composer-top {
     display: flex;
-    justify-content: space-between;
     align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    font-size: 11.5px;
+    color: var(--text-dim);
   }
-  .composer-row { display: flex; gap: 8px; }
+  .target-group {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    min-width: 0;
+  }
+  .target-pill {
+    font-family: var(--mono);
+    font-size: 10.5px;
+    font-weight: 600;
+    padding: 1px 6px;
+    border-radius: 3px;
+    color: var(--accent);
+    background: var(--accent-soft);
+    border: 1px solid rgba(104, 164, 255, 0.35);
+    white-space: nowrap;
+  }
+  .composer.routed .target-pill {
+    color: var(--amber);
+    background: var(--amber-soft);
+    border-color: rgba(242, 189, 78, 0.45);
+  }
+  .btn-reset-target {
+    font-family: inherit;
+    font-size: 11px;
+    color: var(--text-dim);
+    background: transparent;
+    border: none;
+    padding: 0 4px;
+    text-decoration: underline;
+    cursor: pointer;
+  }
+  .btn-reset-target:hover { color: var(--text); }
+  #send-status {
+    font-family: var(--mono);
+    font-size: 11px;
+    white-space: nowrap;
+  }
+  #send-status.ok { color: var(--green); }
+  #send-status.err { color: var(--red); }
+  .composer-row {
+    display: flex;
+    gap: 10px;
+    align-items: stretch;
+  }
   textarea {
     flex: 1;
     resize: none;
-    height: 62px;
-    padding: 8px 10px;
-    background: var(--bg);
+    height: 60px;
+    padding: 9px 11px;
+    background: var(--bg-well);
     color: var(--text);
-    border: 1px solid var(--border);
-    border-radius: 7px;
+    border: 1px solid var(--line-strong);
+    border-radius: 5px;
     font-family: inherit;
     font-size: 13px;
+    line-height: 1.5;
+    transition: border-color 140ms var(--ease);
   }
-  textarea:focus { outline: none; border-color: var(--accent); }
-  .empty { color: var(--muted); padding: 20px; text-align: center; }
-  @media (max-width: 820px) {
-    main { grid-template-columns: 1fr; grid-template-rows: 220px 1fr; }
-    .tree-pane { border-right: none; border-bottom: 1px solid var(--border); }
+  textarea:focus {
+    outline: none;
+    border-color: var(--accent);
+  }
+  .composer.routed textarea:focus {
+    border-color: var(--amber);
+  }
+  .btn-send {
+    min-width: 84px;
+    font-family: inherit;
+    font-size: 12.5px;
+    font-weight: 600;
+    color: #fff;
+    background: #2457a6;
+    border: 1px solid var(--accent);
+    border-radius: 5px;
+    padding: 0 14px;
+    cursor: pointer;
+    transition: background 140ms var(--ease), opacity 140ms var(--ease);
+  }
+  .btn-send:hover:not(:disabled) { background: #2c67c2; }
+  .btn-send:disabled { opacity: 0.45; cursor: not-allowed; }
+  .composer.routed .btn-send {
+    background: #7c5812;
+    border-color: var(--amber);
+  }
+  .composer.routed .btn-send:hover:not(:disabled) { background: #946a16; }
+
+  @media (max-width: 860px) {
+    header {
+      grid-template-columns: 1fr auto;
+      padding: 8px 12px;
+      gap: 8px;
+    }
+    .hdr-metrics {
+      grid-column: 1 / -1;
+      justify-content: flex-start;
+      gap: 12px;
+    }
+    .hdr-divider { display: none; }
+    main {
+      grid-template-columns: 1fr;
+      grid-template-rows: 230px 1fr;
+    }
+    .tree-pane {
+      border-right: none;
+      border-bottom: 1px solid var(--line);
+    }
   }
 </style>
 </head>
 <body>
 <header>
-  <span class="brand">Claude Bridge</span>
-  <span id="hdr-conn" class="pill">connecting</span>
-  <span id="hdr-model" class="pill">-</span>
-  <span id="hdr-ctx" class="pill">ctx -</span>
-  <span id="hdr-cache" class="pill">TTL -</span>
-  <span id="hdr-cost" class="pill">$0.00</span>
-  <span id="hdr-session" class="pill">-</span>
-  <div class="spacer"></div>
-  <button id="btn-quit" class="danger" title="Claude を終了">終了 (/quit)</button>
+  <div class="hdr-identity">
+    <span id="hdr-project" class="project-name" title="作業ディレクトリ">接続待ち</span>
+    <span id="hdr-conn" class="conn-badge"><span class="pulse-dot"></span><span>接続中</span></span>
+    <button id="hdr-session" class="session-btn" type="button" title="クリックしてセッションIDをコピー">-</button>
+  </div>
+  <div class="hdr-metrics">
+    <div class="metric">
+      <span class="metric-label">Main</span>
+      <span id="hdr-model" class="metric-val sub">-</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Ctx</span>
+      <span id="hdr-ctx" class="metric-val">-</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Cache</span>
+      <span id="hdr-cache" class="ttl-badge">TTL -</span>
+    </div>
+    <div class="metric">
+      <span class="metric-label">Cost</span>
+      <span id="hdr-cost" class="metric-val sub">$0.0000</span>
+    </div>
+  </div>
+  <button id="btn-quit" class="btn-stop" type="button" title="監視と Claude の常駐セッションを停止します">セッションを停止</button>
 </header>
 <main>
-  <section class="tree-pane">
-    <div class="pane-title">
-      <span>エージェント階層</span>
-      <span id="node-count">0</span>
+  <section class="tree-pane" aria-label="エージェント階層">
+    <div class="pane-head">
+      <span class="pane-label">エージェント階層</span>
+      <span id="node-count" class="count-chip">0</span>
     </div>
     <div id="tree"></div>
   </section>
-  <section class="chat-pane">
+  <section class="chat-pane" aria-label="会話履歴と介入">
     <div class="chat-header">
-      <strong id="chat-title">main</strong>
-      <span id="chat-model" class="badge">-</span>
-      <span id="chat-effort" class="badge">-</span>
-      <span id="chat-ctx" class="badge">-</span>
-      <span id="chat-cache" class="badge">TTL -</span>
-      <span id="chat-status" class="badge">-</span>
+      <div class="chat-title-group">
+        <strong id="chat-title">メインセッション</strong>
+        <span id="chat-status" class="state-chip state-stopped">■ 停止</span>
+        <span id="chat-model" class="tag">-</span>
+        <span id="chat-effort" class="tag">-</span>
+        <span id="chat-ctx" class="tag">ctx -</span>
+        <span id="chat-cache" class="ttl-badge">TTL -</span>
+      </div>
       <div class="spacer"></div>
-      <div class="filters">
-        <button data-kind="assistant" class="active">本文</button>
-        <button data-kind="tool" class="active">ツール</button>
-        <button data-kind="thinking" class="active">思考</button>
-        <button data-kind="result" class="active">結果</button>
+      <div class="filters" role="group" aria-label="表示する種類">
+        <button class="filter-btn" type="button" data-kind="assistant" aria-pressed="true"><span class="filter-check">✓</span><span>本文</span><span class="filter-count" data-count="assistant">0</span></button>
+        <button class="filter-btn" type="button" data-kind="tool" aria-pressed="true"><span class="filter-check">✓</span><span>ツール</span><span class="filter-count" data-count="tool">0</span></button>
+        <button class="filter-btn" type="button" data-kind="thinking" aria-pressed="true"><span class="filter-check">✓</span><span>思考</span><span class="filter-count" data-count="thinking">0</span></button>
+        <button class="filter-btn" type="button" data-kind="result" aria-pressed="true"><span class="filter-check">✓</span><span>結果</span><span class="filter-count" data-count="result">0</span></button>
       </div>
     </div>
-    <div id="messages"><div class="empty">まだメッセージはありません。</div></div>
-    <div class="composer">
-      <div class="composer-target">
-        <span id="target-hint">送信先: メインセッション(直接送信)</span>
-        <span id="send-status"></span>
+    <div class="messages-wrap">
+      <div id="messages">
+        <div class="empty"><strong>まだ表示する履歴がありません</strong>Claude が応答するとここに流れます。ブリッジ起動前の過去ターンは再再生されません。</div>
+      </div>
+      <button id="btn-scroll-latest" class="scroll-latest" type="button">最新へ戻る ↓</button>
+    </div>
+    <div id="composer" class="composer">
+      <div class="composer-top">
+        <div class="target-group">
+          <span id="target-pill" class="target-pill">直接送信</span>
+          <span id="target-hint">メインセッションへそのまま送ります</span>
+          <button id="btn-reset-target" class="btn-reset-target" type="button" hidden>メインへ戻す</button>
+        </div>
+        <span id="send-status" role="status" aria-live="polite"></span>
       </div>
       <div class="composer-row">
-        <textarea id="input" placeholder="介入メッセージを入力 (Ctrl+Enter で送信)"></textarea>
-        <button id="btn-send" class="primary">送信</button>
+        <textarea id="input" placeholder="指示や介入の文を入力 (Ctrl+Enter で送信)"></textarea>
+        <button id="btn-send" class="btn-send" type="button">送信</button>
       </div>
     </div>
   </section>
@@ -300,8 +867,18 @@ const state = {
   snapshot: null,
   seq: -1,
   filters: { assistant: true, tool: true, thinking: true, result: true },
-  lastRenderedMsgCount: -1,
   lastRenderedNode: null,
+  sending: false,
+  statusTimer: null,
+};
+
+const ROLE_LABELS = {
+  user: "指示",
+  assistant: "応答",
+  tool: "ツール",
+  thinking: "思考",
+  result: "結果",
+  system: "記録",
 };
 
 function fmtTokens(n) {
@@ -323,8 +900,20 @@ function fmtElapsed(start, end) {
 
 function fmtTime(ts) {
   if (!ts) return "";
-  const d = new Date(ts * 1000);
-  return d.toLocaleTimeString("ja-JP", { hour12: false });
+  return new Date(ts * 1000).toLocaleTimeString("ja-JP", { hour12: false });
+}
+
+function pathBasename(cwd) {
+  if (!cwd) return "セッション";
+  const parts = String(cwd).replace(/[\\/]+$/, "").split(/[\\/]/);
+  return parts[parts.length - 1] || cwd;
+}
+
+function statusMeta(status) {
+  if (status === "running") return { symbol: "●", label: "稼働", cls: "state-running" };
+  if (status === "done") return { symbol: "✓", label: "完了", cls: "state-done" };
+  if (status === "error") return { symbol: "✕", label: "失敗", cls: "state-error" };
+  return { symbol: "■", label: "停止", cls: "state-stopped" };
 }
 
 function ctxClass(pct) {
@@ -337,50 +926,76 @@ function ctxText(tokens, limit) {
   if (tokens == null) return "ctx -";
   if (limit) {
     const pct = Math.round((tokens / limit) * 100);
-    return `ctx ${fmtTokens(tokens)}/${fmtTokens(limit)} (${pct}%)`;
+    const mark = pct >= 80 ? "!" : "";
+    return `${mark}ctx ${fmtTokens(tokens)}/${fmtTokens(limit)} (${pct}%)`;
   }
   return `ctx ${fmtTokens(tokens)}`;
 }
 
-function cacheClass(expiresAt) {
-  if (expiresAt == null) return "";
-  const rem = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
-  if (rem <= 120) return "cache-hot";
-  if (rem <= 600) return "cache-warn";
-  return "cache-ok";
-}
-
-function cacheText(expiresAt, ttlLabel) {
-  if (expiresAt == null) return "TTL -";
+function cacheMeta(expiresAt, ttlLabel) {
+  if (expiresAt == null) return { text: "TTL -", cls: "" };
   const rem = Math.max(0, Math.floor(expiresAt - Date.now() / 1000));
   const label = ttlLabel || "?";
-  if (rem >= 600) return `TTL ${Math.floor(rem / 60)}m(${label})`;
-  const m = Math.floor(rem / 60);
-  const s = rem % 60;
-  return m > 0 ? `TTL ${m}m${String(s).padStart(2, "0")}s(${label})` : `TTL ${s}s(${label})`;
+  if (rem === 0) return { text: `✕ 期限切れ(${label})`, cls: "ttl-hot" };
+  if (rem <= 120) return { text: `⚠ ${Math.floor(rem / 60)}m${String(rem % 60).padStart(2, "0")}s(${label})`, cls: "ttl-hot" };
+  if (rem <= 600) return { text: `⚠ ${Math.floor(rem / 60)}m${String(rem % 60).padStart(2, "0")}s(${label})`, cls: "ttl-warn" };
+  return { text: `⏱ ${Math.floor(rem / 60)}m(${label})`, cls: "ttl-ok" };
 }
 
-function makeBadge(text, extraClass) {
-  const el = document.createElement("span");
-  el.className = extraClass ? `badge ${extraClass}` : "badge";
-  el.textContent = text;
+function makeEl(tag, className, text) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (text != null) el.textContent = text;
   return el;
+}
+
+function applyStatusChip(el, status) {
+  const meta = statusMeta(status);
+  el.className = `state-chip ${meta.cls}`;
+  el.textContent = `${meta.symbol} ${meta.label}`;
+}
+
+function applyTtlBadge(el, expiresAt, ttlLabel) {
+  const meta = cacheMeta(expiresAt, ttlLabel);
+  el.className = meta.cls ? `ttl-badge ${meta.cls}` : "ttl-badge";
+  el.textContent = meta.text;
+}
+
+function setSendStatus(text, kind) {
+  const el = document.getElementById("send-status");
+  if (state.statusTimer) clearTimeout(state.statusTimer);
+  el.textContent = text;
+  el.className = kind || "";
+  if (kind === "ok") {
+    state.statusTimer = setTimeout(() => {
+      el.textContent = "";
+      el.className = "";
+    }, 2400);
+  }
 }
 
 function renderHeader(snap) {
   const m = snap.main;
+  const proj = document.getElementById("hdr-project");
+  proj.textContent = pathBasename(m.cwd);
+  proj.title = m.cwd || "作業ディレクトリ不明";
+
   const conn = document.getElementById("hdr-conn");
-  conn.textContent = m.alive ? "LIVE" : "STOPPED";
-  conn.className = m.alive ? "pill live" : "pill dead";
+  conn.className = m.alive ? "conn-badge live" : "conn-badge dead";
+  conn.replaceChildren(
+    makeEl("span", "pulse-dot"),
+    makeEl("span", "", m.alive ? "接続中" : "停止"),
+  );
+
+  const sessBtn = document.getElementById("hdr-session");
+  sessBtn.textContent = m.session_id ? `#${m.session_id.slice(0, 8)}` : "-";
+  sessBtn.title = m.session_id ? `クリックでコピー: ${m.session_id}` : "セッションID未確定";
+
   document.getElementById("hdr-model").textContent = `${m.model} / ${m.effort}`;
   document.getElementById("hdr-ctx").textContent = ctxText(m.ctx_tokens, m.ctx_limit);
-  const hdrCache = document.getElementById("hdr-cache");
-  const hdrCacheCls = cacheClass(m.cache_expires_at);
-  hdrCache.textContent = cacheText(m.cache_expires_at, m.cache_ttl_label);
-  hdrCache.className = hdrCacheCls ? `pill ${hdrCacheCls}` : "pill";
+  applyTtlBadge(document.getElementById("hdr-cache"), m.cache_expires_at, m.cache_ttl_label);
   document.getElementById("hdr-cost").textContent = `$${(m.cost_usd || 0).toFixed(4)}`;
-  document.getElementById("hdr-session").textContent = m.session_id ? m.session_id.slice(0, 8) : "-";
-  document.getElementById("node-count").textContent = String(1 + snap.nodes.length);
+  document.getElementById("node-count").textContent = `${1 + snap.nodes.length}`;
 }
 
 function renderTree(snap) {
@@ -394,88 +1009,104 @@ function renderTree(snap) {
     children.get(key).push(n);
   }
 
-  function appendNode(node, depth) {
-    const el = document.createElement("div");
-    el.className = node.id === state.selected ? "node selected" : "node";
-    el.style.marginLeft = `${depth * 14}px`;
-    el.addEventListener("click", () => {
+  function buildGroup(node, isRoot) {
+    const group = makeEl("div", "tree-group");
+    const card = makeEl(
+      "div",
+      `node ${isRoot ? "root-node" : ""} status-${node.status}${node.id === state.selected ? " selected" : ""}`,
+    );
+    card.addEventListener("click", () => {
       state.selected = node.id;
       renderTree(state.snapshot);
       renderChatHeader(state.snapshot);
       loadMessages(true);
     });
 
-    const row = document.createElement("div");
-    row.className = "node-row";
-    const dot = document.createElement("span");
-    dot.className = `dot ${node.status}`;
-    const role = document.createElement("span");
-    role.className = "node-role";
-    role.textContent = node.label;
-    row.append(dot, role, makeBadge(node.model));
-    const effortCls = node.effort === "high" ? "effort-high" : (node.effort === "xhigh" || node.effort === "max" ? "effort-xhigh" : "");
-    row.appendChild(makeBadge(node.effort, effortCls));
-    el.appendChild(row);
+    const top = makeEl("div", "node-top");
+    const st = makeEl("span", "state-chip");
+    applyStatusChip(st, node.status);
+    const role = makeEl("span", "node-role", node.label);
+    role.title = node.label;
+    top.append(st, role);
+    card.appendChild(top);
+
+    const specs = makeEl("div", "node-specs");
+    specs.appendChild(makeEl("span", "tag", node.model));
+    const effortCls = node.effort === "high"
+      ? "effort-high"
+      : (node.effort === "xhigh" || node.effort === "max" ? "effort-xhigh" : "");
+    specs.appendChild(makeEl("span", effortCls ? `tag ${effortCls}` : "tag", node.effort));
+    if (node.cache_expires_at != null) {
+      const ttl = makeEl("span", "ttl-badge");
+      applyTtlBadge(ttl, node.cache_expires_at, node.cache_ttl_label);
+      specs.appendChild(ttl);
+    }
+    card.appendChild(specs);
 
     if (node.description) {
-      const desc = document.createElement("div");
-      desc.className = "node-desc";
-      desc.textContent = node.description;
-      el.appendChild(desc);
+      const desc = makeEl("div", "node-desc", node.description);
+      desc.title = node.description;
+      card.appendChild(desc);
     }
 
-    const meta = document.createElement("div");
-    meta.className = "node-meta";
-    const ctxSpan = document.createElement("span");
-    ctxSpan.textContent = ctxText(node.ctx_tokens, node.ctx_limit);
-    meta.appendChild(ctxSpan);
+    const budget = makeEl("div", "node-budget");
+    budget.appendChild(makeEl("span", "", node.ctx_tokens == null ? "ctx -" : fmtTokens(node.ctx_tokens)));
+    const bar = makeEl("div", "ctx-bar");
     if (node.ctx_tokens != null && node.ctx_limit) {
       const pct = Math.min(100, Math.round((node.ctx_tokens / node.ctx_limit) * 100));
-      const bar = document.createElement("div");
-      bar.className = "ctx-bar";
-      const fill = document.createElement("div");
-      fill.className = `ctx-fill ${ctxClass(pct)}`;
+      const fill = makeEl("div", `ctx-fill ${ctxClass(pct)}`);
       fill.style.width = `${pct}%`;
       bar.appendChild(fill);
-      meta.appendChild(bar);
     }
-    const right = document.createElement("span");
-    right.textContent = `${node.message_count}件 ${fmtElapsed(node.started_at, node.finished_at)}`;
-    meta.appendChild(right);
-    if (node.cache_expires_at != null) {
-      const ttlSpan = makeBadge(cacheText(node.cache_expires_at, node.cache_ttl_label), cacheClass(node.cache_expires_at));
-      meta.appendChild(ttlSpan);
-    }
-    el.appendChild(meta);
+    budget.appendChild(bar);
+    const pctLabel = (node.ctx_tokens != null && node.ctx_limit)
+      ? `${Math.round((node.ctx_tokens / node.ctx_limit) * 100)}%`
+      : "-";
+    budget.appendChild(makeEl("span", "", pctLabel));
+    card.appendChild(budget);
 
-    tree.appendChild(el);
-    for (const child of children.get(node.id) || []) {
-      appendNode({
-        id: child.id,
-        label: child.subagent_type,
-        model: child.model,
-        effort: child.effort,
-        description: child.description,
-        status: child.status,
-        started_at: child.started_at,
-        finished_at: child.finished_at,
-        ctx_tokens: child.ctx_tokens,
-        ctx_limit: child.ctx_limit,
-        cache_expires_at: child.cache_expires_at,
-        cache_ttl_label: child.cache_ttl_label,
-        message_count: child.message_count,
-      }, depth + 1);
+    const foot = makeEl("div", "node-foot");
+    foot.append(
+      makeEl("span", "", `${node.message_count}件`),
+      makeEl("span", "", fmtElapsed(node.started_at, node.finished_at)),
+    );
+    card.appendChild(foot);
+
+    group.appendChild(card);
+
+    const kids = children.get(node.id) || [];
+    if (kids.length > 0) {
+      const kidWrap = makeEl("div", "tree-children");
+      for (const child of kids) {
+        kidWrap.appendChild(buildGroup({
+          id: child.id,
+          label: child.subagent_type,
+          model: child.model,
+          effort: child.effort,
+          description: child.description,
+          status: child.status,
+          started_at: child.started_at,
+          finished_at: child.finished_at,
+          ctx_tokens: child.ctx_tokens,
+          ctx_limit: child.ctx_limit,
+          cache_expires_at: child.cache_expires_at,
+          cache_ttl_label: child.cache_ttl_label,
+          message_count: child.message_count,
+        }, false));
+      }
+      group.appendChild(kidWrap);
     }
+    return group;
   }
 
   const m = snap.main;
-  appendNode({
+  tree.appendChild(buildGroup({
     id: "main",
-    label: "main (将軍/大佐/単独)",
+    label: "メインセッション",
     model: m.model,
     effort: m.effort,
     description: m.cwd || "",
-    status: m.alive ? "running" : "done",
+    status: m.alive ? "running" : "stopped",
     started_at: m.started_at,
     finished_at: m.alive ? null : m.ended_at,
     ctx_tokens: m.ctx_tokens,
@@ -483,7 +1114,7 @@ function renderTree(snap) {
     cache_expires_at: m.cache_expires_at,
     cache_ttl_label: m.cache_ttl_label,
     message_count: m.message_count,
-  }, 0);
+  }, true));
 }
 
 function getSelectedInfo(snap) {
@@ -491,7 +1122,7 @@ function getSelectedInfo(snap) {
     const m = snap.main;
     return {
       id: "main",
-      label: "main",
+      label: "メインセッション",
       model: m.model,
       effort: m.effort,
       ctx_tokens: m.ctx_tokens,
@@ -508,7 +1139,7 @@ function getSelectedInfo(snap) {
   }
   return {
     id: n.id,
-    label: `${n.subagent_type} (${n.id.slice(0, 8)})`,
+    label: `${n.subagent_type} #${n.id.slice(0, 8)}`,
     model: n.model,
     effort: n.effort,
     ctx_tokens: n.ctx_tokens,
@@ -522,50 +1153,91 @@ function getSelectedInfo(snap) {
 function renderChatHeader(snap) {
   const info = getSelectedInfo(snap);
   document.getElementById("chat-title").textContent = info.label;
+  applyStatusChip(document.getElementById("chat-status"), info.status);
   document.getElementById("chat-model").textContent = info.model;
-  document.getElementById("chat-effort").textContent = info.effort;
+  const effEl = document.getElementById("chat-effort");
+  const effortCls = info.effort === "high"
+    ? "effort-high"
+    : (info.effort === "xhigh" || info.effort === "max" ? "effort-xhigh" : "");
+  effEl.className = effortCls ? `tag ${effortCls}` : "tag";
+  effEl.textContent = info.effort;
   document.getElementById("chat-ctx").textContent = ctxText(info.ctx_tokens, info.ctx_limit);
-  const chatCache = document.getElementById("chat-cache");
-  const chatCacheCls = cacheClass(info.cache_expires_at);
-  chatCache.textContent = cacheText(info.cache_expires_at, info.cache_ttl_label);
-  chatCache.className = chatCacheCls ? `badge ${chatCacheCls}` : "badge";
-  document.getElementById("chat-status").textContent = info.status;
-  document.getElementById("target-hint").textContent = info.id === "main"
-    ? "送信先: メインセッション(直接送信)"
-    : `送信先: メインセッション経由で ${info.label} 宛てに介入`;
+  applyTtlBadge(document.getElementById("chat-cache"), info.cache_expires_at, info.cache_ttl_label);
+
+  const composer = document.getElementById("composer");
+  const pill = document.getElementById("target-pill");
+  const hint = document.getElementById("target-hint");
+  const resetBtn = document.getElementById("btn-reset-target");
+  if (info.id === "main") {
+    composer.classList.remove("routed");
+    pill.textContent = "直接送信";
+    hint.textContent = "メインセッションへそのまま送ります";
+    resetBtn.hidden = true;
+  } else {
+    composer.classList.add("routed");
+    pill.textContent = "メイン経由で介入";
+    hint.textContent = `${info.label} 宛ての注記を付けてメインセッションへ送ります`;
+    resetBtn.hidden = false;
+  }
+}
+
+function updateFilterCounts(messages) {
+  const counts = { assistant: 0, tool: 0, thinking: 0, result: 0 };
+  for (const m of messages) {
+    if (m.role in counts) counts[m.role] += 1;
+  }
+  for (const kind of Object.keys(counts)) {
+    const el = document.querySelector(`[data-count="${kind}"]`);
+    if (el) el.textContent = String(counts[kind]);
+  }
+}
+
+function updateScrollButton() {
+  const box = document.getElementById("messages");
+  const btn = document.getElementById("btn-scroll-latest");
+  const gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+  btn.classList.toggle("show", gap > 140);
 }
 
 function renderMessages(messages, forceScroll) {
+  updateFilterCounts(messages);
   const box = document.getElementById("messages");
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 60;
+  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.innerHTML = "";
   const visible = messages.filter((m) => {
     if (m.role === "user" || m.role === "system") return true;
     return Boolean(state.filters[m.role]);
   });
   if (visible.length === 0) {
-    const empty = document.createElement("div");
-    empty.className = "empty";
-    empty.textContent = "表示対象のメッセージはありません。";
+    const empty = makeEl("div", "empty");
+    const hasAny = messages.length > 0;
+    empty.append(
+      makeEl("strong", "", hasAny ? "絞り込みで非表示になっています" : "まだ表示する履歴がありません"),
+      document.createTextNode(
+        hasAny
+          ? "右上の表示切替(本文・ツール・思考・結果)を戻すと全件見えます。"
+          : "Claude が応答するか、左の木で別のノードを選ぶとここに流れます。ブリッジ起動前の過去ターンは再再生されません。",
+      ),
+    );
     box.appendChild(empty);
+    updateScrollButton();
     return;
   }
   for (const m of visible) {
-    const card = document.createElement("div");
-    card.className = `msg ${m.role}`;
-    const head = document.createElement("div");
-    head.className = "msg-head";
-    const who = document.createElement("span");
-    who.textContent = m.role;
-    const ts = document.createElement("span");
-    ts.textContent = fmtTime(m.ts);
-    head.append(who, ts);
-    const body = document.createElement("div");
-    body.textContent = m.text;
+    const card = makeEl("div", `msg ${m.role}`);
+    const head = makeEl("div", "msg-head");
+    head.append(
+      makeEl("span", "", ROLE_LABELS[m.role] || m.role),
+      makeEl("span", "", fmtTime(m.ts)),
+    );
+    const body = makeEl("div", "msg-body", m.text);
     card.append(head, body);
     box.appendChild(card);
   }
-  if (forceScroll || atBottom) box.scrollTop = box.scrollHeight;
+  if (forceScroll || atBottom) {
+    box.scrollTop = box.scrollHeight;
+  }
+  updateScrollButton();
 }
 
 // サーバーが GET / のときに起動ごとの合言葉へ置き換える(claude_bridge_server.py の仕様)
@@ -591,7 +1263,6 @@ async function loadMessages(forceScroll = false) {
   if (target !== state.selected) return;
   renderMessages(data.messages || [], forceScroll || state.lastRenderedNode !== target);
   state.lastRenderedNode = target;
-  state.lastRenderedMsgCount = (data.messages || []).length;
 }
 
 async function refreshAll() {
@@ -600,23 +1271,35 @@ async function refreshAll() {
 }
 
 async function sendText() {
+  if (state.sending) return;
   const input = document.getElementById("input");
-  const status = document.getElementById("send-status");
+  const sendBtn = document.getElementById("btn-send");
   const text = input.value.trim();
   if (!text) return;
-  const res = await fetch("/api/send", {
-    method: "POST",
-    headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
-    body: JSON.stringify({ target: state.selected, text }),
-  });
-  const data = await res.json().catch(() => ({ ok: false, detail: "error" }));
-  if (res.ok && data.ok) {
-    input.value = "";
-    status.textContent = "送信しました";
-    setTimeout(() => { status.textContent = ""; }, 2000);
-    await refreshAll();
-  } else {
-    status.textContent = `送信失敗: ${data.detail || data.error || res.status}`;
+  state.sending = true;
+  sendBtn.disabled = true;
+  sendBtn.textContent = "送信中…";
+  try {
+    const res = await fetch("/api/send", {
+      method: "POST",
+      headers: { ...AUTH_HEADERS, "Content-Type": "application/json" },
+      body: JSON.stringify({ target: state.selected, text }),
+    });
+    const data = await res.json().catch(() => ({ ok: false, error: `HTTP ${res.status}` }));
+    if (res.ok && data.ok) {
+      input.value = "";
+      setSendStatus("送信しました", "ok");
+      await refreshAll();
+    } else {
+      const reason = data.detail || data.error || `HTTP ${res.status}`;
+      setSendStatus(`送信失敗(${reason}) — ブリッジの状態を確認してください`, "err");
+    }
+  } catch (err) {
+    setSendStatus(`通信失敗(${err instanceof Error ? err.message : "接続切断"}) — 再起動が必要かもしれません`, "err");
+  } finally {
+    state.sending = false;
+    sendBtn.disabled = false;
+    sendBtn.textContent = "送信";
   }
 }
 
@@ -627,15 +1310,47 @@ document.getElementById("input").addEventListener("keydown", (e) => {
     sendText();
   }
 });
-document.getElementById("btn-quit").addEventListener("click", async () => {
-  if (!confirm("Claude ブリッジを終了しますか？")) return;
-  await fetch("/api/quit", { method: "POST", headers: { ...AUTH_HEADERS, "Content-Type": "application/json" }, body: "{}" });
+document.getElementById("btn-reset-target").addEventListener("click", () => {
+  state.selected = "main";
+  if (state.snapshot) {
+    renderTree(state.snapshot);
+    renderChatHeader(state.snapshot);
+    loadMessages(true);
+  }
 });
-for (const btn of document.querySelectorAll(".filters button")) {
+document.getElementById("hdr-session").addEventListener("click", async () => {
+  const sid = state.snapshot?.main?.session_id;
+  if (!sid) return;
+  try {
+    await navigator.clipboard.writeText(sid);
+    setSendStatus(`セッションIDをコピーしました(${sid.slice(0, 8)})`, "ok");
+  } catch {
+    setSendStatus(`コピーできませんでした: ${sid}`, "err");
+  }
+});
+document.getElementById("btn-scroll-latest").addEventListener("click", () => {
+  const box = document.getElementById("messages");
+  box.scrollTop = box.scrollHeight;
+  updateScrollButton();
+});
+document.getElementById("messages").addEventListener("scroll", updateScrollButton);
+document.getElementById("btn-quit").addEventListener("click", async () => {
+  if (!confirm("監視ブリッジと Claude の常駐セッションを停止しますか？")) return;
+  try {
+    await fetch("/api/quit", { method: "POST", headers: { ...AUTH_HEADERS, "Content-Type": "application/json" }, body: "{}" });
+    setSendStatus("停止を要求しました", "ok");
+  } catch {
+    setSendStatus("停止要求の送信に失敗しました", "err");
+  }
+});
+for (const btn of document.querySelectorAll(".filter-btn")) {
   btn.addEventListener("click", () => {
     const kind = btn.getAttribute("data-kind");
-    state.filters[kind] = !state.filters[kind];
-    btn.classList.toggle("active", state.filters[kind]);
+    const next = !state.filters[kind];
+    state.filters[kind] = next;
+    btn.setAttribute("aria-pressed", String(next));
+    const check = btn.querySelector(".filter-check");
+    if (check) check.textContent = next ? "✓" : " ";
     loadMessages(false);
   });
 }
