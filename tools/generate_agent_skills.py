@@ -26,7 +26,9 @@ SKILL_NAME_PATTERN = re.compile(r"^[a-z0-9]+(?:-[a-z0-9]+)*$")
 AGENT_NAME_PATTERN = re.compile(r"^[^\s/\\:*?\"<>|]+$")
 SUPPORTED_SKILL_TYPES = {"global"}
 SKILL_TARGETS = ("claude", "codex", "gemini")
-DEFAULT_SKILL_TARGETS = frozenset({"claude", "codex"})
+DEFAULT_SKILL_TARGETS = frozenset({"claude", "codex", "gemini"})
+RULE_TARGETS = ("claude", "gemini")
+DEFAULT_RULE_TARGETS = frozenset({"claude"})
 SUPPORTED_AGENT_TYPES = {"global"}
 SUPPORTED_RULE_TYPES = {"global"}
 CLAUDE_AGENT_FIELDS = ("model", "effort", "omitClaudeMd", "tools")
@@ -142,6 +144,8 @@ class Rule:
     source: Path
     feature: str = ""
     directory: str = ""
+    targets: frozenset[str] = DEFAULT_RULE_TARGETS
+    gemini_name: str = ""
 
 
 @dataclass(frozen=True)
@@ -284,16 +288,20 @@ def read_body(content: list[str]) -> str:
     return "\n".join(content).lstrip("\n").rstrip("\n") + "\n"
 
 
-def read_skill_targets(path: Path, values: dict[str, str]) -> frozenset[str]:
+def read_targets(path: Path, values: dict[str, str], allowed: tuple[str, ...], default: frozenset[str]) -> frozenset[str]:
     if "targets" not in values:
-        return DEFAULT_SKILL_TARGETS
+        return default
     raw = [part.strip() for part in values["targets"].split(",")]
     if not raw or any(not part for part in raw) or len(raw) != len(set(raw)):
         raise ValueError(f"{path}: <targets> must be a non-empty comma-separated list without duplicates: {values['targets']!r}")
-    unknown = sorted(set(raw) - set(SKILL_TARGETS))
+    unknown = sorted(set(raw) - set(allowed))
     if unknown:
-        raise ValueError(f"{path}: unknown target(s) in <targets>: {', '.join(unknown)}; known targets: {', '.join(SKILL_TARGETS)}")
+        raise ValueError(f"{path}: unknown target(s) in <targets>: {', '.join(unknown)}; known targets: {', '.join(allowed)}")
     return frozenset(raw)
+
+
+def read_skill_targets(path: Path, values: dict[str, str]) -> frozenset[str]:
+    return read_targets(path, values, SKILL_TARGETS, DEFAULT_SKILL_TARGETS)
 
 
 def read_skill(path: Path) -> Skill:
@@ -363,10 +371,21 @@ def attach_rule_bodies(agents: list[Agent], rules: list[Rule]) -> list[Agent]:
 
 def read_rule(path: Path, root_tag: str = "rule", kind: type[Rule] = Rule) -> Rule:
     root, content = read_document(path, root_tag)
-    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, {"reads", "feature", "directory"}, {"reads"})
+    optional = {"reads", "feature", "directory"}
+    if root_tag == "rule":
+        optional |= {"targets", "gemini_name"}
+    values = read_text_elements(path, root, {"type", "name", "when_to_use"}, optional, {"reads"})
     check_common(path, root_tag, SUPPORTED_RULE_TYPES, values)
     if not AGENT_NAME_PATTERN.fullmatch(values["name"]):
         raise ValueError(f"{path}: <name> must not contain whitespace or path characters")
+    targets = read_targets(path, values, RULE_TARGETS, DEFAULT_RULE_TARGETS) if root_tag == "rule" else DEFAULT_RULE_TARGETS
+    gemini_name = values.get("gemini_name", "")
+    if gemini_name and not SKILL_NAME_PATTERN.fullmatch(gemini_name):
+        raise ValueError(f"{path}: <gemini_name> must use lowercase English letters, digits, and hyphens")
+    if "gemini" in targets and not gemini_name:
+        raise ValueError(f"{path}: <gemini_name> is required when <targets> includes gemini")
+    if gemini_name and "gemini" not in targets:
+        raise ValueError(f"{path}: <gemini_name> is set but <targets> does not include gemini")
     body = read_body(content)
     reads = read_reads(path, root)
     if reads:
@@ -374,7 +393,7 @@ def read_rule(path: Path, root_tag: str = "rule", kind: type[Rule] = Rule) -> Ru
     directory = values.get("directory", "")
     if directory and not AGENT_NAME_PATTERN.fullmatch(directory):
         raise ValueError(f"{path}: <directory> must not contain whitespace or path characters")
-    return kind(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory)
+    return kind(values["type"], values["name"], values["when_to_use"], reads, body, path.resolve(), read_feature(path, values), directory, targets, gemini_name)
 
 
 def read_command(path: Path) -> Command:
@@ -533,7 +552,7 @@ def features_in(item: Document) -> set[str]:
     names |= {match.group(1) for match in FEATURE_INLINE_PATTERN.finditer(body)}
     if getattr(item, "opencode", None) is not None:
         names.add(OPENCODE_FEATURE)
-    if isinstance(item, Skill) and "gemini" in item.targets:
+    if isinstance(item, (Skill, Rule)) and "gemini" in item.targets:
         names.add(AGY_FEATURE)
     return names
 
@@ -603,6 +622,16 @@ def render_skill(skill: Skill, registry: dict[str, Document]) -> str:
         + render_repository_circumstances(skill.name, "このスキルを使う者は")
         + render_reads_table(skill, registry)
         + skill.body
+    )
+
+
+def render_gemini_rule_skill(rule: Rule, registry: dict[str, Document]) -> str:
+    description = json.dumps(rule.when_to_use, ensure_ascii=False)
+    return (
+        f"---\nname: {rule.gemini_name}\ndescription: {description}\n---\n\n{GENERATED_MARKER}\n\n"
+        + render_repository_circumstances(rule.name, "この規約を使う者は")
+        + render_reads_table(rule, registry)
+        + rule.body
     )
 
 
@@ -729,13 +758,24 @@ def planned_files(
     for target_name, skill_root in skill_roots:
         if target_name == "gemini" and AGY_FEATURE in off:
             continue
+        emitted_names: dict[str, Path] = {}
         for skill in skills:
             if target_name not in skill.targets:
                 continue
+            emitted_names[skill.name] = skill.source
             main = skill_root / skill.name / "SKILL.md"
             files.append(text_output(main, render_skill(skill, registry)))
             base = skill.source.parent
             files += [Output(skill_root / skill.name / extra.relative_to(base), extra.read_bytes(), main) for extra in skill.extras]
+        if target_name == "gemini":
+            for rule in rules:
+                if "gemini" not in rule.targets:
+                    continue
+                if rule.gemini_name in emitted_names:
+                    raise ValueError(f"{rule.source}: <gemini_name> {rule.gemini_name!r} collides with {emitted_names[rule.gemini_name]}")
+                emitted_names[rule.gemini_name] = rule.source
+                main = skill_root / rule.gemini_name / "SKILL.md"
+                files.append(text_output(main, render_gemini_rule_skill(rule, registry)))
     files += [text_output(claude_dir / "agents" / f"{item.name}.md", render_claude_agent(item, registry)) for item in agents]
     if opencode_agents_root is not None and OPENCODE_FEATURE not in off:
         files += [text_output(opencode_agents_root / f"{item.name}.md", render_opencode_agent(item, registry)) for item in agents if item.opencode is not None]

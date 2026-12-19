@@ -13,6 +13,8 @@
       <when>作業のブランチにいるときに、サブモジュールを進めて push するとき。節「ハーネスを変えるとき」の4を読む</when>
     </read>
   </reads>
+  <targets>claude,gemini</targets>
+  <gemini_name>rule-globalai-submodule</gemini_name>
 </rule>
 ```
 

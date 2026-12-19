@@ -9,6 +9,8 @@
       <when>2節の問いと癖を使うとき。「デザイン・UX の分解」の節を読む(問いの番号は、その節の表の番号である)</when>
     </read>
   </reads>
+  <targets>claude,gemini</targets>
+  <gemini_name>rule-ui-design</gemini_name>
 </rule>
 ```
 

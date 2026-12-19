@@ -14,6 +14,8 @@
       <when>agy にレビューを頼むとき</when>
     </read>
   </reads>
+  <targets>claude,gemini</targets>
+  <gemini_name>rule-external-cli-review</gemini_name>
 </rule>
 ```
 
