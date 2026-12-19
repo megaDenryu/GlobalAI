@@ -139,31 +139,59 @@ def format_active_mode(conversation_id: str | None, mode_dir: Path) -> str | Non
     return label
 
 
+def format_duration(seconds: float) -> str:
+    total = max(0, int(seconds))
+    days, rem = divmod(total, 86400)
+    hours, rem = divmod(rem, 3600)
+    minutes = rem // 60
+    if days > 0:
+        return f"{days}d{hours}h"
+    if hours > 0:
+        return f"{hours}h{minutes}m"
+    return f"{minutes}m"
+
+
+def quota_part(label: str, bucket: Any) -> str | None:
+    if not isinstance(bucket, dict):
+        return None
+    rem_frac = as_float(bucket.get("remaining_fraction"))
+    if rem_frac is None:
+        return None
+    used = max(0.0, min(100.0, (1.0 - rem_frac) * 100.0))
+    text = f"{label} {round(used)}%"
+    reset_in = as_float(bucket.get("reset_in_seconds"))
+    if reset_in is not None:
+        text += f"({format_duration(reset_in)})"
+    return colorize(usage_color(used), text)
+
+
 def format_quota_parts(payload: dict[str, Any]) -> list[str]:
     parts: list[str] = []
-    rate_limits = payload.get("rate_limits")
-    if isinstance(rate_limits, dict):
-        five_hour = rate_limits.get("five_hour")
-        if isinstance(five_hour, dict):
-            pct = as_float(five_hour.get("used_percentage"))
-            if pct is not None:
-                parts.append(colorize(usage_color(pct), f"5h {round(pct)}%"))
-        seven_day = rate_limits.get("seven_day")
-        if isinstance(seven_day, dict):
-            pct = as_float(seven_day.get("used_percentage"))
-            if pct is not None:
-                parts.append(colorize(usage_color(pct), f"7d {round(pct)}%"))
     quota = payload.get("quota")
-    if not parts and isinstance(quota, dict):
-        used_pct = as_float(quota.get("used_percentage"))
-        if used_pct is not None:
-            parts.append(colorize(usage_color(used_pct), f"quota {round(used_pct)}%"))
-        else:
-            rem_frac = as_float(quota.get("remaining_fraction"))
-            if rem_frac is not None:
-                used = max(0.0, min(100.0, (1.0 - rem_frac) * 100.0))
-                parts.append(colorize(usage_color(used), f"quota {round(used)}%"))
+    if isinstance(quota, dict):
+        # Antigravity 実スキーマ: quota["gemini-5h"] / quota["gemini-weekly"]
+        for label, key in (("5h", "gemini-5h"), ("7d", "gemini-weekly")):
+            rendered = quota_part(label, quota.get(key))
+            if rendered is not None:
+                parts.append(rendered)
     return parts
+
+
+def format_cache_hit(context_window: dict[str, Any]) -> str | None:
+    usage = context_window.get("current_usage")
+    if not isinstance(usage, dict):
+        return None
+    cache_read = as_float(usage.get("cache_read_input_tokens"))
+    input_tokens = as_float(usage.get("input_tokens")) or 0.0
+    cache_create = as_float(usage.get("cache_creation_input_tokens")) or 0.0
+    if cache_read is None:
+        return None
+    total = cache_read + input_tokens + cache_create
+    if total <= 0:
+        return None
+    pct = cache_read / total * 100.0
+    color = "green" if pct >= 80 else "yellow" if pct >= 40 else "red"
+    return colorize(color, f"cache {round(pct)}%")
 
 
 def run_git(args: list[str], cwd: str) -> str | None:
@@ -222,6 +250,9 @@ def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path)
         used_pct = as_float(context_window.get("used_percentage"))
         if used_pct is not None:
             parts.append(colorize(usage_color(used_pct), f"ctx {round(used_pct)}%"))
+        cache_text = format_cache_hit(context_window)
+        if cache_text is not None:
+            parts.append(cache_text)
     parts.extend(format_quota_parts(payload))
     cost = payload.get("cost")
     if isinstance(cost, dict):
