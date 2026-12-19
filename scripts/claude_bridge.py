@@ -45,6 +45,8 @@ class AgentNode:
     status: str
     started_at: float
     finished_at: float | None = None
+    ctx_tokens: int | None = None
+    ctx_limit: int | None = None
 
 
 def parse_frontmatter_agent(text: str) -> tuple[str, AgentDefaults] | None:
@@ -120,6 +122,76 @@ def load_agent_defaults(agents_dir: str | None) -> dict[str, AgentDefaults]:
     return defaults
 
 
+def load_model_windows() -> dict[str, int]:
+    """Read autoCompactWindow per model from ~/.claude/settings.json."""
+    settings_path = Path.home() / ".claude" / "settings.json"
+    if not settings_path.is_file():
+        return {}
+    try:
+        data = json.loads(settings_path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError):
+        return {}
+    model_settings = data.get("modelSettings") if isinstance(data, dict) else None
+    if not isinstance(model_settings, dict):
+        return {}
+    windows: dict[str, int] = {}
+    for model_id, cfg in model_settings.items():
+        if isinstance(model_id, str) and isinstance(cfg, dict):
+            win = cfg.get("autoCompactWindow")
+            if isinstance(win, int) and not isinstance(win, bool) and win > 0:
+                windows[model_id] = win
+    return windows
+
+
+def resolve_context_limit(model: str, windows: dict[str, int]) -> int | None:
+    base = re.sub(r"\[[^\]]+\]$", "", model.strip())
+    if base in windows:
+        return windows[base]
+    # エイリアス(sonnet/opus/haiku)や日付サフィックス付きモデル名の前方一致フォールバック
+    if base.lower() in ("opus", "sonnet", "haiku"):
+        matches = [win for key, win in windows.items() if base.lower() in key.lower()]
+        if matches:
+            return min(matches)
+    if "[1m]" in model.lower():
+        return 1_000_000
+    for key, win in windows.items():
+        if base.startswith(key) or key.startswith(base):
+            return win
+    return None
+
+
+def extract_context_tokens(message: dict[str, Any]) -> int | None:
+    usage = message.get("usage")
+    if not isinstance(usage, dict):
+        return None
+    total = 0
+    found = False
+    for key in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"):
+        val = usage.get(key)
+        if isinstance(val, int) and not isinstance(val, bool):
+            total += val
+            found = True
+    return total if found and total > 0 else None
+
+
+def format_tokens(tokens: int) -> str:
+    if tokens >= 1_000_000:
+        val = tokens / 1_000_000
+        return f"{val:.0f}M" if val.is_integer() else f"{val:.1f}M"
+    if tokens >= 1_000:
+        return f"{round(tokens / 1_000)}k"
+    return str(tokens)
+
+
+def format_ctx(tokens: int | None, limit: int | None) -> str:
+    if tokens is None:
+        return ""
+    if limit is not None and limit > 0:
+        pct = round(tokens / limit * 100)
+        return f"ctx={format_tokens(tokens)}/{format_tokens(limit)}({pct}%)"
+    return f"ctx={format_tokens(tokens)}"
+
+
 def format_elapsed(start: float, end: float | None, now: float) -> str:
     seconds = max(0, int((end if end is not None else now) - start))
     minutes, secs = divmod(seconds, 60)
@@ -129,21 +201,49 @@ def format_elapsed(start: float, end: float | None, now: float) -> str:
 
 
 class AgentTracker:
-    def __init__(self, defaults: dict[str, AgentDefaults], requested_effort: str | None, tree_file: str | None) -> None:
+    def __init__(
+        self,
+        defaults: dict[str, AgentDefaults],
+        requested_effort: str | None,
+        tree_file: str | None,
+        model_windows: dict[str, int] | None = None,
+    ) -> None:
         self._lock = threading.Lock()
         self._defaults = defaults
+        self._model_windows = load_model_windows() if model_windows is None else model_windows
         self._nodes: dict[str, AgentNode] = {}
         self._order: list[str] = []
         self._root_session_id = ""
         self._root_model = "?"
         self._root_effort = requested_effort or "default"
+        self._root_ctx_tokens: int | None = None
+        self._root_ctx_limit: int | None = None
         self._tree_path = Path(tree_file) if tree_file else None
 
     def on_init(self, session_id: str, model: str) -> None:
         with self._lock:
             self._root_session_id = session_id
             self._root_model = model
+            self._root_ctx_limit = resolve_context_limit(model, self._model_windows)
         self._flush_tree()
+
+    def on_usage(self, parent_id: str | None, ctx_tokens: int) -> None:
+        changed = False
+        with self._lock:
+            if parent_id and parent_id in self._nodes:
+                node = self._nodes[parent_id]
+                if node.ctx_tokens != ctx_tokens:
+                    node.ctx_tokens = ctx_tokens
+                    changed = True
+            elif self._root_ctx_tokens != ctx_tokens:
+                self._root_ctx_tokens = ctx_tokens
+                changed = True
+        if changed:
+            self._flush_tree()
+
+    def root_ctx_text(self) -> str:
+        with self._lock:
+            return format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
 
     def on_spawn(self, tool_use_id: str, parent_id: str | None, tool_input: dict[str, Any], now: float) -> str | None:
         with self._lock:
@@ -167,6 +267,7 @@ class AgentTracker:
                 description=description,
                 status="running",
                 started_at=now,
+                ctx_limit=resolve_context_limit(model, self._model_windows),
             )
             self._nodes[tool_use_id] = node
             self._order.append(tool_use_id)
@@ -184,8 +285,10 @@ class AgentTracker:
             node.status = "error" if is_error else "done"
             node.finished_at = now
             elapsed = format_elapsed(node.started_at, node.finished_at, now)
+            ctx_part = format_ctx(node.ctx_tokens, node.ctx_limit)
+            ctx_text = f" {ctx_part}" if ctx_part else ""
             desc_part = f' "{node.description}"' if node.description else ""
-            line = f"[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part} ({elapsed}) id={tool_use_id[:8]}"
+            line = f"[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part}{ctx_text} ({elapsed}) id={tool_use_id[:8]}"
         self._flush_tree()
         return line
 
@@ -193,6 +296,9 @@ class AgentTracker:
         ts = time.time() if now is None else now
         with self._lock:
             header = f"[main] {self._root_model} / {self._root_effort}"
+            root_ctx = format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
+            if root_ctx:
+                header += f" {root_ctx}"
             if self._root_session_id:
                 header += f" (session={self._root_session_id})"
             children: dict[str | None, list[str]] = {}
@@ -209,8 +315,10 @@ class AgentTracker:
                     is_last = idx == len(ids) - 1
                     connector = "└─ " if is_last else "├─ "
                     elapsed = format_elapsed(node.started_at, node.finished_at, ts)
+                    ctx_part = format_ctx(node.ctx_tokens, node.ctx_limit)
+                    ctx_text = f" {ctx_part}" if ctx_part else ""
                     desc_part = f' "{node.description}"' if node.description else ""
-                    lines.append(f"{prefix}{connector}[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part} {elapsed}")
+                    lines.append(f"{prefix}{connector}[{node.status}] {node.subagent_type} ({node.model} / {node.effort}){desc_part}{ctx_text} {elapsed}")
                     walk(node_id, prefix + ("   " if is_last else "│  "))
 
             walk(None, "")
@@ -317,6 +425,9 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
         message = event.get("message")
         if not isinstance(message, dict):
             return []
+        ctx_tokens = extract_context_tokens(message)
+        if ctx_tokens is not None:
+            tracker.on_usage(parent_id, ctx_tokens)
         content = message.get("content")
         if not isinstance(content, list):
             return []
@@ -348,6 +459,9 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
         message = event.get("message")
         if not isinstance(message, dict):
             return []
+        ctx_tokens = extract_context_tokens(message)
+        if ctx_tokens is not None:
+            tracker.on_usage(parent_id, ctx_tokens)
         content = message.get("content")
         if not isinstance(content, list):
             return []
@@ -366,7 +480,9 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
         session_id = event.get("session_id", "?")
         cost = event.get("total_cost_usd")
         cost_text = f" cost=${cost:.4f}" if isinstance(cost, (int, float)) else ""
-        summary = f"[result] subtype={subtype} stop_reason={stop} session_id={session_id}{cost_text}"
+        ctx_part = tracker.root_ctx_text()
+        ctx_text = f" {ctx_part}" if ctx_part else ""
+        summary = f"[result] subtype={subtype} stop_reason={stop} session_id={session_id}{ctx_text}{cost_text}"
         if subtype != "success":
             err = event.get("result") or event.get("error")
             if isinstance(err, str) and err.strip():
