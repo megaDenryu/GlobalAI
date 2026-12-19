@@ -2,7 +2,7 @@
 
 このフォルダは、Claude CodeとCodexが共通で参照する作業手順・規約・エージェント・コマンドを管理する。スキル正本は `skills/` に置く。1つのファイルで足りるスキルは日本語名のMarkdownファイル、スクリプトなどの複数のファイルを持つスキルは `skills/<フォルダ名>/SKILL.md` と同じフォルダのほかのファイルで置く。各正本は英語のスキル名、使用条件、種別をXMLメタデータに記し、手順本文をMarkdownで書く。
 
-`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。opencodeのエージェント(`.config\opencodegents`)は、opencodeと組になる設定フォルダを生成するときだけ作る(「opencodeのエージェントと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
+`tools/generate_agent_skills.py` は正本から、Claude CodeとCodexのスキルと、Claude Codeのエージェント定義・規約・コマンドを、本体ごと生成する。生成した本体の本文では、`~/.claude/` と `{GlobalAI}/` が、そのPCの実際のフォルダに書き換わる。スクリプトは実行ファイルの位置からGlobalAIのルートを求め、現在のユーザープロファイルの `.claude` を既定の出力先に使う。Codex用のスキル(`.agents\skills`)は、Codexと組になる設定フォルダを生成するときだけ作る(「Codex用のスキルと組になる設定フォルダ」)。opencodeのエージェント(`.config\opencodegents`)は、opencodeと組になる設定フォルダを生成するときだけ作る(「opencodeのエージェントと組になる設定フォルダ」)。Gemini(Antigravity)用のスキル(`.gemini\config\skills`)は、Geminiと組になる設定フォルダを生成するときだけ作る(「Gemini用のスキルと組になる設定フォルダ」)。GlobalAIを別のPCや別の場所に置いた場合は、その場所から同じスクリプトを実行する。
 
 ## スキルの種別
 
@@ -12,7 +12,7 @@
 
 ## 正本の書式
 
-正本の先頭にはXMLのコードブロックを1つ置き、その後に `## 内容` を置く。XMLには `type`、英語名の `name`、スキルを使う条件の `when_to_use` を書く。手順本文はXMLに入れず、`## 内容` 以下に通常のMarkdownで書く。`when_to_use` は生成先のClaudeとCodexの `description` にそのまま複写する。
+正本の先頭にはXMLのコードブロックを1つ置き、その後に `## 内容` を置く。XMLには `type`、英語名の `name`、スキルを使う条件の `when_to_use` を書く。任意の `targets` に `claude`・`codex`・`gemini` をカンマ区切りで書くと、その出力先にだけ生成する(省略時は `claude,codex`。`gemini` は `agy` の目印がオンで Gemini と組になる設定フォルダのときだけ生成する)。手順本文はXMLに入れず、`## 内容` 以下に通常のMarkdownで書く。`when_to_use` は生成先の `description` にそのまま複写する。
 
 ````markdown
 ```xml
@@ -60,6 +60,7 @@
 | [議論と資料の表現手段](skills/議論と資料の表現手段.md) | `global` | `discussion-materials` | オーナーと設計を議論するとき、議論の資料や画面の仕様書を作るとき、外部の AI(Gemini)と議論するとき |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
 | [日本語のリネームの流れ](skills/日本語のリネームの流れ.md) | `global`(目印 `agy`) | `japanese-rename-flow` | 既存のコードの日本語の識別子とコメントを、ファイルごとに検査して付け替える流れ。duet が gemini-task を通して回す流れを含む。 |
+| [Claudeとの仲介モード](skills/Claudeとの仲介モード.md) | `global`(目印 `agy`・出力先 `gemini`) | `claude-mediation-mode` | オーナーとClaudeの仲介役として対話するときに使う。Claude CLIの呼び出しや会話ログの読み取りを行い、自然な日本語で中継する。 |
 | [agent-tool-design](skills/agent-tool-design.md) | `global` | `agent-tool-design` | AIエージェントが使う道具の設計。 |
 | [app-standard-spec](skills/app-standard-spec.md) | `global` | `app-standard-spec` | アプリ標準仕様。 |
 | [gh-cli](skills/gh-cli.md) | `global` | `gh-cli` | GitHub CLI (gh) の導入状況・呼び出し方・認証・主な用途。 |
@@ -243,6 +244,30 @@ claude-dir = "~/.claude-personal"
 
 実装は `tools/opencode_pairing.py`(組)・`tools/opencode_agent.py`(定義の先頭の欄)・`tools/target_markers.py`(本文の実行先ごとの範囲)にある。
 
+## Gemini用のスキルと組になる設定フォルダ
+
+Gemini(Antigravity)と組になる設定フォルダとは、`~/.gemini/config/skills` に生成するスキルの中身の元にする Claude の設定フォルダのことである。`~/.gemini/config/skills` は PC に1か所しかないが、Claude の設定フォルダは PC に複数ありうる。そこで、Gemini と組になる設定フォルダを、PC ごとに1つ、`~/.gemini/config/globalai-gemini.toml` に書く。
+
+```toml
+# Gemini(Antigravity)用のスキルと組になる設定フォルダ
+claude-dir = "~/.claude-personal"
+```
+
+- 書式と値の書き方は、Codex の `globalai-codex.toml`・opencode の `globalai-opencode.toml` と同じである(読むのは `tools/pairing_file.py`)
+- 生成器は、組になる設定フォルダを生成するときで、かつ `agy` の目印がオンのときだけ、正本の `<targets>` に `gemini` を含むスキルを `~/.gemini/config/skills/<name>/SKILL.md` へ生成する。ほかの設定フォルダの生成と `--check` は、`~/.gemini/config` に触らない
+- 生成の印の無い手書きのスキルが同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無いスキルは、`STALE` の対象にもならず、削除されない
+- このファイルが無い PC は、Gemini 用のスキルを自動生成しないものとして扱い、`~/.gemini/config` に何も作らない。このとき、生成の印のあるスキルが `~/.gemini/config/skills` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
+- `update_claude_config.py` が、git でない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.gemini/config/skills` を含めない。手書きのスキルも入る場所であり、コピーから書き戻すと手書きのスキルまで消えるためである
+
+実装は `tools/gemini_pairing.py` にある。
+
+### 別 PC での Gemini 連携セットアップ(フック・statusLine・注意点)
+
+- **モード維持フック**: `~/.gemini/config/hooks.json` の `PreInvocation` に `python <GlobalAI>/hooks/Geminiのモードの維持/入口.py` を登録する(既存のキーと別名で並べる)。各ターンの最初に `~/.gemini/config/active-modes/<会話ID>.json` を読んで現在のモードを 1 行だけ差し込み、最終更新から 1 週間以上経った状態ファイルを自動で削除する。
+- **statusLine**: `~/.gemini/antigravity-cli/settings.json` の `statusLine` に `python <GlobalAI>/hooks/Geminiの状態行/入口.py` を登録する。Claude Code と同じ 2 行構成(1 行目: モデル・モード・`ctx %`・非作業時の `idle xm/5m` / `idle xm/14m` / `timeout xm`・`5h %`/`7d %`(実スキーマ `quota.gemini-5h` / `quota.gemini-weekly` とリセット残り時間) / 2 行目: `~/...` パスと `[branch ↑先行 ↓遅れ]`)を表示し、入力 JSON を `~/.gemini/config/statusline/<会話ID>.json` へ書き出す(7 日以上古いものは自動削除)。
+- **Windows の注意**: Antigravity CLI は `cmd /c` へ配列でコマンドを渡すため、パスに空白が無い場合はダブルクォートで囲まない(`python "C:\...\入口.py"` のように書くと `\"C:\...\入口.py\"` と誤認されて失敗する)。
+- **常時ルールの注意**: `~/.gemini/config/rules/` に `CLAUDE.md` 全文読込を強制するルールがあると、モードごとの読み込み方針と衝突する。YAML frontmatter(`trigger:`)が無いファイルは `Invalid rule trigger` エラーにもなるため置かない。
+
 ## アーカイブ
 
 `archive/` には、今は使わないが、今後のハーネス改善の資料として残すものを置く。**生成器は `archive/` から何も生成しない。** 文書から指すときは、`{GlobalAI}/archive/...` で書いてよい。
@@ -347,6 +372,8 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 | `scripts/自分を再起動する.py` | メインセッションが打つ。再起動の依頼を書き、hook `自分のコンパクション` の合図の席を取り、同じワークスペースの新しいタブに再起動係(Haiku の Claude Code。指示は `scripts/自分の再起動/再起動係への指示.md`)を起こし、再起動係が起きないか黙ったときに打ち切って知らせる見張り(`scripts/自分の再起動/見張り.py`)を切り離して起こす。`--待つ` を付けて Bash の `run_in_background` で走らせると、再起動が打ち切られたとき、入口が終了コード 5 で終わり、メインセッションへバックグラウンドの作業の終わりの知らせとして届く(`scripts/自分の再起動/入口で待つ.py`)。再開のコマンドには、引数 `--モデル`(無ければ会話の記録の最後のモデル)の `--model` を毎回付ける(`scripts/自分の再起動/再開のモデル.py`)。再開の指示のファイルは省いてよい(省くと短い文を送る)。端末のアプリに頼る部分は `scripts/端末のアプリ/` にある | スキル `self-restart` を使う者 |
 | `scripts/再起動係の道具.py` | 再起動係が打つ。メインセッションの応答の終わりを待ち、`/exit` を送り、終わる前の確認に答え、同じペインで `claude --resume` を打ち、立ち上がりを待って再開の指示を送り、届いたのを見る(`進める`)。知らない画面や、終わる前の確認に知らない種類の作業が並んだときは打ち切らずに再起動係へ回し、再起動係は画面を読んで `進める --画面 <種類>` で道具の知っている種類として進めるか、`画面を読む`・`キーを送る`・`記録する`・`終える` を使う。元のプロセスが終わった後に画面の読みが古くなるときは、端末が生きていれば画面を信じずに再開のコマンドを打ち、再開したプロセスを OS で確かめる。打ち切るときは、終わる前の確認が開いたままなら Esc で閉じてから、メインセッションのペイン・声(ONE.O.NET)・OS の通知・再起動係のペインの順に知らせる。結果を設定フォルダの下の `自分の再起動/結果/` に書く | 再起動係 |
 | `scripts/自分の再起動/見張り.py` | 再起動係が起きない・黙ったときに、再起動を打ち切り、メインセッションのペイン・声・OS の通知・再起動係のペインの順に知らせる。`scripts/自分を再起動する.py` がメインセッションの Claude Code から切り離して起こす | `scripts/自分を再起動する.py` |
+| `scripts/claude_bridge.py` | Claude Code を `-p --verbose --input-format stream-json --output-format stream-json --include-partial-messages --forward-subagent-text` で常駐起動し、プレーンテキスト 1 行の入力を user メッセージ JSON に包んで送り、出力から `stream_event` 等を間引いた要約だけを流す。`--model` と `--effort` 必須(effort は low・medium・high のみ。default 禁止)、エージェント定義からの既定 model/effort 補完、`Agent` 起動・完了の追跡、メインと配下それぞれのコンテキスト使用量(`ctx=...`)、`/tree` と `--tree-file` での階層ツリー出力、`--ui`(HTTP/SSE、`127.0.0.1:7950` 固定。Host・Origin・起動ごとの合言葉で外からの要求を拒む。本体は `scripts/claude_bridge_server.py` と `scripts/claude_bridge_ui.html`)にも対応(`/quit` か EOF で終了。`--ui` のときは EOF で終えず UI の終了ボタンを待つ)。`python scripts/claude_bridge.py --cwd <作業ディレクトリ> --model <名前> --effort <low|medium|high> [--resume <ID>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--ui]` | スキル `claude-mediation-mode`(Gemini) |
+| `scripts/gemini_self_control.py` | Antigravity(Gemini)が Haiku 等の別セッションを使わずに Orca 経由で自分の `compact`・`clear`・`restart`(`agy --resume`)を実行する。`切り離して起こす.py` の `親の木から外して起こす` でワーカーを切り離すため、`/exit` 後も復帰まで完了する。`python scripts/gemini_self_control.py {compact\|clear\|restart} [--resume-file <パス>] [--dry-run]` | Gemini(Antigravity) |
 
 ## 読むファイルの表
 
