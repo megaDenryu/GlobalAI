@@ -1,7 +1,7 @@
 """Claude Code を --output-format stream-json で常駐起動し、仲介役(Gemini)が監視・介入するための薄いブリッジ。
 
 使い方:
-  python scripts/claude_bridge.py --cwd <作業ディレクトリ> [--resume <ID>] [--model <名前>] [--effort <段階>] [--name <名前>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--agents-dir <パス>] [--ui] [--ui-port 7950] [--no-open]
+  python scripts/claude_bridge.py --cwd <作業ディレクトリ> --effort <段階> [--resume <ID>] [--model <名前>] [--name <名前>] [--remote-control] [--log <パス>] [--raw-log <パス>] [--tree-file <パス>] [--agents-dir <パス>] [--ui] [--ui-port 7950] [--no-open]
 
 - stdin にプレーンテキストを 1 行送ると、stream-json の user メッセージに包んで Claude へ送る
 - 先頭が '{' で type キーを持つ JSON 行はそのまま Claude へ渡す
@@ -824,7 +824,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--cwd", required=True, help="作業ディレクトリ")
     parser.add_argument("--resume", help="再開する Claude セッション ID")
     parser.add_argument("--model", help="モデル名(例: opus, sonnet, haiku)")
-    parser.add_argument("--effort", choices=EFFORT_CHOICES, help="推論の強さ(low/medium/high/xhigh/max)")
+    parser.add_argument("--effort", required=True, choices=EFFORT_CHOICES, help="推論の強さ(必須・default 禁止: low/medium/high/xhigh/max)")
     parser.add_argument("--name", help="セッションの表示名")
     parser.add_argument("--permission-mode", help="権限モード")
     parser.add_argument("--remote-control", action="store_true", help="--remote-control を付けて起動")
