@@ -2,11 +2,12 @@
 <html lang="ja">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
+<meta name="theme-color" content="#12161f">
 <title>仲介モニター</title>
 <style>
   /*
-   * 題材: Claude の階層(メイン → 大佐 → 兵士)を監視し、文脈とキャッシュ残り時間を見ながら安全に介入する司令卓。
+   * @purpose 題材: Claude の階層(メイン → 大佐 → 兵士)を監視し、文脈とキャッシュ残り時間を見ながら安全に介入する司令卓。
    * 造形原則(UIの造形と操作部品 / 製品を作るとき / エディター制作):
    * - 作業面(メッセージ領域)は中立の暗灰色に保ち、色や状態の判断を邪魔しない。
    * - 大胆さは1か所だけ: 構造の接続線(階層レール)と、主要パネルの控えめなコーナー罫(設計図の角印)。
@@ -57,7 +58,7 @@
     overflow: hidden;
   }
 
-  /* 固定ヘッダー: プロジェクトと全体指標の軸を分ける */
+  /* @purpose 固定ヘッダー: プロジェクトと全体指標の軸を分ける */
   header {
     display: grid;
     grid-template-columns: auto 1fr auto;
@@ -187,7 +188,6 @@
     background: var(--red-soft);
   }
 
-  /* 本体2区画 */
   main {
     flex: 1;
     display: grid;
@@ -195,7 +195,6 @@
     min-height: 0;
   }
 
-  /* 左: エージェント階層 */
   .tree-pane {
     position: relative;
     background: var(--bg-panel);
@@ -233,7 +232,7 @@
     padding: 10px 10px 16px;
   }
 
-  /* 階層レール付きのノード表現(大胆さはここ1か所) */
+  /* @purpose 階層レール付きのノード表現(大胆さはここ1か所) */
   .tree-group {
     position: relative;
   }
@@ -426,7 +425,6 @@
   .ttl-warn { color: var(--amber); border-color: rgba(242, 189, 78, 0.4); background: var(--amber-soft); }
   .ttl-hot { color: var(--red); border-color: rgba(255, 107, 107, 0.45); background: var(--red-soft); }
 
-  /* 右: 選択ノードの履歴と介入 */
   .chat-pane {
     position: relative;
     display: flex;
@@ -459,7 +457,7 @@
   }
   .spacer { flex: 1; }
 
-  /* セグメント風の表示切替(状態が形・記号・件数で見える) */
+  /* @purpose セグメント風の表示切替(状態が形・記号・件数で見える) */
   .filters {
     display: inline-flex;
     flex-wrap: wrap;
@@ -509,7 +507,7 @@
     color: var(--text-faint);
   }
 
-  /* メッセージ作業面: 中立・読みやすい行幅 */
+  /* @purpose メッセージ作業面: 中立・読みやすい行幅 */
   .messages-wrap {
     position: relative;
     flex: 1;
@@ -649,7 +647,7 @@
     transform: translateY(0);
   }
 
-  /* 介入入力欄: 宛先がサブエージェントのときは枠と帯で誤送信を防ぐ */
+  /* @purpose 介入入力欄: 宛先がサブエージェントのときは枠と帯で誤送信を防ぐ */
   .composer {
     padding: 10px 16px 12px;
     background: var(--bg-panel);
@@ -793,9 +791,210 @@
       border-bottom: 1px solid var(--line);
     }
   }
+
+  /*
+   * @purpose スマホ幅(768px 以下)では、階層と会話を同時に並べず、上のタブで1画面ずつ切り替える。
+   * 片手の親指で届く入力欄を下に固定し、ソフトウェアキーボードが出たら見える高さ(--app-height)に合わせて縮める。
+   */
+  .view-tabs { display: none; }
+  @media (max-width: 768px) {
+    html, body {
+      height: var(--app-height, 100dvh);
+      overscroll-behavior: none;
+    }
+    body { font-size: 14px; }
+    header {
+      grid-template-columns: minmax(0, 1fr) auto;
+      gap: 6px 10px;
+      padding: calc(6px + env(safe-area-inset-top)) calc(12px + env(safe-area-inset-right)) 6px calc(12px + env(safe-area-inset-left));
+      min-height: 0;
+    }
+    .hdr-identity { gap: 8px; }
+    .project-name { max-width: none; min-width: 0; font-size: 15px; }
+    .session-btn { display: none; }
+    .stop-long { display: none; }
+    .btn-stop { grid-column: 2; grid-row: 1; min-height: 36px; padding: 0 12px; font-size: 13px; }
+    .hdr-metrics {
+      grid-column: 1 / -1;
+      grid-row: 2;
+      justify-content: space-between;
+      flex-wrap: nowrap;
+      gap: 8px;
+      overflow: hidden;
+    }
+    .hdr-metrics .metric:first-child { display: none; }
+    .hdr-metrics .metric:nth-child(2) .metric-label,
+    .hdr-metrics .metric:nth-child(3) .metric-label { display: none; }
+    .metric { gap: 4px; min-width: 0; }
+    .metric-val, .metric .ttl-badge { overflow: hidden; text-overflow: ellipsis; }
+
+    /* @purpose 2つの画面は排他的に選ぶので、同じ幅のセグメント型のタブにする。選んだ側は下線と明るさの両方で示す。 */
+    .view-tabs {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      background: var(--bg-panel);
+      border-bottom: 1px solid var(--line);
+      padding: 0 env(safe-area-inset-right) 0 env(safe-area-inset-left);
+      flex-shrink: 0;
+    }
+    .view-tab {
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      min-width: 0;
+      min-height: 44px;
+      padding: 0 10px;
+      font-family: inherit;
+      font-size: 14px;
+      font-weight: 600;
+      color: var(--text-faint);
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      cursor: pointer;
+      -webkit-tap-highlight-color: transparent;
+    }
+    .view-tab[aria-selected="true"] {
+      color: var(--text);
+      border-bottom-color: var(--accent);
+      background: linear-gradient(180deg, transparent 0%, var(--accent-soft) 100%);
+    }
+    .view-tab:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+    .view-tab-count {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--text-dim);
+      background: var(--bg-well);
+      border: 1px solid var(--line);
+      border-radius: 3px;
+      padding: 0 6px;
+    }
+    .view-tab-alert {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--red);
+      background: var(--red-soft);
+      border-radius: 3px;
+      padding: 0 5px;
+      white-space: nowrap;
+    }
+    .view-tab-target {
+      min-width: 0;
+      font-family: var(--mono);
+      font-size: 11px;
+      font-weight: 600;
+      color: var(--accent);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    body.target-routed .view-tab-target { color: var(--amber); }
+
+    main {
+      grid-template-columns: minmax(0, 1fr);
+      grid-template-rows: minmax(0, 1fr);
+    }
+    body[data-view="chat"] .tree-pane,
+    body[data-view="tree"] .chat-pane { display: none; }
+    .tree-pane { border-bottom: none; }
+    .pane-head { padding: 10px calc(14px + env(safe-area-inset-right)) 10px calc(14px + env(safe-area-inset-left)); }
+    #tree {
+      padding: 10px calc(10px + env(safe-area-inset-right)) calc(16px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+      overscroll-behavior: contain;
+    }
+    .node { padding: 11px 12px; margin-bottom: 8px; }
+    .node-role { font-size: 14px; }
+    .node-desc { font-size: 12px; }
+    .tag, .ttl-badge, .state-chip { font-size: 11px; }
+
+    .chat-header {
+      flex-wrap: nowrap;
+      flex-direction: column;
+      align-items: stretch;
+      gap: 6px;
+      padding: 8px calc(12px + env(safe-area-inset-right)) 8px calc(12px + env(safe-area-inset-left));
+    }
+    .chat-header .spacer { display: none; }
+    .chat-title-group { gap: 6px; }
+    #chat-title {
+      min-width: 0;
+      max-width: 100%;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      font-size: 14px;
+    }
+    /* @purpose 表示の切り替えは1行に収め、収まらない分だけを帯の中で横に送る。画面全体は横に動かない。 */
+    .filters {
+      display: flex;
+      flex-wrap: nowrap;
+      overflow-x: auto;
+      scrollbar-width: none;
+      overscroll-behavior-x: contain;
+    }
+    .filters::-webkit-scrollbar { display: none; }
+    .filter-btn {
+      flex: 1 0 auto;
+      justify-content: center;
+      min-height: 36px;
+      padding: 0 10px;
+      font-size: 12.5px;
+    }
+
+    #messages {
+      padding: 12px calc(12px + env(safe-area-inset-right)) 20px calc(12px + env(safe-area-inset-left));
+      overscroll-behavior: contain;
+    }
+    .msg { padding: 10px 12px; font-size: 14px; }
+    .msg.user { max-width: 88%; }
+    .msg.tool, .msg.result, .msg.system { font-size: 12px; }
+    .scroll-latest {
+      right: calc(14px + env(safe-area-inset-right));
+      bottom: 12px;
+      min-height: 40px;
+      padding: 0 16px;
+      font-size: 13px;
+    }
+
+    .composer {
+      gap: 6px;
+      padding: 8px calc(10px + env(safe-area-inset-right)) calc(8px + env(safe-area-inset-bottom)) calc(10px + env(safe-area-inset-left));
+    }
+    body.keyboard-open .composer { padding-bottom: 8px; }
+    .composer-top { font-size: 12px; gap: 4px 8px; }
+    #target-hint { display: none; }
+    .btn-reset-target { min-height: 32px; padding: 0 6px; font-size: 12px; }
+    .composer-row { gap: 8px; align-items: flex-end; }
+    textarea {
+      height: auto;
+      min-height: 44px;
+      max-height: 30vh;
+      padding: 10px 12px;
+      font-size: 16px; /* @external iOS Safari は 16px 未満の入力欄にフォーカスすると画面を拡大する */
+    }
+    .btn-send {
+      min-width: 64px;
+      min-height: 44px;
+      font-size: 14px;
+    }
+  }
+  /* @purpose キーボードが出て縦が狭いときは、入力と最新の会話を優先し、全体の指標と表示の切り替えを畳む */
+  @media (max-width: 768px) and (max-height: 560px) {
+    .hdr-metrics, .chat-header .filters, .chat-title-group .tag, #chat-cache { display: none; }
+    .view-tab { min-height: 38px; }
+  }
+  @media (max-width: 768px) {
+    body.keyboard-open .hdr-metrics,
+    body.keyboard-open .chat-header .filters,
+    body.keyboard-open .chat-title-group .tag,
+    body.keyboard-open #chat-cache { display: none; }
+  }
+  @media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+    .conn-badge.live .pulse-dot { animation: none; }
+  }
 </style>
 </head>
-<body>
+<body data-view="chat">
 <header>
   <div class="hdr-identity">
     <span id="hdr-project" class="project-name" title="作業ディレクトリ">接続待ち</span>
@@ -820,17 +1019,28 @@
       <span id="hdr-cost" class="metric-val sub">$0.0000</span>
     </div>
   </div>
-  <button id="btn-quit" class="btn-stop" type="button" title="監視と Claude の常駐セッションを停止します">セッションを停止</button>
+  <button id="btn-quit" class="btn-stop" type="button" title="監視と Claude の常駐セッションを停止します"><span class="stop-long">セッションを</span>停止</button>
 </header>
+<nav class="view-tabs" role="tablist" aria-label="表示する画面">
+  <button id="tab-tree" class="view-tab" type="button" role="tab" aria-controls="pane-tree" aria-selected="false" tabindex="-1" data-view="tree">
+    <span class="view-tab-label">階層</span>
+    <span id="tab-tree-count" class="view-tab-count">0</span>
+    <span id="tab-tree-alert" class="view-tab-alert" hidden>✕ 失敗</span>
+  </button>
+  <button id="tab-chat" class="view-tab" type="button" role="tab" aria-controls="pane-chat" aria-selected="true" data-view="chat">
+    <span class="view-tab-label">会話</span>
+    <span id="tab-chat-target" class="view-tab-target">メイン</span>
+  </button>
+</nav>
 <main>
-  <section class="tree-pane" aria-label="エージェント階層">
+  <section id="pane-tree" class="tree-pane" role="tabpanel" aria-labelledby="tab-tree">
     <div class="pane-head">
       <span class="pane-label">エージェント階層</span>
       <span id="node-count" class="count-chip">0</span>
     </div>
     <div id="tree" role="tree" aria-label="エージェント一覧"></div>
   </section>
-  <section class="chat-pane" aria-label="会話履歴と介入">
+  <section id="pane-chat" class="chat-pane" role="tabpanel" aria-labelledby="tab-chat">
     <div class="chat-header">
       <div class="chat-title-group">
         <strong id="chat-title">メインセッション</strong>
@@ -864,7 +1074,7 @@
         <span id="send-status" role="status" aria-live="polite"></span>
       </div>
       <div class="composer-row">
-        <textarea id="input" placeholder="指示や介入の文を入力 (Ctrl+Enter で送信)"></textarea>
+        <textarea id="input" rows="1" placeholder="指示や介入の文を入力 (Ctrl+Enter で送信)"></textarea>
         <button id="btn-send" class="btn-send" type="button">送信</button>
       </div>
     </div>
@@ -880,13 +1090,21 @@ const state = {
   lastTreeKey: "",
   lastMsgKey: "",
   lastConnKey: "",
-  connError: null, // null | "disconnected" | "auth_expired"
+  connError: null, // @contract null | "disconnected" | "auth_expired"
   sending: false,
   statusTimer: null,
   sse: null,
   sseTimer: null,
   sseDelayMs: 2000,
+  view: "chat", // @contract スマホ幅で見せている画面。"tree" か "chat"
+  chatAnchor: { atBottom: true, top: 0 }, // @contract 会話の画面を隠す直前の位置。隠れている間は要素から読めない
+  treeScrollTop: 0,
+  messagesAtBottom: true,
 };
+
+const MOBILE_QUERY = window.matchMedia("(max-width: 768px)");
+const INPUT_PLACEHOLDER_PC = "指示や介入の文を入力 (Ctrl+Enter で送信)";
+const INPUT_PLACEHOLDER_MOBILE = "指示や介入の文を入力";
 
 const ROLE_LABELS = {
   user: "指示",
@@ -1054,6 +1272,11 @@ function renderHeader(snap) {
   applyTtlBadge(document.getElementById("hdr-cache"), m.cache_expires_at, m.cache_ttl_label, m.cache_ttl_sec);
   document.getElementById("hdr-cost").textContent = `$${(m.cost_usd || 0).toFixed(4)}`;
   document.getElementById("node-count").textContent = `${1 + snap.nodes.length}`;
+  document.getElementById("tab-tree-count").textContent = `${1 + snap.nodes.length}`;
+  const failed = snap.nodes.filter((n) => n.status === "error").length;
+  const alertEl = document.getElementById("tab-tree-alert");
+  alertEl.hidden = failed === 0;
+  alertEl.textContent = `✕ 失敗${failed}`;
 }
 
 function treeStructKey(snap) {
@@ -1113,7 +1336,8 @@ function renderTree(snap, forceRebuild = false) {
   }
   state.lastTreeKey = nextKey;
   const tree = document.getElementById("tree");
-  const prevScroll = tree.scrollTop;
+  const treeHidden = isHidden(tree);
+  const prevScroll = treeHidden ? state.treeScrollTop : tree.scrollTop;
   const activeId = document.activeElement?.getAttribute?.("data-node-id") || null;
   tree.innerHTML = "";
   const byId = new Map(snap.nodes.map((n) => [n.id, n]));
@@ -1129,6 +1353,7 @@ function renderTree(snap, forceRebuild = false) {
     renderTree(state.snapshot, true);
     renderChatHeader(state.snapshot);
     loadMessages(true);
+    if (MOBILE_QUERY.matches) setView("chat");
   }
 
   function buildGroup(node, isRoot) {
@@ -1249,7 +1474,7 @@ function renderTree(snap, forceRebuild = false) {
     cache_ttl_sec: m.cache_ttl_sec,
     message_count: m.message_count,
   }, true));
-  tree.scrollTop = prevScroll;
+  if (!treeHidden) tree.scrollTop = prevScroll;
   if (activeId) {
     const focusEl = tree.querySelector(`[data-node-id="${CSS.escape(activeId)}"]`);
     if (focusEl) focusEl.focus({ preventScroll: true });
@@ -1326,6 +1551,78 @@ function renderChatHeader(snap) {
     hint.textContent = `${info.label} 宛ての注記を付けてメインセッションへ送ります`;
     resetBtn.hidden = false;
   }
+  const routed = info.id !== "main";
+  document.body.classList.toggle("target-routed", routed);
+  const tabTarget = document.getElementById("tab-chat-target");
+  tabTarget.textContent = routed ? info.label : "メイン";
+  tabTarget.title = info.label;
+}
+
+// @purpose スマホ幅で、階層と会話のどちらを見せるかを切り替える。PC 幅では両方を並べるので見た目は変わらない
+function setView(view) {
+  if (view === state.view) return;
+  const box = document.getElementById("messages");
+  const tree = document.getElementById("tree");
+  if (state.view === "chat" && !isHidden(box)) {
+    state.chatAnchor = {
+      atBottom: box.scrollHeight - box.scrollTop - box.clientHeight < 80,
+      top: box.scrollTop,
+    };
+  }
+  if (state.view === "tree" && !isHidden(tree)) state.treeScrollTop = tree.scrollTop;
+  state.view = view;
+  applyView(true);
+}
+
+// @contract restoreScroll が false のときは、隠れていて位置を失った(scrollTop が 0 の)画面だけを戻す
+function applyView(restoreScroll) {
+  document.body.dataset.view = state.view;
+  for (const tab of document.querySelectorAll(".view-tab")) {
+    const selected = tab.getAttribute("data-view") === state.view;
+    tab.setAttribute("aria-selected", String(selected));
+    tab.tabIndex = selected ? 0 : -1;
+  }
+  const box = document.getElementById("messages");
+  if (!isHidden(box) && (restoreScroll || box.scrollTop === 0)) {
+    box.scrollTop = state.chatAnchor.atBottom ? box.scrollHeight : state.chatAnchor.top;
+    updateScrollButton();
+  }
+  const tree = document.getElementById("tree");
+  if (state.view === "tree" && !isHidden(tree) && (restoreScroll || tree.scrollTop === 0)) {
+    tree.scrollTop = state.treeScrollTop;
+  }
+}
+
+// @external iOS Safari はソフトウェアキーボードを出しても window の高さを縮めず、見える高さは visualViewport だけが返す
+function syncViewportHeight() {
+  const vv = window.visualViewport;
+  const height = vv ? vv.height : window.innerHeight;
+  const stickBottom = state.messagesAtBottom;
+  document.documentElement.style.setProperty("--app-height", `${Math.round(height)}px`);
+  document.body.classList.toggle("keyboard-open", Boolean(vv) && window.innerHeight - vv.height > 120);
+  if (vv && vv.offsetTop > 0) window.scrollTo(0, 0);
+  if (stickBottom) {
+    requestAnimationFrame(() => {
+      const box = document.getElementById("messages");
+      if (!isHidden(box)) box.scrollTop = box.scrollHeight;
+    });
+  }
+}
+
+function fitInputHeight() {
+  const input = document.getElementById("input");
+  if (!MOBILE_QUERY.matches) {
+    input.style.height = "";
+    return;
+  }
+  input.style.height = "auto";
+  input.style.height = `${input.scrollHeight + 2}px`;
+}
+
+function applyLayoutMode() {
+  document.getElementById("input").placeholder = MOBILE_QUERY.matches ? INPUT_PLACEHOLDER_MOBILE : INPUT_PLACEHOLDER_PC;
+  fitInputHeight();
+  applyView(false);
 }
 
 function updateFilterCounts(messages) {
@@ -1342,8 +1639,15 @@ function updateFilterCounts(messages) {
 function updateScrollButton() {
   const box = document.getElementById("messages");
   const btn = document.getElementById("btn-scroll-latest");
+  if (isHidden(box)) return;
   const gap = box.scrollHeight - box.scrollTop - box.clientHeight;
+  state.messagesAtBottom = gap < 80;
   btn.classList.toggle("show", gap > 140);
+}
+
+// @contract display:none の要素は clientHeight が 0 で、scrollTop を読んでも書いても位置を保てない
+function isHidden(el) {
+  return el.clientHeight === 0;
 }
 
 function renderMessages(messages, nodeId, forceScroll) {
@@ -1355,8 +1659,9 @@ function renderMessages(messages, nodeId, forceScroll) {
   state.lastMsgKey = msgKey;
 
   const box = document.getElementById("messages");
+  const hidden = isHidden(box);
   const prevScroll = box.scrollTop;
-  const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const atBottom = hidden ? state.chatAnchor.atBottom : box.scrollHeight - box.scrollTop - box.clientHeight < 80;
   box.innerHTML = "";
   const visible = messages.filter((m) => {
     if (m.role === "user" || m.role === "system") return true;
@@ -1369,8 +1674,8 @@ function renderMessages(messages, nodeId, forceScroll) {
       makeEl("strong", "", hasAny ? "絞り込みで非表示になっています" : "まだ表示する履歴がありません"),
       document.createTextNode(
         hasAny
-          ? "右上の表示切替(本文・ツール・思考・結果)を戻すと全件見えます。"
-          : "Claude が応答するか、左の木で別のノードを選ぶとここに流れます。ブリッジ起動前の過去ターンは再再生されません。",
+          ? "上の表示切替(本文・ツール・思考・結果)を戻すと全件見えます。"
+          : "Claude が応答するか、階層で別のノードを選ぶとここに流れます。ブリッジ起動前の過去ターンは再再生されません。",
       ),
     );
     box.appendChild(empty);
@@ -1388,7 +1693,9 @@ function renderMessages(messages, nodeId, forceScroll) {
     card.append(head, body);
     box.appendChild(card);
   }
-  if (forceScroll || atBottom) {
+  if (hidden) {
+    if (forceScroll) state.chatAnchor = { atBottom: true, top: 0 };
+  } else if (forceScroll || atBottom) {
     box.scrollTop = box.scrollHeight;
   } else {
     box.scrollTop = prevScroll;
@@ -1396,7 +1703,7 @@ function renderMessages(messages, nodeId, forceScroll) {
   updateScrollButton();
 }
 
-// サーバーが GET / のときに起動ごとの合言葉へ置き換える(claude_bridge_server.py の仕様)
+// @coupled サーバーが GET / のときに起動ごとの合言葉へ置き換える(claude_bridge_server.py の仕様)
 const BRIDGE_TOKEN = "__BRIDGE_TOKEN__";
 const AUTH_HEADERS = { "X-Bridge-Token": BRIDGE_TOKEN };
 
@@ -1457,7 +1764,7 @@ async function loadMessages(forceScroll = false) {
     renderMessages(data.messages || [], target, forceScroll || state.lastRenderedNode !== target);
     state.lastRenderedNode = target;
   } catch {
-    // 接続断の表示は loadState 側で扱う
+    // @coupled 接続断の表示は loadState 側で扱う
   }
 }
 
@@ -1488,6 +1795,7 @@ async function sendText() {
     if (res.ok && data.ok) {
       sentOk = true;
       input.value = "";
+      fitInputHeight();
       setSendStatus("送信しました", "ok");
     } else {
       const msg = httpErrorText(res.status, data.detail || data.error);
@@ -1514,6 +1822,26 @@ document.getElementById("input").addEventListener("keydown", (e) => {
     sendText();
   }
 });
+document.getElementById("input").addEventListener("input", fitInputHeight);
+for (const tab of document.querySelectorAll(".view-tab")) {
+  tab.addEventListener("click", () => setView(tab.getAttribute("data-view")));
+  tab.addEventListener("keydown", (e) => {
+    if (e.key !== "ArrowLeft" && e.key !== "ArrowRight") return;
+    e.preventDefault();
+    const next = tab.getAttribute("data-view") === "tree" ? "chat" : "tree";
+    setView(next);
+    document.querySelector(`.view-tab[data-view="${next}"]`).focus();
+  });
+}
+MOBILE_QUERY.addEventListener("change", applyLayoutMode);
+if (window.visualViewport) {
+  window.visualViewport.addEventListener("resize", syncViewportHeight);
+  window.visualViewport.addEventListener("scroll", syncViewportHeight);
+} else {
+  window.addEventListener("resize", syncViewportHeight);
+}
+syncViewportHeight();
+applyLayoutMode();
 document.getElementById("btn-reset-target").addEventListener("click", () => {
   state.selected = "main";
   if (state.snapshot) {
