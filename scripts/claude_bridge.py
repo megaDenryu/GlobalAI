@@ -50,7 +50,6 @@ from claude_bridge_server import (
     DEFAULT_UI_PORT,
     LOCAL_UI_HOST,
     list_lan_ipv4_addresses,
-    load_or_create_token,
     start_ui_server,
 )
 
@@ -851,6 +850,17 @@ class Writer:
                 self._log_file.write(line)
                 self._log_file.flush()
 
+    def emit_secret_url(self, stdout_text: str, log_text: str) -> None:
+        """永続トークン付きの URL は標準出力にだけ出し、--log ファイルにはトークンを残さない。"""
+        out_line = stdout_text.rstrip("\n") + "\n"
+        log_line = log_text.rstrip("\n") + "\n"
+        with self._lock:
+            sys.stdout.buffer.write(out_line.encode("utf-8"))
+            sys.stdout.buffer.flush()
+            if self._log_file is not None:
+                self._log_file.write(log_line)
+                self._log_file.flush()
+
 
 def truncate(text: str, limit: int) -> str:
     single = " ".join(text.splitlines()).strip()
@@ -1157,7 +1167,6 @@ def run_bridge(args: argparse.Namespace) -> int:
     if args.ui:
         allow_lan = not args.ui_local_only
         bind_host = DEFAULT_UI_HOST if allow_lan else LOCAL_UI_HOST
-        ui_token = load_or_create_token(DEFAULT_TOKEN_PATH, rotate=args.rotate_token)
         try:
             ui_server, _ = start_ui_server(
                 DEFAULT_UI_PORT,
@@ -1168,7 +1177,9 @@ def run_bridge(args: argparse.Namespace) -> int:
                 quit_event.set,
                 bind_host=bind_host,
                 allow_lan=allow_lan,
-                token=ui_token,
+                token_path=DEFAULT_TOKEN_PATH,
+                rotate_token=args.rotate_token,
+                on_warning=lambda msg: writer.emit(f"[ui:warn] {msg}"),
             )
         except OSError as error:
             writer.emit(f"[exit] failed to start UI on {bind_host}:{DEFAULT_UI_PORT}: {error}")
@@ -1180,9 +1191,16 @@ def run_bridge(args: argparse.Namespace) -> int:
                 lan_ips = list_lan_ipv4_addresses()
                 if lan_ips:
                     lan_urls = [f"http://{ip}:{DEFAULT_UI_PORT}/#token={ui_server.token}" for ip in lan_ips]
-                    writer.emit(f"[ui] LAN/Tailscale: {'  '.join(lan_urls)}")
+                    redacted = [f"http://{ip}:{DEFAULT_UI_PORT}/" for ip in lan_ips]
+                    writer.emit_secret_url(
+                        f"[ui] LAN/Tailscale: {'  '.join(lan_urls)}",
+                        f"[ui] LAN/Tailscale: {'  '.join(redacted)} (token は標準出力または {DEFAULT_TOKEN_PATH} を参照)",
+                    )
                 else:
-                    writer.emit(f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し http://<IP>:{DEFAULT_UI_PORT}/#token={ui_server.token} で開いてください")
+                    writer.emit_secret_url(
+                        f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し http://<IP>:{DEFAULT_UI_PORT}/#token={ui_server.token} で開いてください",
+                        f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し token は {DEFAULT_TOKEN_PATH} を参照してください",
+                    )
             if not args.no_open:
                 webbrowser.open(local_url)
 

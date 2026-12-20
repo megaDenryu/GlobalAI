@@ -1870,16 +1870,23 @@ async function loadState() {
   try {
     const res = await fetch("/api/state", { headers: AUTH_HEADERS });
     if (res.status === 403) {
+      const errData = await res.json().catch(() => ({}));
       state.connError = "auth_expired";
       stopEvents();
       renderConnBadge();
-      if (BRIDGE_TOKEN) {
-        try { localStorage.removeItem(TOKEN_STORAGE_KEY); } catch {}
+      if (BRIDGE_TOKEN && errData.error === "token required") {
+        try {
+          if (localStorage.getItem(TOKEN_STORAGE_KEY) === BRIDGE_TOKEN) {
+            localStorage.removeItem(TOKEN_STORAGE_KEY);
+          }
+        } catch {}
       }
       setSendStatus(
-        BRIDGE_TOKEN
-          ? "認証切れです。新しい起動ログの URL で開き直してください"
-          : "認証トークンがありません。起動ログの #token=... 付き URL で開いてください",
+        errData.error === "token required"
+          ? (BRIDGE_TOKEN
+              ? "認証切れです。新しい起動ログの URL で開き直してください"
+              : "認証トークンがありません。起動ログの #token=... 付き URL で開いてください")
+          : `接続が拒否されました(${errData.error || "403"})`,
         "err",
       );
       return false;
