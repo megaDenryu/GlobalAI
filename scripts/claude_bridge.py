@@ -45,10 +45,12 @@ from typing import Any, IO
 
 from claude_bridge_server import (
     BridgeEventBus,
+    DEFAULT_TOKEN_PATH,
     DEFAULT_UI_HOST,
     DEFAULT_UI_PORT,
     LOCAL_UI_HOST,
     list_lan_ipv4_addresses,
+    load_or_create_token,
     start_ui_server,
 )
 
@@ -1155,6 +1157,7 @@ def run_bridge(args: argparse.Namespace) -> int:
     if args.ui:
         allow_lan = not args.ui_local_only
         bind_host = DEFAULT_UI_HOST if allow_lan else LOCAL_UI_HOST
+        ui_token = load_or_create_token(DEFAULT_TOKEN_PATH, rotate=args.rotate_token)
         try:
             ui_server, _ = start_ui_server(
                 DEFAULT_UI_PORT,
@@ -1165,6 +1168,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                 quit_event.set,
                 bind_host=bind_host,
                 allow_lan=allow_lan,
+                token=ui_token,
             )
         except OSError as error:
             writer.emit(f"[exit] failed to start UI on {bind_host}:{DEFAULT_UI_PORT}: {error}")
@@ -1337,6 +1341,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--agents-dir", help="エージェント定義の既定 model/effort を読むフォルダ(省略時は GlobalAI/agents と ~/.claude/agents)")
     parser.add_argument("--ui", action="store_true", help=f"Web UI(ポート {DEFAULT_UI_PORT}。既定で LAN/Tailscale からも閲覧可)を同時起動する")
     parser.add_argument("--ui-local-only", action="store_true", help="Web UI を 127.0.0.1 のみに限定する")
+    parser.add_argument("--rotate-token", action="store_true", help="Web UI の永続合言葉(~/.gemini/config/claude-bridge-token.txt)を作り直す")
     parser.add_argument("--no-open", action="store_true", help="--ui 起動時にブラウザを自動で開かない")
     parser.add_argument(
         "--cold-ctx-limit",

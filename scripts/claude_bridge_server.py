@@ -14,9 +14,9 @@
   会話を読んだりできないようにする(PR #282・PR #293 のレビュー指摘)。
 - 接続元 IP(`client_address`)を検査し、ループバック・プライベート IPv4(RFC1918)・Tailscale(100.64.0.0/10) 以外は 403(`allow_lan=False` のときはループバックのみ)。
 - すべての要求で Host を検証し、ポートが一致する `localhost`・ループバック・プライベート IPv4(RFC1918)・Tailscale(100.64.0.0/10) のリテラル IP 以外は 403(任意のドメイン名・MagicDNS・`.local` は拒み DNS rebinding を防ぐ)。`allow_lan=False` のときは `127.0.0.1:<port>` と `localhost:<port>` のみ許可する。
-- `/api/*` は、起動ごとに作る合言葉(`secrets.token_urlsafe`)を `X-Bridge-Token` ヘッダーで求める。
+- `/api/*` は、合言葉(`secrets.token_urlsafe`)を `X-Bridge-Token` ヘッダーで求める(ブリッジ本体は `~/.gemini/config/claude-bridge-token.txt` に永続保存して再利用し、`--rotate-token` で差し替え可能)。
   EventSource はヘッダーを付けられないので、`/api/events` だけはクエリ `token=` でも受ける。
-  合言葉はループバック(`127.0.0.1`)からの `GET /` にだけ HTML へ埋め込む。LAN・Tailscale の別端末からの `GET /` には埋め込まず、起動ログの `#token=<合言葉>` 付き URL で開いたときだけ渡す(同じ LAN 上の他機器が `GET /` を叩いても合言葉を得られない)。
+  合言葉はループバック(`127.0.0.1`)からの `GET /` にだけ HTML へ埋め込む。LAN・Tailscale の別端末からの `GET /` には埋め込まず、初回に `#token=<合言葉>` 付き URL で開いて `localStorage` に保存した端末だけが使える(同じ LAN 上の他機器が `GET /` を叩いても合言葉を得られない)。
 - POST は `Content-Type: application/json` を求め、Origin が付いていれば `http://<Host>` と完全一致しなければ 403。
 - 拒んだ回数は `rejected_count` に数え、`/api/state` の `ui_rejected` で見える(画面に出るだけで記録には残さない。
   残す所と見つける者は GlobalAI issue #283 で作る)。
@@ -26,6 +26,8 @@ from __future__ import annotations
 import hmac
 import ipaddress
 import json
+import os
+import re
 import secrets
 import socket
 import threading
@@ -54,6 +56,8 @@ DEFAULT_UI_PORT = 7950
 UI_HTML_PATH = Path(__file__).resolve().with_name("claude_bridge_ui.html")
 TOKEN_PLACEHOLDER = b"__BRIDGE_TOKEN__"
 TOKEN_HEADER = "X-Bridge-Token"
+DEFAULT_TOKEN_PATH = Path.home() / ".gemini" / "config" / "claude-bridge-token.txt"
+TOKEN_VALUE_RE = re.compile(r"^[A-Za-z0-9_-]{16,128}$")
 ALLOWED_LAN_NETWORKS = (
     ipaddress.IPv4Network("127.0.0.0/8"),
     ipaddress.IPv4Network("10.0.0.0/8"),
@@ -61,6 +65,31 @@ ALLOWED_LAN_NETWORKS = (
     ipaddress.IPv4Network("192.168.0.0/16"),
     ipaddress.IPv4Network("100.64.0.0/10"),
 )
+
+
+def load_or_create_token(token_path: Path | None = DEFAULT_TOKEN_PATH, *, rotate: bool = False) -> str:
+    if token_path is None:
+        return secrets.token_urlsafe(32)
+    if not rotate and token_path.is_file():
+        try:
+            existing = token_path.read_text(encoding="utf-8").strip()
+        except OSError:
+            existing = ""
+        if TOKEN_VALUE_RE.match(existing):
+            return existing
+    new_token = secrets.token_urlsafe(32)
+    try:
+        token_path.parent.mkdir(parents=True, exist_ok=True)
+        tmp = token_path.with_name(token_path.name + ".tmp")
+        tmp.write_text(new_token + "\n", encoding="utf-8", newline="\n")
+        try:
+            os.chmod(tmp, 0o600)
+        except OSError:
+            pass
+        tmp.replace(token_path)
+    except OSError:
+        return new_token
+    return new_token
 
 
 def is_allowed_client(client_ip: str, allow_lan: bool) -> bool:
@@ -182,6 +211,7 @@ class StrictHTTPServer(ThreadingHTTPServer):
         send_message: SendMessageFn,
         request_quit: Callable[[], None],
         allow_lan: bool = True,
+        token: str | None = None,
     ) -> None:
         self.bus = bus
         self.get_state = get_state
@@ -189,7 +219,7 @@ class StrictHTTPServer(ThreadingHTTPServer):
         self.send_message = send_message
         self.request_quit = request_quit
         self.allow_lan = allow_lan
-        self.token = secrets.token_urlsafe(32)
+        self.token = token if (token and TOKEN_VALUE_RE.match(token)) else secrets.token_urlsafe(32)
         self.rejected_count = 0
         self._rejected_lock = threading.Lock()
         super().__init__(server_address, handler_cls)
@@ -394,6 +424,7 @@ def start_ui_server(
     *,
     bind_host: str = DEFAULT_UI_HOST,
     allow_lan: bool = True,
+    token: str | None = None,
 ) -> tuple[StrictHTTPServer, threading.Thread]:
     """<bind_host>:<port> で待ち受け開始する(既定 0.0.0.0:7950)。ポートが使用中なら OSError をそのまま送出する。
     ブリッジは DEFAULT_UI_PORT だけを渡す。port を引数にしているのは、検証で別のポートに立てるためである。"""
@@ -406,6 +437,7 @@ def start_ui_server(
         send_message,
         request_quit,
         allow_lan=allow_lan,
+        token=token,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()
