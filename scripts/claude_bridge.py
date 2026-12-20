@@ -14,6 +14,10 @@
 仕様(スキル claude-mediation-mode との約束):
 - 目的: 仲介役(Gemini)が、Claude Code を1つの常駐プロセスとして動かし、出力を間引いて監視し、いつでも介入できるようにする。
 - --model と --effort は必須。effort は low/medium/high に限る(スキルが xhigh と max と既定値の省略を禁じているため)。
+- キャッシュが切れているセッションへの --resume 起動(終了コード 3)と、待機中(ターンの外)の通常送信(stdin・Web UI の両方)は、既定で拒否する(--cold-ctx-limit 0)。--cold-ctx-limit <割合> で閾値を指定したときは、コンテキスト使用率がその割合を超え、かつキャッシュ切れのときだけ拒否する。
+- 実行中のターンへの介入(最後の result を受ける前)は拒否しない。
+- 特別な場合だけ理由付きの明示許可で通せる: CLI は --allow-cold-resume "<理由>"(初回送信1回成功で消費)、stdin は "/send-cold <理由> | <本文>"、API は allow_cold=true と非空 cold_reason。
+- '/compact' は stream-json のまま Claude CLI へ渡せる(compact_boundary を受けて [compact] を表示し ctx を更新する)。キャッシュが温かいうちに使い、期限切れ後は新セッションか明示許可付き "/send-cold <理由> | /compact" を使う。
 - claude の実行ファイルは shutil.which で解決する(Windows で npm 版の claude.cmd も起動できるようにするため)。
 - 良いの物差し: オーナーと Gemini が、Claude のセッションを止めずに監視・介入できること。外から拒んだ UI の要求は 0 が普通である。
 - 測るもの・残す所: --log(間引いた要約)と --raw-log(生の NDJSON)を指定したときだけ追記する。UI が拒んだ要求の数は /api/state の ui_rejected に出るだけで、残さない。
@@ -23,6 +27,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import os
 import queue
 import re
@@ -34,6 +39,7 @@ import time
 import webbrowser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, IO
 
@@ -43,6 +49,10 @@ TOOL_SUMMARY_LIMIT = 140
 THINKING_SUMMARY_LIMIT = 240
 MAX_MESSAGES_PER_NODE = 200
 EFFORT_CHOICES = ("low", "medium", "high")
+FALLBACK_CACHE_TTL_SEC = 3600
+COLD_RESUME_EXIT_CODE = 3
+DEFAULT_COLD_CTX_LIMIT_PCT = 0.0
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -265,6 +275,168 @@ def format_elapsed(start: float, end: float | None, now: float) -> str:
     return f"{secs}s"
 
 
+def parse_iso_timestamp(value: Any) -> float | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def find_session_jsonl(session_id: str, cwd: str, projects_root: Path | None = None) -> Path | None:
+    if not SESSION_ID_RE.match(session_id):
+        return None
+    root = projects_root if projects_root is not None else Path.home() / ".claude" / "projects"
+    if not root.is_dir():
+        return None
+    encoded = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    direct = root / encoded / f"{session_id}.jsonl"
+    if direct.is_file():
+        return direct
+    # Windows のドライブレター大小差や非 ASCII パス置換差があってもガードを抜けないよう UUID で探索する
+    for candidate in sorted(root.glob(f"*/{session_id}.jsonl")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_session_cache_state(
+    session_id: str,
+    cwd: str,
+    requested_model: str,
+    model_windows: dict[str, int],
+    projects_root: Path | None = None,
+) -> dict[str, Any] | None:
+    jsonl_path = find_session_jsonl(session_id, cwd, projects_root)
+    if jsonl_path is None:
+        return None
+    last_model = ""
+    last_ctx_tokens: int | None = None
+    last_msg_ts: float | None = None
+    cache_ttl_sec: int | None = None
+    cache_ttl_label: str | None = None
+    cache_expires_at: float | None = None
+    saw_cache_signal = False
+    try:
+        with jsonl_path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("isSidechain") is True:
+                    continue
+                if event.get("type") != "assistant":
+                    continue
+                message = event.get("message")
+                if not isinstance(message, dict):
+                    continue
+                model = message.get("model")
+                if isinstance(model, str) and model.strip():
+                    last_model = model.strip()
+                msg_ts = parse_iso_timestamp(event.get("timestamp"))
+                ctx_tokens = extract_context_tokens(message)
+                if ctx_tokens is not None:
+                    last_ctx_tokens = ctx_tokens
+                ttl_sec, ttl_label, cache_hit = extract_cache_signal(message)
+                if msg_ts is not None:
+                    if ctx_tokens is not None:
+                        last_msg_ts = msg_ts
+                    if ttl_sec is not None:
+                        saw_cache_signal = True
+                        new_exp = msg_ts + ttl_sec
+                        if cache_ttl_sec != ttl_sec or cache_ttl_label != ttl_label:
+                            cache_ttl_sec = ttl_sec
+                            cache_ttl_label = ttl_label
+                            cache_expires_at = new_exp
+                        elif cache_expires_at is None or new_exp > cache_expires_at + 1.0:
+                            cache_expires_at = new_exp
+                    elif cache_hit:
+                        saw_cache_signal = True
+                        if cache_ttl_sec is not None:
+                            new_exp = msg_ts + cache_ttl_sec
+                            if cache_expires_at is None or new_exp > cache_expires_at + 1.0:
+                                cache_expires_at = new_exp
+    except OSError:
+        return None
+    if last_ctx_tokens is None:
+        return None
+    if cache_expires_at is None and last_msg_ts is not None:
+        if saw_cache_signal:
+            cache_ttl_sec = FALLBACK_CACHE_TTL_SEC
+            cache_ttl_label = "1h推定"
+            cache_expires_at = last_msg_ts + FALLBACK_CACHE_TTL_SEC
+        else:
+            cache_ttl_sec = 0
+            cache_ttl_label = "キャッシュなし"
+            cache_expires_at = last_msg_ts
+    resolved_model = last_model or requested_model
+    ctx_limit = resolve_context_limit(resolved_model, model_windows)
+    return {
+        "session_id": session_id,
+        "model": resolved_model,
+        "ctx_tokens": last_ctx_tokens,
+        "ctx_limit": ctx_limit,
+        "cache_ttl_sec": cache_ttl_sec,
+        "cache_ttl_label": cache_ttl_label,
+        "cache_expires_at": cache_expires_at,
+    }
+
+
+def check_cold_cache(
+    ctx_tokens: int | None,
+    ctx_limit: int | None,
+    cache_expires_at: float | None,
+    cache_ttl_label: str | None,
+    now: float,
+    cold_ctx_limit_pct: float = DEFAULT_COLD_CTX_LIMIT_PCT,
+) -> tuple[bool, str]:
+    if cache_expires_at is None or now < cache_expires_at:
+        return False, ""
+    if cold_ctx_limit_pct >= 100.0:
+        return False, ""
+    if cold_ctx_limit_pct > 0.0:
+        if ctx_tokens is None or ctx_limit is None or ctx_limit <= 0:
+            return False, ""
+        if ctx_tokens * 100.0 <= ctx_limit * cold_ctx_limit_pct:
+            return False, ""
+    clock = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cache_expires_at))
+    label = cache_ttl_label or "?"
+    ctx_info = ""
+    if ctx_tokens is not None and ctx_limit is not None and ctx_limit > 0:
+        ctx_info = f"({ctx_tokens / ctx_limit * 100.0:.1f}%, {format_tokens(ctx_tokens)}/{format_tokens(ctx_limit)})"
+    elif ctx_tokens is not None:
+        ctx_info = f"({format_tokens(ctx_tokens)})"
+    limit_note = "既定・閾値 0%" if cold_ctx_limit_pct <= 0.0 else f"閾値 {cold_ctx_limit_pct:g}% 超"
+    return (
+        True,
+        f"拒否: キャッシュが切れています(期限 {clock} / {label}、{limit_note}){ctx_info}。"
+        "新しいセッションを起動するか、オーナー承認のうえで明示許可(--allow-cold-resume / /send-cold <理由> | <本文>)を使ってください。",
+    )
+
+
+def parse_send_cold_command(text: str) -> tuple[str, str] | None:
+    if not text.startswith("/send-cold "):
+        return None
+    rest = text[len("/send-cold ") :]
+    if "|" not in rest:
+        return None
+    reason, body = rest.split("|", 1)
+    reason = reason.strip()
+    body = body.strip()
+    if not reason or not body:
+        return None
+    return reason, body
+
+
 class AgentTracker:
     def __init__(
         self,
@@ -294,6 +466,7 @@ class AgentTracker:
         self._root_started_at = time.time()
         self._root_ended_at: float | None = None
         self._root_alive = True
+        self._root_turn_active = False
         self._root_messages: list[dict[str, Any]] = []
         self._tree_path = Path(tree_file) if tree_file else None
         self._bus = bus
@@ -336,7 +509,24 @@ class AgentTracker:
     def on_exit(self, now: float) -> None:
         with self._lock:
             self._root_alive = False
+            self._root_turn_active = False
             self._root_ended_at = now
+        self._flush_tree()
+        self._notify()
+
+    def on_turn_start(self) -> None:
+        with self._lock:
+            self._root_turn_active = True
+
+    def on_turn_end(self) -> None:
+        with self._lock:
+            self._root_turn_active = False
+
+    def on_compact(self, post_tokens: int | None) -> None:
+        if post_tokens is None or post_tokens <= 0:
+            return
+        with self._lock:
+            self._root_ctx_tokens = post_tokens
         self._flush_tree()
         self._notify()
 
@@ -401,6 +591,51 @@ class AgentTracker:
     def root_ctx_text(self) -> str:
         with self._lock:
             return format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
+
+    def seed_root_state(self, state: dict[str, Any]) -> None:
+        with self._lock:
+            sid = state.get("session_id")
+            if isinstance(sid, str) and sid:
+                self._root_session_id = sid
+            model = state.get("model")
+            if isinstance(model, str) and model:
+                self._root_model = model
+            ctx_tokens = state.get("ctx_tokens")
+            if isinstance(ctx_tokens, int) and not isinstance(ctx_tokens, bool):
+                self._root_ctx_tokens = ctx_tokens
+            ctx_limit = state.get("ctx_limit")
+            if isinstance(ctx_limit, int) and not isinstance(ctx_limit, bool) and ctx_limit > 0:
+                self._root_ctx_limit = ctx_limit
+            ttl_sec = state.get("cache_ttl_sec")
+            if isinstance(ttl_sec, int) and not isinstance(ttl_sec, bool):
+                self._root_cache_ttl_sec = ttl_sec
+            ttl_label = state.get("cache_ttl_label")
+            if isinstance(ttl_label, str) and ttl_label:
+                self._root_cache_ttl_label = ttl_label
+            exp = state.get("cache_expires_at")
+            if isinstance(exp, (int, float)) and not isinstance(exp, bool):
+                self._root_cache_expires_at = float(exp)
+        self._flush_tree()
+        self._notify()
+
+    def check_root_cold_cache(
+        self,
+        cold_ctx_limit_pct: float = DEFAULT_COLD_CTX_LIMIT_PCT,
+        now: float | None = None,
+    ) -> tuple[bool, str]:
+        ts = time.time() if now is None else now
+        with self._lock:
+            # ターン実行中の介入はツールの結果と合流するので拒否しない
+            if self._root_turn_active:
+                return False, ""
+            return check_cold_cache(
+                self._root_ctx_tokens,
+                self._root_ctx_limit,
+                self._root_cache_expires_at,
+                self._root_cache_ttl_label,
+                ts,
+                cold_ctx_limit_pct=cold_ctx_limit_pct,
+            )
 
     def format_intervention(self, target: str, text: str) -> tuple[str, str | None]:
         """Return (payload_text_for_claude, node_id_for_local_history)."""
@@ -642,6 +877,23 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
             summary = f"[init] session_id={session_id} model={model} cwd={cwd or '?'}"
             tracker.record_message(None, "system", summary, now)
             return [summary]
+        if subtype == "compact_boundary":
+            meta = event.get("compact_metadata")
+            pre = meta.get("pre_tokens") if isinstance(meta, dict) else None
+            post = meta.get("post_tokens") if isinstance(meta, dict) else None
+            dur = meta.get("duration_ms") if isinstance(meta, dict) else None
+            if isinstance(post, int) and not isinstance(post, bool) and post > 0:
+                tracker.on_compact(post)
+            parts: list[str] = []
+            if isinstance(pre, int) and not isinstance(pre, bool) and isinstance(post, int) and not isinstance(post, bool):
+                parts.append(f"{format_tokens(pre)} -> {format_tokens(post)} (-{format_tokens(max(0, pre - post))})")
+            elif isinstance(post, int) and not isinstance(post, bool):
+                parts.append(f"post={format_tokens(post)}")
+            if isinstance(dur, (int, float)) and not isinstance(dur, bool):
+                parts.append(f"{dur / 1000.0:.1f}s")
+            summary = f"[compact] {', '.join(parts)}" if parts else "[compact] done"
+            tracker.record_message(None, "system", summary, now)
+            return [summary]
         if subtype in ("error", "warning"):
             summary = f"[system:{subtype}] {truncate(json.dumps(event, ensure_ascii=False), 300)}"
             tracker.record_message(None, "system", summary, now)
@@ -708,6 +960,7 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
                         lines.append(done_line)
         return lines
     if event_type == "result":
+        tracker.on_turn_end()
         subtype = event.get("subtype", "?")
         stop = event.get("stop_reason", "?")
         session_id = event.get("session_id", "?")
@@ -760,10 +1013,64 @@ def run_bridge(args: argparse.Namespace) -> int:
     log_file = open_log(args.log)
     raw_file = open_log(args.raw_log)
     writer = Writer(log_file)
+
+    def close_logs() -> None:
+        if log_file is not None:
+            log_file.close()
+        if raw_file is not None:
+            raw_file.close()
+
+    if not math.isfinite(args.cold_ctx_limit) or not (0.0 <= args.cold_ctx_limit <= 100.0):
+        writer.emit("[exit] --cold-ctx-limit must be between 0 and 100")
+        close_logs()
+        return 2
+    cli_cold_reason = ""
+    if args.allow_cold_resume is not None:
+        cli_cold_reason = args.allow_cold_resume.strip()
+        if not cli_cold_reason:
+            writer.emit("[exit] --allow-cold-resume requires a non-empty reason")
+            close_logs()
+            return 2
     bus = BridgeEventBus()
     seen_sessions: set[str] = set()
     last_session_id = args.resume or ""
-    tracker = AgentTracker(load_agent_defaults(args.agents_dir), args.effort, args.tree_file, cwd=args.cwd, bus=bus)
+    model_windows = load_model_windows()
+    pending_cold_override_reason = ""
+    override_lock = threading.Lock()
+    tracker = AgentTracker(
+        load_agent_defaults(args.agents_dir),
+        args.effort,
+        args.tree_file,
+        model_windows=model_windows,
+        cwd=args.cwd,
+        bus=bus,
+    )
+    if args.resume:
+        resume_state = load_session_cache_state(args.resume, args.cwd, args.model, model_windows)
+        if resume_state is not None:
+            blocked, reason = check_cold_cache(
+                resume_state["ctx_tokens"],
+                resume_state["ctx_limit"],
+                resume_state["cache_expires_at"],
+                resume_state["cache_ttl_label"],
+                time.time(),
+                cold_ctx_limit_pct=args.cold_ctx_limit,
+            )
+            if blocked:
+                if cli_cold_reason:
+                    pending_cold_override_reason = cli_cold_reason
+                    writer.emit(f"[cold-override] source=cli reason={cli_cold_reason}")
+                else:
+                    writer.emit(f"[blocked] {reason}")
+                    close_logs()
+                    return COLD_RESUME_EXIT_CODE
+            elif cli_cold_reason:
+                writer.emit(f"[cold-override] source=cli unused (session is not cold) reason={cli_cold_reason}")
+            tracker.seed_root_state(resume_state)
+        else:
+            writer.emit("[cold-guard] セッションの状態を読めないためキャッシュ切れの判定を飛ばした")
+            if cli_cold_reason:
+                writer.emit(f"[cold-override] source=cli unused (session state not found) reason={cli_cold_reason}")
     stdin_lock = threading.Lock()
     quit_event = threading.Event()
     ui_server = None
@@ -771,10 +1078,7 @@ def run_bridge(args: argparse.Namespace) -> int:
     claude_exe = shutil.which("claude")
     if claude_exe is None:
         writer.emit("[exit] failed to launch claude: claude was not found on PATH")
-        if log_file is not None:
-            log_file.close()
-        if raw_file is not None:
-            raw_file.close()
+        close_logs()
         return 2
     cmd = build_command(args, claude_exe)
     try:
@@ -787,31 +1091,59 @@ def run_bridge(args: argparse.Namespace) -> int:
         )
     except OSError as error:
         writer.emit(f"[exit] failed to launch claude: {error}")
-        if log_file is not None:
-            log_file.close()
-        if raw_file is not None:
-            raw_file.close()
+        close_logs()
         return 2
 
-    def send_to_claude(target: str, text: str, allow_raw_json: bool = False) -> tuple[bool, str]:
+    def send_to_claude(
+        target: str,
+        text: str,
+        *,
+        allow_raw_json: bool = False,
+        allow_cold: bool = False,
+        cold_reason: str = "",
+        source: str = "ui",
+    ) -> tuple[bool, str, str]:
+        nonlocal pending_cold_override_reason
         if proc.poll() is not None or proc.stdin is None:
-            return False, "claude process is not running"
+            return False, "error", "claude process is not running"
+        blocked, reason = tracker.check_root_cold_cache(args.cold_ctx_limit, time.time())
+        consume_cli_override = False
+        if blocked:
+            used_override = ""
+            if allow_cold and cold_reason.strip():
+                used_override = cold_reason.strip()
+                writer.emit(f"[cold-override] source={source} target={target} reason={used_override}")
+            else:
+                with override_lock:
+                    if pending_cold_override_reason:
+                        used_override = pending_cold_override_reason
+                        consume_cli_override = True
+                if used_override:
+                    writer.emit(f"[cold-override] source=cli-first-send target={target} reason={used_override}")
+            if not used_override:
+                writer.emit(f"[blocked] {reason}")
+                return False, "cold_cache", reason
         payload_text, hist_node = tracker.format_intervention(target, text)
         encoded = encode_input_line(payload_text, allow_raw_json)
         if encoded is None:
-            return False, "empty message"
+            return False, "invalid", "empty message"
         with stdin_lock:
             try:
                 proc.stdin.write(encoded)
                 proc.stdin.flush()
             except OSError as error:
-                return False, str(error)
+                return False, "error", str(error)
+        # 最初の送信が成功したら、明示許可を使ったかに関わらず消費済みにする
+        with override_lock:
+            if consume_cli_override or pending_cold_override_reason:
+                pending_cold_override_reason = ""
+        tracker.on_turn_start()
         now = time.time()
         tracker.record_message(None, "user", payload_text, now)
         if hist_node is not None:
             tracker.record_message(hist_node, "user", f"(メイン経由で介入) {text}", now)
         writer.emit(f"[send] {payload_text}")
-        return True, "sent"
+        return True, "sent", "sent"
 
     if args.ui:
         try:
@@ -915,9 +1247,31 @@ def run_bridge(args: argparse.Namespace) -> int:
             if text == "/tree":
                 writer.emit(tracker.render_tree())
                 continue
-            if text:
-                ok, detail = send_to_claude("main", text, allow_raw_json=True)
+            if text == "/send-cold" or text.startswith("/send-cold "):
+                parsed_cold = parse_send_cold_command(text)
+                if parsed_cold is None:
+                    writer.emit('[send:rejected] /send-cold は "/send-cold <理由> | <本文>" の形で理由と本文を指定してください。')
+                    continue
+                c_reason, c_body = parsed_cold
+                ok, code, detail = send_to_claude(
+                    "main",
+                    c_body,
+                    allow_raw_json=True,
+                    allow_cold=True,
+                    cold_reason=c_reason,
+                    source="stdin",
+                )
                 if not ok:
+                    if code == "cold_cache":
+                        continue
+                    writer.emit(f"[send:error] {detail}")
+                    break
+                continue
+            if text:
+                ok, code, detail = send_to_claude("main", text, allow_raw_json=True, source="stdin")
+                if not ok:
+                    if code == "cold_cache":
+                        continue
                     writer.emit(f"[send:error] {detail}")
                     break
     except KeyboardInterrupt:
@@ -946,10 +1300,7 @@ def run_bridge(args: argparse.Namespace) -> int:
             ui_server.shutdown()
             ui_server.server_close()
         writer.emit(f"[exit] rc={proc.returncode} session_id={last_session_id or '?'}")
-        if log_file is not None:
-            log_file.close()
-        if raw_file is not None:
-            raw_file.close()
+        close_logs()
     return 0 if proc.returncode == 0 else (proc.returncode or 1)
 
 
@@ -968,6 +1319,16 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--agents-dir", help="エージェント定義の既定 model/effort を読むフォルダ(省略時は GlobalAI/agents と ~/.claude/agents)")
     parser.add_argument("--ui", action="store_true", help=f"Web UI(http://{DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}/)を同時起動する")
     parser.add_argument("--no-open", action="store_true", help="--ui 起動時にブラウザを自動で開かない")
+    parser.add_argument(
+        "--cold-ctx-limit",
+        type=float,
+        default=DEFAULT_COLD_CTX_LIMIT_PCT,
+        help="キャッシュ切れでも再起動・送信を許すコンテキスト使用率の上限(0〜100。既定 0 = キャッシュ切れは常に拒否)",
+    )
+    parser.add_argument(
+        "--allow-cold-resume",
+        help="特別な場合のみ、理由付きでキャッシュ切れの --resume と初回送信 1 回を許可する(オーナー承認必須)",
+    )
     parser.add_argument("--safe-mode", action="store_true", help="検証用: Claude 側のカスタマイズを無効化")
     parser.add_argument("--no-session-persistence", action="store_true", help="検証用: セッションを保存しない")
     return parser.parse_args()
