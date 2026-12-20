@@ -22,7 +22,7 @@
 ## Claude とのやり取り
 
 - **基本は常駐の双方向ストリーミングでつなぐ**: 素の `claude -p "指示"` のような 1 回きりの呼び出しは使わない。薄いブリッジ `{GlobalAI}/scripts/claude_bridge.py` で常駐させ、出力を間引いて監視しつつ、プレーンテキスト(1 行)でいつでも追加指示・介入を送れるようにする。
-  - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ> --model opus --effort medium --ui`(Web UI は `http://127.0.0.1:7950/` 固定。再開時は `--resume <ID>`、スマホ連携時は `--remote-control`、階層ツリーのファイル出力は `--tree-file <パス>`、生ログが必要なら `--raw-log <パス>`)
+  - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ> --model opus --effort medium --ui`(Web UI はポート `7950` 固定・既定で同じ LAN/Tailscale のスマホ・iPad からも開ける。`--ui-local-only` で `127.0.0.1` のみに限定。再開時は `--resume <ID>`、スマホ連携時は `--remote-control`、階層ツリーのファイル出力は `--tree-file <パス>`、生ログが必要なら `--raw-log <パス>`)
   - Web UI は、ブリッジが起動ごとに作る合言葉を埋め込んだ画面からしか送れない(外のページからの要求は拒まれる)。UI から送った文は、JSON の形でも、必ず利用者の発言として Claude へ渡る。`--ui` で起動したときは、標準入力が閉じても終わらず、UI の終了ボタンか `/quit` で終える。
   - 配下ノード宛てに Web UI から介入文を送ると、Claude の仕様上メインセッション経由(`[介入先: <役名> id=...]`)として届く。
   - モデルと effort: **`effort` の default(省略)は絶対禁止。** `--effort` は必ず明示指定する(基本は `medium`、難しい判断・原因調査が多いなら `high`。`xhigh` と `max` は使わない)。`--model` も明示する(基本は `opus`、明確に軽い単発作業だけ `sonnet`)。

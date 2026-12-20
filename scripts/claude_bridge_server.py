@@ -1,6 +1,7 @@
-"""claude_bridge.py の Web UI 用 HTTP/SSE サーバー(標準ライブラリのみ・127.0.0.1 固定)。
+"""claude_bridge.py の Web UI 用 HTTP/SSE サーバー(標準ライブラリのみ・既定 0.0.0.0:7950)。
 
 - ポートは 7950 固定(使用中なら隣へずらさず起動を失敗させる。スキル port-ledger)
+- 既定は 0.0.0.0:7950 で待ち受け、この PC(127.0.0.1)・同じ LAN(iPad・スマホ等)・Tailscale IP から開ける(--ui-local-only 指定時は 127.0.0.1 のみ)
 - GET  /                     -> scripts/claude_bridge_ui.html(起動ごとの合言葉を埋め込んで返す)
 - GET  /api/state            -> メインと全配下エージェントのツリー状態
 - GET  /api/messages?node=ID -> 指定ノード(既定 main)のチャット履歴
@@ -9,21 +10,23 @@
 - POST /api/quit             -> ブリッジの終了を要求
 
 仕様(外からの要求を拒む条件):
-- 目的: オーナーのブラウザで開いた外部のページが、127.0.0.1 の UI を通して Claude へ指示を送ったり、
+- 目的: 外部の Web ページや DNS rebinding から 7950 の UI を通して Claude へ指示を送ったり、
   会話を読んだりできないようにする(PR #282 のレビューの指摘 1)。
-- すべての要求で Host が `127.0.0.1:<port>` か `localhost:<port>` でなければ 403(DNS rebinding を拒む)。
+- すべての要求で Host を検証し、ポートが一致する `localhost`・ループバック・プライベート IPv4(RFC1918)・Tailscale(100.64.0.0/10) のリテラル IP 以外は 403(任意のドメイン名を拒み DNS rebinding を防ぐ)。`127.0.0.1` 限定起動時は `127.0.0.1:<port>` と `localhost:<port>` のみ許可する。
 - `/api/*` は、起動ごとに作る合言葉(`secrets.token_urlsafe`)を `X-Bridge-Token` ヘッダーで求める。
   EventSource はヘッダーを付けられないので、`/api/events` だけはクエリ `token=` でも受ける。
   合言葉は `GET /` の HTML にだけ埋め込む。別オリジンのページは CORS により HTML を読めないので、合言葉を知れない。
-- POST は `Content-Type: application/json` を求め、Origin が付いていれば自分自身のオリジンでなければ 403。
+- POST は `Content-Type: application/json` を求め、Origin が付いていれば `http://<Host>` と完全一致しなければ 403。
 - 拒んだ回数は `rejected_count` に数え、`/api/state` の `ui_rejected` で見える(画面に出るだけで記録には残さない。
   残す所と見つける者は GlobalAI issue #283 で作る)。
 """
 from __future__ import annotations
 
 import hmac
+import ipaddress
 import json
 import secrets
+import socket
 import threading
 import time
 from http import HTTPStatus
@@ -43,11 +46,71 @@ class SendMessageFn(Protocol):
         cold_reason: str = "",
     ) -> tuple[bool, str, str]: ...
 
-DEFAULT_UI_HOST = "127.0.0.1"
+
+DEFAULT_UI_HOST = "0.0.0.0"
+LOCAL_UI_HOST = "127.0.0.1"
 DEFAULT_UI_PORT = 7950
 UI_HTML_PATH = Path(__file__).resolve().with_name("claude_bridge_ui.html")
 TOKEN_PLACEHOLDER = b"__BRIDGE_TOKEN__"
 TOKEN_HEADER = "X-Bridge-Token"
+ALLOWED_LAN_NETWORKS = (
+    ipaddress.IPv4Network("127.0.0.0/8"),
+    ipaddress.IPv4Network("10.0.0.0/8"),
+    ipaddress.IPv4Network("172.16.0.0/12"),
+    ipaddress.IPv4Network("192.168.0.0/16"),
+    ipaddress.IPv4Network("100.64.0.0/10"),
+)
+
+
+def is_allowed_host(host_header: str, port: int, allow_lan: bool) -> bool:
+    if not host_header or ":" not in host_header:
+        return False
+    host, raw_port = host_header.rsplit(":", 1)
+    if raw_port != str(port):
+        return False
+    if host in ("127.0.0.1", "localhost"):
+        return True
+    if not allow_lan:
+        return False
+    try:
+        addr = ipaddress.IPv4Address(host)
+    except ValueError:
+        return False
+    return any(addr in net for net in ALLOWED_LAN_NETWORKS)
+
+
+def list_lan_ipv4_addresses() -> list[str]:
+    found: list[str] = []
+    seen: set[str] = set()
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        return []
+    for info in infos:
+        ip_str = str(info[4][0])
+        if ip_str in seen:
+            continue
+        try:
+            addr = ipaddress.IPv4Address(ip_str)
+        except ValueError:
+            continue
+        if addr.is_loopback or addr.is_link_local:
+            continue
+        if any(addr in net for net in ALLOWED_LAN_NETWORKS):
+            seen.add(ip_str)
+            found.append(ip_str)
+
+    def sort_key(ip_str: str) -> tuple[int, str]:
+        if ip_str.startswith("192.168."):
+            return (0, ip_str)
+        if ip_str.startswith("100."):
+            return (1, ip_str)
+        if ip_str.startswith("10."):
+            return (2, ip_str)
+        return (3, ip_str)
+
+    found.sort(key=sort_key)
+    return found
 
 
 class BridgeEventBus:
@@ -88,21 +151,21 @@ class StrictHTTPServer(ThreadingHTTPServer):
         get_messages: Callable[[str], list[dict[str, Any]]],
         send_message: SendMessageFn,
         request_quit: Callable[[], None],
+        allow_lan: bool = True,
     ) -> None:
         self.bus = bus
         self.get_state = get_state
         self.get_messages = get_messages
         self.send_message = send_message
         self.request_quit = request_quit
+        self.allow_lan = allow_lan
         self.token = secrets.token_urlsafe(32)
         self.rejected_count = 0
         self._rejected_lock = threading.Lock()
         super().__init__(server_address, handler_cls)
 
-    @property
-    def allowed_hosts(self) -> frozenset[str]:
-        port = self.server_address[1]
-        return frozenset({f"127.0.0.1:{port}", f"localhost:{port}"})
+    def host_allowed(self, host_header: str) -> bool:
+        return is_allowed_host(host_header, self.server_address[1], self.allow_lan)
 
     def count_rejected(self) -> None:
         with self._rejected_lock:
@@ -152,7 +215,7 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": reason})
 
         def _host_ok(self) -> bool:
-            return self.headers.get("Host", "") in self._server().allowed_hosts
+            return self._server().host_allowed(self.headers.get("Host", ""))
 
         def _token_ok(self, query_token: str | None = None) -> bool:
             given = self.headers.get(TOKEN_HEADER) or query_token or ""
@@ -160,7 +223,10 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def _origin_ok(self) -> bool:
             origin = self.headers.get("Origin")
-            return origin is None or origin.removeprefix("http://") in self._server().allowed_hosts
+            if origin is None:
+                return True
+            host = self.headers.get("Host", "")
+            return origin == f"http://{host}" and self._server().host_allowed(host)
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
@@ -281,17 +347,21 @@ def start_ui_server(
     get_messages: Callable[[str], list[dict[str, Any]]],
     send_message: SendMessageFn,
     request_quit: Callable[[], None],
+    *,
+    bind_host: str = DEFAULT_UI_HOST,
 ) -> tuple[StrictHTTPServer, threading.Thread]:
-    """127.0.0.1:<port> で待ち受け開始する。ポートが使用中なら OSError をそのまま送出する。
+    """<bind_host>:<port> で待ち受け開始する(既定 0.0.0.0:7950)。ポートが使用中なら OSError をそのまま送出する。
     ブリッジは DEFAULT_UI_PORT だけを渡す。port を引数にしているのは、検証で別のポートに立てるためである。"""
+    allow_lan = bind_host != LOCAL_UI_HOST
     server = StrictHTTPServer(
-        (DEFAULT_UI_HOST, port),
+        (bind_host, port),
         make_handler(),
         bus,
         get_state,
         get_messages,
         send_message,
         request_quit,
+        allow_lan=allow_lan,
     )
     thread = threading.Thread(target=server.serve_forever, daemon=True)
     thread.start()

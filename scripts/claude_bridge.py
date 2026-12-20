@@ -8,7 +8,7 @@
 - '/tree' で現在追跡中のエージェント階層(役・model・effort・ctx・キャッシュ残り時間 TTL・状態)を表示する
 - '/quit'・Web UI の終了ボタン・Claude の終了で、Claude を綺麗に終了し、最後の session_id を出して終える。
   stdin の EOF でも終えるが、--ui のときは EOF で終えず、UI の終了ボタンか Claude の終了を待つ(stdin の無い起動でも UI だけで操作できるようにするため)
-- --ui を付けると http://127.0.0.1:7950(固定。台帳 skills/ポート台帳.md)でツリー・チャット状況・介入 UI を提供する
+- --ui を付けるとポート 7950(固定。台帳 skills/ポート台帳.md)でツリー・チャット状況・介入 UI を提供する(既定は 0.0.0.0 で待ち受け同じ LAN・Tailscale のスマホ/iPad からも開ける。--ui-local-only で 127.0.0.1 のみに限定)
 - stdout(および --log)には stream_event 等を間引いた要約だけを出す(--raw-log 指定時は生 NDJSON も保存)
 
 仕様(スキル claude-mediation-mode との約束):
@@ -43,7 +43,14 @@ from datetime import datetime
 from pathlib import Path
 from typing import Any, IO
 
-from claude_bridge_server import BridgeEventBus, DEFAULT_UI_HOST, DEFAULT_UI_PORT, start_ui_server
+from claude_bridge_server import (
+    BridgeEventBus,
+    DEFAULT_UI_HOST,
+    DEFAULT_UI_PORT,
+    LOCAL_UI_HOST,
+    list_lan_ipv4_addresses,
+    start_ui_server,
+)
 
 TOOL_SUMMARY_LIMIT = 140
 THINKING_SUMMARY_LIMIT = 240
@@ -1146,6 +1153,7 @@ def run_bridge(args: argparse.Namespace) -> int:
         return True, "sent", "sent"
 
     if args.ui:
+        bind_host = LOCAL_UI_HOST if args.ui_local_only else DEFAULT_UI_HOST
         try:
             ui_server, _ = start_ui_server(
                 DEFAULT_UI_PORT,
@@ -1154,15 +1162,20 @@ def run_bridge(args: argparse.Namespace) -> int:
                 tracker.get_messages,
                 send_to_claude,
                 quit_event.set,
+                bind_host=bind_host,
             )
         except OSError as error:
-            writer.emit(f"[exit] failed to start UI on {DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}: {error}")
+            writer.emit(f"[exit] failed to start UI on {bind_host}:{DEFAULT_UI_PORT}: {error}")
             quit_event.set()
         else:
-            url = f"http://{DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}/"
-            writer.emit(f"[ui] {url}")
+            local_url = f"http://{LOCAL_UI_HOST}:{DEFAULT_UI_PORT}/"
+            writer.emit(f"[ui] {local_url}")
+            if not args.ui_local_only:
+                lan_urls = [f"http://{ip}:{DEFAULT_UI_PORT}/" for ip in list_lan_ipv4_addresses()]
+                if lan_urls:
+                    writer.emit(f"[ui] LAN/Tailscale: {'  '.join(lan_urls)}")
             if not args.no_open:
-                webbrowser.open(url)
+                webbrowser.open(local_url)
 
     def pump_stdout() -> None:
         nonlocal last_session_id
@@ -1317,7 +1330,8 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--raw-log", help="生 NDJSON ログの追記先パス")
     parser.add_argument("--tree-file", help="エージェント階層ツリーを都度書き出すパス")
     parser.add_argument("--agents-dir", help="エージェント定義の既定 model/effort を読むフォルダ(省略時は GlobalAI/agents と ~/.claude/agents)")
-    parser.add_argument("--ui", action="store_true", help=f"Web UI(http://{DEFAULT_UI_HOST}:{DEFAULT_UI_PORT}/)を同時起動する")
+    parser.add_argument("--ui", action="store_true", help=f"Web UI(ポート {DEFAULT_UI_PORT}。既定で LAN/Tailscale からも閲覧可)を同時起動する")
+    parser.add_argument("--ui-local-only", action="store_true", help="Web UI を 127.0.0.1 のみに限定する")
     parser.add_argument("--no-open", action="store_true", help="--ui 起動時にブラウザを自動で開かない")
     parser.add_argument(
         "--cold-ctx-limit",
