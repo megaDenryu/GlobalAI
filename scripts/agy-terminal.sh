@@ -7,7 +7,7 @@
 #   依頼文のファイル         agy にさせることを書いた Markdown のファイル。長い依頼をコマンドの引数に載せないために、ファイルで渡す
 #   終わりを知らせるファイル agy が仕事を終えたら、1行 done と書くファイル。まだ無いファイルを渡す。このファイルができるまで待つ
 #   作業ディレクトリ         agy を起動する場所。agy が信頼するフォルダーの中にする
-#   モデル                   既定 gemini-4-hydrogen-high
+#   モデル                   既定 gemini-helium-high
 #   待つ秒数                 既定 7200
 #
 # 動き:
@@ -22,7 +22,7 @@
 
 set -uo pipefail
 
-DEFAULT_MODEL="gemini-4-hydrogen-high"
+DEFAULT_MODEL="gemini-helium-high"
 DEFAULT_WAIT_SECONDS=7200
 POLL_SECONDS=5
 WINDOW_PID_WAIT_SECONDS=60
