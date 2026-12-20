@@ -14,8 +14,9 @@
 仕様(スキル claude-mediation-mode との約束):
 - 目的: 仲介役(Gemini)が、Claude Code を1つの常駐プロセスとして動かし、出力を間引いて監視し、いつでも介入できるようにする。
 - --model と --effort は必須。effort は low/medium/high に限る(スキルが xhigh と max と既定値の省略を禁じているため)。
-- キャッシュが切れているセッションへの --resume 起動(終了コード 3)と通常送信(stdin・Web UI の両方)は、既定で拒否する(--cold-ctx-limit 0)。--cold-ctx-limit <割合> で閾値を指定したときは、コンテキスト使用率がその割合を超え、かつキャッシュ切れのときだけ拒否する。
-- 特別な場合だけ理由付きの明示許可で通せる: CLI は --allow-cold-resume "<理由>"(初回送信1回分のみ有効)、stdin は "/send-cold <理由> | <本文>"、API は allow_cold=true と非空 cold_reason。
+- キャッシュが切れているセッションへの --resume 起動(終了コード 3)と、待機中(ターンの外)の通常送信(stdin・Web UI の両方)は、既定で拒否する(--cold-ctx-limit 0)。--cold-ctx-limit <割合> で閾値を指定したときは、コンテキスト使用率がその割合を超え、かつキャッシュ切れのときだけ拒否する。
+- 実行中のターンへの介入(最後の result を受ける前)は拒否しない。
+- 特別な場合だけ理由付きの明示許可で通せる: CLI は --allow-cold-resume "<理由>"(初回送信1回成功で消費)、stdin は "/send-cold <理由> | <本文>"、API は allow_cold=true と非空 cold_reason。
 - '/compact' は stream-json のまま Claude CLI へ渡せる(compact_boundary を受けて [compact] を表示し ctx を更新する)。キャッシュが温かいうちに使い、期限切れ後は新セッションか明示許可付き "/send-cold <理由> | /compact" を使う。
 - claude の実行ファイルは shutil.which で解決する(Windows で npm 版の claude.cmd も起動できるようにするため)。
 - 良いの物差し: オーナーと Gemini が、Claude のセッションを止めずに監視・介入できること。外から拒んだ UI の要求は 0 が普通である。
@@ -465,6 +466,7 @@ class AgentTracker:
         self._root_started_at = time.time()
         self._root_ended_at: float | None = None
         self._root_alive = True
+        self._root_turn_active = False
         self._root_messages: list[dict[str, Any]] = []
         self._tree_path = Path(tree_file) if tree_file else None
         self._bus = bus
@@ -507,9 +509,18 @@ class AgentTracker:
     def on_exit(self, now: float) -> None:
         with self._lock:
             self._root_alive = False
+            self._root_turn_active = False
             self._root_ended_at = now
         self._flush_tree()
         self._notify()
+
+    def on_turn_start(self) -> None:
+        with self._lock:
+            self._root_turn_active = True
+
+    def on_turn_end(self) -> None:
+        with self._lock:
+            self._root_turn_active = False
 
     def on_compact(self, post_tokens: int | None) -> None:
         if post_tokens is None or post_tokens <= 0:
@@ -614,6 +625,9 @@ class AgentTracker:
     ) -> tuple[bool, str]:
         ts = time.time() if now is None else now
         with self._lock:
+            # ターン実行中の介入はツールの結果と合流するので拒否しない
+            if self._root_turn_active:
+                return False, ""
             return check_cold_cache(
                 self._root_ctx_tokens,
                 self._root_ctx_limit,
@@ -946,6 +960,7 @@ def format_event(event: dict[str, Any], seen_sessions: set[str], tracker: AgentT
                         lines.append(done_line)
         return lines
     if event_type == "result":
+        tracker.on_turn_end()
         subtype = event.get("subtype", "?")
         stop = event.get("stop_reason", "?")
         session_id = event.get("session_id", "?")
@@ -998,22 +1013,23 @@ def run_bridge(args: argparse.Namespace) -> int:
     log_file = open_log(args.log)
     raw_file = open_log(args.raw_log)
     writer = Writer(log_file)
-    if not math.isfinite(args.cold_ctx_limit) or not (0.0 <= args.cold_ctx_limit <= 100.0):
-        writer.emit("[exit] --cold-ctx-limit must be between 0 and 100")
+
+    def close_logs() -> None:
         if log_file is not None:
             log_file.close()
         if raw_file is not None:
             raw_file.close()
+
+    if not math.isfinite(args.cold_ctx_limit) or not (0.0 <= args.cold_ctx_limit <= 100.0):
+        writer.emit("[exit] --cold-ctx-limit must be between 0 and 100")
+        close_logs()
         return 2
     cli_cold_reason = ""
     if args.allow_cold_resume is not None:
         cli_cold_reason = args.allow_cold_resume.strip()
         if not cli_cold_reason:
             writer.emit("[exit] --allow-cold-resume requires a non-empty reason")
-            if log_file is not None:
-                log_file.close()
-            if raw_file is not None:
-                raw_file.close()
+            close_logs()
             return 2
     bus = BridgeEventBus()
     seen_sessions: set[str] = set()
@@ -1046,16 +1062,15 @@ def run_bridge(args: argparse.Namespace) -> int:
                     writer.emit(f"[cold-override] source=cli reason={cli_cold_reason}")
                 else:
                     writer.emit(f"[blocked] {reason}")
-                    if log_file is not None:
-                        log_file.close()
-                    if raw_file is not None:
-                        raw_file.close()
+                    close_logs()
                     return COLD_RESUME_EXIT_CODE
             elif cli_cold_reason:
                 writer.emit(f"[cold-override] source=cli unused (session is not cold) reason={cli_cold_reason}")
             tracker.seed_root_state(resume_state)
-        elif cli_cold_reason:
-            writer.emit(f"[cold-override] source=cli unused (session state not found) reason={cli_cold_reason}")
+        else:
+            writer.emit("[cold-guard] セッションの状態を読めないためキャッシュ切れの判定を飛ばした")
+            if cli_cold_reason:
+                writer.emit(f"[cold-override] source=cli unused (session state not found) reason={cli_cold_reason}")
     stdin_lock = threading.Lock()
     quit_event = threading.Event()
     ui_server = None
@@ -1063,10 +1078,7 @@ def run_bridge(args: argparse.Namespace) -> int:
     claude_exe = shutil.which("claude")
     if claude_exe is None:
         writer.emit("[exit] failed to launch claude: claude was not found on PATH")
-        if log_file is not None:
-            log_file.close()
-        if raw_file is not None:
-            raw_file.close()
+        close_logs()
         return 2
     cmd = build_command(args, claude_exe)
     try:
@@ -1079,10 +1091,7 @@ def run_bridge(args: argparse.Namespace) -> int:
         )
     except OSError as error:
         writer.emit(f"[exit] failed to launch claude: {error}")
-        if log_file is not None:
-            log_file.close()
-        if raw_file is not None:
-            raw_file.close()
+        close_logs()
         return 2
 
     def send_to_claude(
@@ -1098,6 +1107,7 @@ def run_bridge(args: argparse.Namespace) -> int:
         if proc.poll() is not None or proc.stdin is None:
             return False, "error", "claude process is not running"
         blocked, reason = tracker.check_root_cold_cache(args.cold_ctx_limit, time.time())
+        consume_cli_override = False
         if blocked:
             used_override = ""
             if allow_cold and cold_reason.strip():
@@ -1107,7 +1117,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                 with override_lock:
                     if pending_cold_override_reason:
                         used_override = pending_cold_override_reason
-                        pending_cold_override_reason = ""
+                        consume_cli_override = True
                 if used_override:
                     writer.emit(f"[cold-override] source=cli-first-send target={target} reason={used_override}")
             if not used_override:
@@ -1123,6 +1133,11 @@ def run_bridge(args: argparse.Namespace) -> int:
                 proc.stdin.flush()
             except OSError as error:
                 return False, "error", str(error)
+        # 最初の送信が成功したら、明示許可を使ったかに関わらず消費済みにする
+        with override_lock:
+            if consume_cli_override or pending_cold_override_reason:
+                pending_cold_override_reason = ""
+        tracker.on_turn_start()
         now = time.time()
         tracker.record_message(None, "user", payload_text, now)
         if hist_node is not None:
@@ -1285,10 +1300,7 @@ def run_bridge(args: argparse.Namespace) -> int:
             ui_server.shutdown()
             ui_server.server_close()
         writer.emit(f"[exit] rc={proc.returncode} session_id={last_session_id or '?'}")
-        if log_file is not None:
-            log_file.close()
-        if raw_file is not None:
-            raw_file.close()
+        close_logs()
     return 0 if proc.returncode == 0 else (proc.returncode or 1)
 
 
