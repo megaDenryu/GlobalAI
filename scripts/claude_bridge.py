@@ -14,6 +14,7 @@
 仕様(スキル claude-mediation-mode との約束):
 - 目的: 仲介役(Gemini)が、Claude Code を1つの常駐プロセスとして動かし、出力を間引いて監視し、いつでも介入できるようにする。
 - --model と --effort は必須。effort は low/medium/high に限る(スキルが xhigh と max と既定値の省略を禁じているため)。
+- コンテキスト使用率が 50% を超えており、かつキャッシュが切れているセッションへの --resume 起動(終了コード 3)と送信(stdin・Web UI の両方)は拒否する。
 - claude の実行ファイルは shutil.which で解決する(Windows で npm 版の claude.cmd も起動できるようにするため)。
 - 良いの物差し: オーナーと Gemini が、Claude のセッションを止めずに監視・介入できること。外から拒んだ UI の要求は 0 が普通である。
 - 測るもの・残す所: --log(間引いた要約)と --raw-log(生の NDJSON)を指定したときだけ追記する。UI が拒んだ要求の数は /api/state の ui_rejected に出るだけで、残さない。
@@ -34,6 +35,7 @@ import time
 import webbrowser
 import xml.etree.ElementTree as ET
 from dataclasses import dataclass, field
+from datetime import datetime
 from pathlib import Path
 from typing import Any, IO
 
@@ -43,6 +45,9 @@ TOOL_SUMMARY_LIMIT = 140
 THINKING_SUMMARY_LIMIT = 240
 MAX_MESSAGES_PER_NODE = 200
 EFFORT_CHOICES = ("low", "medium", "high")
+FALLBACK_CACHE_TTL_SEC = 3600
+COLD_RESUME_EXIT_CODE = 3
+SESSION_ID_RE = re.compile(r"^[A-Za-z0-9_-]+$")
 
 
 @dataclass(frozen=True)
@@ -265,6 +270,144 @@ def format_elapsed(start: float, end: float | None, now: float) -> str:
     return f"{secs}s"
 
 
+def parse_iso_timestamp(value: Any) -> float | None:
+    if not isinstance(value, str) or not value.strip():
+        return None
+    text = value.strip()
+    if text.endswith("Z"):
+        text = text[:-1] + "+00:00"
+    try:
+        return datetime.fromisoformat(text).timestamp()
+    except ValueError:
+        return None
+
+
+def find_session_jsonl(session_id: str, cwd: str, projects_root: Path | None = None) -> Path | None:
+    if not SESSION_ID_RE.match(session_id):
+        return None
+    root = projects_root if projects_root is not None else Path.home() / ".claude" / "projects"
+    if not root.is_dir():
+        return None
+    encoded = re.sub(r"[^A-Za-z0-9]", "-", cwd)
+    direct = root / encoded / f"{session_id}.jsonl"
+    if direct.is_file():
+        return direct
+    # Windows のドライブレター大小差や非 ASCII パス置換差があってもガードを抜けないよう UUID で探索する
+    for candidate in sorted(root.glob(f"*/{session_id}.jsonl")):
+        if candidate.is_file():
+            return candidate
+    return None
+
+
+def load_session_cache_state(
+    session_id: str,
+    cwd: str,
+    requested_model: str,
+    model_windows: dict[str, int],
+    projects_root: Path | None = None,
+) -> dict[str, Any] | None:
+    jsonl_path = find_session_jsonl(session_id, cwd, projects_root)
+    if jsonl_path is None:
+        return None
+    last_model = ""
+    last_ctx_tokens: int | None = None
+    last_msg_ts: float | None = None
+    cache_ttl_sec: int | None = None
+    cache_ttl_label: str | None = None
+    cache_expires_at: float | None = None
+    saw_cache_signal = False
+    try:
+        with jsonl_path.open("r", encoding="utf-8", errors="replace") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                try:
+                    event = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if not isinstance(event, dict):
+                    continue
+                if event.get("isSidechain") is True:
+                    continue
+                if event.get("type") != "assistant":
+                    continue
+                message = event.get("message")
+                if not isinstance(message, dict):
+                    continue
+                model = message.get("model")
+                if isinstance(model, str) and model.strip():
+                    last_model = model.strip()
+                msg_ts = parse_iso_timestamp(event.get("timestamp"))
+                ctx_tokens = extract_context_tokens(message)
+                if ctx_tokens is not None:
+                    last_ctx_tokens = ctx_tokens
+                ttl_sec, ttl_label, cache_hit = extract_cache_signal(message)
+                if msg_ts is not None:
+                    if ctx_tokens is not None:
+                        last_msg_ts = msg_ts
+                    if ttl_sec is not None:
+                        saw_cache_signal = True
+                        new_exp = msg_ts + ttl_sec
+                        if cache_ttl_sec != ttl_sec or cache_ttl_label != ttl_label:
+                            cache_ttl_sec = ttl_sec
+                            cache_ttl_label = ttl_label
+                            cache_expires_at = new_exp
+                        elif cache_expires_at is None or new_exp > cache_expires_at + 1.0:
+                            cache_expires_at = new_exp
+                    elif cache_hit:
+                        saw_cache_signal = True
+                        if cache_ttl_sec is not None:
+                            new_exp = msg_ts + cache_ttl_sec
+                            if cache_expires_at is None or new_exp > cache_expires_at + 1.0:
+                                cache_expires_at = new_exp
+    except OSError:
+        return None
+    if last_ctx_tokens is None:
+        return None
+    if cache_expires_at is None and last_msg_ts is not None:
+        if saw_cache_signal:
+            cache_ttl_sec = FALLBACK_CACHE_TTL_SEC
+            cache_ttl_label = "1h推定"
+            cache_expires_at = last_msg_ts + FALLBACK_CACHE_TTL_SEC
+        else:
+            cache_ttl_sec = 0
+            cache_ttl_label = "キャッシュなし"
+            cache_expires_at = last_msg_ts
+    resolved_model = last_model or requested_model
+    ctx_limit = resolve_context_limit(resolved_model, model_windows)
+    return {
+        "session_id": session_id,
+        "model": resolved_model,
+        "ctx_tokens": last_ctx_tokens,
+        "ctx_limit": ctx_limit,
+        "cache_ttl_sec": cache_ttl_sec,
+        "cache_ttl_label": cache_ttl_label,
+        "cache_expires_at": cache_expires_at,
+    }
+
+
+def check_cold_large_context(
+    ctx_tokens: int | None,
+    ctx_limit: int | None,
+    cache_expires_at: float | None,
+    cache_ttl_label: str | None,
+    now: float,
+) -> tuple[bool, str]:
+    if ctx_tokens is None or ctx_limit is None or ctx_limit <= 0 or cache_expires_at is None:
+        return False, ""
+    if ctx_tokens * 2 <= ctx_limit or now < cache_expires_at:
+        return False, ""
+    pct = ctx_tokens / ctx_limit * 100.0
+    clock = time.strftime("%Y-%m-%d %H:%M:%S", time.localtime(cache_expires_at))
+    label = cache_ttl_label or "?"
+    return (
+        True,
+        f"拒否: コンテキスト使用率が 50% を超えており({pct:.1f}%, {format_tokens(ctx_tokens)}/{format_tokens(ctx_limit)})、"
+        f"キャッシュも切れています(期限 {clock} / {label})。"
+        "新しいセッションを起動するか、CLI の UI で /compact してください。",
+    )
+
+
 class AgentTracker:
     def __init__(
         self,
@@ -401,6 +544,43 @@ class AgentTracker:
     def root_ctx_text(self) -> str:
         with self._lock:
             return format_ctx(self._root_ctx_tokens, self._root_ctx_limit)
+
+    def seed_root_state(self, state: dict[str, Any]) -> None:
+        with self._lock:
+            sid = state.get("session_id")
+            if isinstance(sid, str) and sid:
+                self._root_session_id = sid
+            model = state.get("model")
+            if isinstance(model, str) and model:
+                self._root_model = model
+            ctx_tokens = state.get("ctx_tokens")
+            if isinstance(ctx_tokens, int) and not isinstance(ctx_tokens, bool):
+                self._root_ctx_tokens = ctx_tokens
+            ctx_limit = state.get("ctx_limit")
+            if isinstance(ctx_limit, int) and not isinstance(ctx_limit, bool) and ctx_limit > 0:
+                self._root_ctx_limit = ctx_limit
+            ttl_sec = state.get("cache_ttl_sec")
+            if isinstance(ttl_sec, int) and not isinstance(ttl_sec, bool):
+                self._root_cache_ttl_sec = ttl_sec
+            ttl_label = state.get("cache_ttl_label")
+            if isinstance(ttl_label, str) and ttl_label:
+                self._root_cache_ttl_label = ttl_label
+            exp = state.get("cache_expires_at")
+            if isinstance(exp, (int, float)) and not isinstance(exp, bool):
+                self._root_cache_expires_at = float(exp)
+        self._flush_tree()
+        self._notify()
+
+    def check_root_cold_large_context(self, now: float | None = None) -> tuple[bool, str]:
+        ts = time.time() if now is None else now
+        with self._lock:
+            return check_cold_large_context(
+                self._root_ctx_tokens,
+                self._root_ctx_limit,
+                self._root_cache_expires_at,
+                self._root_cache_ttl_label,
+                ts,
+            )
 
     def format_intervention(self, target: str, text: str) -> tuple[str, str | None]:
         """Return (payload_text_for_claude, node_id_for_local_history)."""
@@ -763,7 +943,33 @@ def run_bridge(args: argparse.Namespace) -> int:
     bus = BridgeEventBus()
     seen_sessions: set[str] = set()
     last_session_id = args.resume or ""
-    tracker = AgentTracker(load_agent_defaults(args.agents_dir), args.effort, args.tree_file, cwd=args.cwd, bus=bus)
+    model_windows = load_model_windows()
+    tracker = AgentTracker(
+        load_agent_defaults(args.agents_dir),
+        args.effort,
+        args.tree_file,
+        model_windows=model_windows,
+        cwd=args.cwd,
+        bus=bus,
+    )
+    if args.resume:
+        resume_state = load_session_cache_state(args.resume, args.cwd, args.model, model_windows)
+        if resume_state is not None:
+            blocked, reason = check_cold_large_context(
+                resume_state["ctx_tokens"],
+                resume_state["ctx_limit"],
+                resume_state["cache_expires_at"],
+                resume_state["cache_ttl_label"],
+                time.time(),
+            )
+            if blocked:
+                writer.emit(f"[blocked] {reason}")
+                if log_file is not None:
+                    log_file.close()
+                if raw_file is not None:
+                    raw_file.close()
+                return COLD_RESUME_EXIT_CODE
+            tracker.seed_root_state(resume_state)
     stdin_lock = threading.Lock()
     quit_event = threading.Event()
     ui_server = None
@@ -796,6 +1002,10 @@ def run_bridge(args: argparse.Namespace) -> int:
     def send_to_claude(target: str, text: str, allow_raw_json: bool = False) -> tuple[bool, str]:
         if proc.poll() is not None or proc.stdin is None:
             return False, "claude process is not running"
+        blocked, reason = tracker.check_root_cold_large_context(time.time())
+        if blocked:
+            writer.emit(f"[blocked] {reason}")
+            return False, reason
         payload_text, hist_node = tracker.format_intervention(target, text)
         encoded = encode_input_line(payload_text, allow_raw_json)
         if encoded is None:
