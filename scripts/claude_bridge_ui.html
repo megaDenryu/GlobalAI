@@ -1838,8 +1838,20 @@ function renderMessages(messages, nodeId, forceScroll) {
   updateScrollButton();
 }
 
-// @coupled サーバーが GET / のときに起動ごとの合言葉へ置き換える(claude_bridge_server.py の仕様)
-const BRIDGE_TOKEN = "__BRIDGE_TOKEN__";
+// @coupled ループバック時はサーバーが GET / の HTML へ合言葉を埋め込み、LAN/Tailscale 時は起動ログの #token=... で渡す(claude_bridge_server.py の仕様)
+function resolveBridgeToken() {
+  const embedded = "__BRIDGE_TOKEN__";
+  if (embedded && embedded !== "__BRIDGE_" + "TOKEN__") return embedded;
+  const hash = location.hash.startsWith("#") ? location.hash.slice(1) : "";
+  const fromHash = new URLSearchParams(hash).get("token") || "";
+  if (fromHash) {
+    try { sessionStorage.setItem("claude_bridge_token", fromHash); } catch {}
+    history.replaceState(null, "", location.pathname + location.search);
+    return fromHash;
+  }
+  try { return sessionStorage.getItem("claude_bridge_token") || ""; } catch { return ""; }
+}
+const BRIDGE_TOKEN = resolveBridgeToken();
 const AUTH_HEADERS = { "X-Bridge-Token": BRIDGE_TOKEN };
 
 function stopEvents() {
@@ -1860,7 +1872,12 @@ async function loadState() {
       state.connError = "auth_expired";
       stopEvents();
       renderConnBadge();
-      setSendStatus("認証切れです。ページを再読み込みしてください", "err");
+      setSendStatus(
+        BRIDGE_TOKEN
+          ? "認証切れです。新しい起動ログの URL で開き直してください"
+          : "認証トークンがありません。起動ログの #token=... 付き URL で開いてください",
+        "err",
+      );
       return false;
     }
     if (!res.ok) {
