@@ -45,6 +45,7 @@ from typing import Any, IO
 
 from claude_bridge_server import (
     BridgeEventBus,
+    DEFAULT_TOKEN_PATH,
     DEFAULT_UI_HOST,
     DEFAULT_UI_PORT,
     LOCAL_UI_HOST,
@@ -849,6 +850,17 @@ class Writer:
                 self._log_file.write(line)
                 self._log_file.flush()
 
+    def emit_secret_url(self, stdout_text: str, log_text: str) -> None:
+        """永続トークン付きの URL は標準出力にだけ出し、--log ファイルにはトークンを残さない。"""
+        out_line = stdout_text.rstrip("\n") + "\n"
+        log_line = log_text.rstrip("\n") + "\n"
+        with self._lock:
+            sys.stdout.buffer.write(out_line.encode("utf-8"))
+            sys.stdout.buffer.flush()
+            if self._log_file is not None:
+                self._log_file.write(log_line)
+                self._log_file.flush()
+
 
 def truncate(text: str, limit: int) -> str:
     single = " ".join(text.splitlines()).strip()
@@ -1165,6 +1177,9 @@ def run_bridge(args: argparse.Namespace) -> int:
                 quit_event.set,
                 bind_host=bind_host,
                 allow_lan=allow_lan,
+                token_path=DEFAULT_TOKEN_PATH,
+                rotate_token=args.rotate_token,
+                on_warning=lambda msg: writer.emit(f"[ui:warn] {msg}"),
             )
         except OSError as error:
             writer.emit(f"[exit] failed to start UI on {bind_host}:{DEFAULT_UI_PORT}: {error}")
@@ -1176,9 +1191,16 @@ def run_bridge(args: argparse.Namespace) -> int:
                 lan_ips = list_lan_ipv4_addresses()
                 if lan_ips:
                     lan_urls = [f"http://{ip}:{DEFAULT_UI_PORT}/#token={ui_server.token}" for ip in lan_ips]
-                    writer.emit(f"[ui] LAN/Tailscale: {'  '.join(lan_urls)}")
+                    redacted = [f"http://{ip}:{DEFAULT_UI_PORT}/" for ip in lan_ips]
+                    writer.emit_secret_url(
+                        f"[ui] LAN/Tailscale: {'  '.join(lan_urls)}",
+                        f"[ui] LAN/Tailscale: {'  '.join(redacted)} (token は標準出力または {DEFAULT_TOKEN_PATH} を参照)",
+                    )
                 else:
-                    writer.emit(f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し http://<IP>:{DEFAULT_UI_PORT}/#token={ui_server.token} で開いてください")
+                    writer.emit_secret_url(
+                        f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し http://<IP>:{DEFAULT_UI_PORT}/#token={ui_server.token} で開いてください",
+                        f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し token は {DEFAULT_TOKEN_PATH} を参照してください",
+                    )
             if not args.no_open:
                 webbrowser.open(local_url)
 
@@ -1337,6 +1359,7 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--agents-dir", help="エージェント定義の既定 model/effort を読むフォルダ(省略時は GlobalAI/agents と ~/.claude/agents)")
     parser.add_argument("--ui", action="store_true", help=f"Web UI(ポート {DEFAULT_UI_PORT}。既定で LAN/Tailscale からも閲覧可)を同時起動する")
     parser.add_argument("--ui-local-only", action="store_true", help="Web UI を 127.0.0.1 のみに限定する")
+    parser.add_argument("--rotate-token", action="store_true", help="Web UI の永続合言葉(~/.gemini/config/claude-bridge-token.txt)を作り直す")
     parser.add_argument("--no-open", action="store_true", help="--ui 起動時にブラウザを自動で開かない")
     parser.add_argument(
         "--cold-ctx-limit",
