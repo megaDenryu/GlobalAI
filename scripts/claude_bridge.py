@@ -8,7 +8,7 @@
 - '/tree' で現在追跡中のエージェント階層(役・model・effort・ctx・キャッシュ残り時間 TTL・状態)を表示する
 - '/quit'・Web UI の終了ボタン・Claude の終了で、Claude を綺麗に終了し、最後の session_id を出して終える。
   stdin の EOF でも終えるが、--ui のときは EOF で終えず、UI の終了ボタンか Claude の終了を待つ(stdin の無い起動でも UI だけで操作できるようにするため)
-- --ui を付けるとポート 7950(固定。台帳 skills/ポート台帳.md)でツリー・チャット状況・介入 UI を提供する(既定は 0.0.0.0 で待ち受け同じ LAN・Tailscale のスマホ/iPad からも開ける。--ui-local-only で 127.0.0.1 のみに限定)
+- --ui を付けるとポート 7950(固定。台帳 skills/ポート台帳.md)でツリー・チャット状況・介入 UI を提供する(既定は 0.0.0.0 で待ち受け、同じ LAN・Tailscale のスマホ/iPad からも #token=... 付き URL で開ける。--ui-local-only で 127.0.0.1 のみに限定)
 - stdout(および --log)には stream_event 等を間引いた要約だけを出す(--raw-log 指定時は生 NDJSON も保存)
 
 仕様(スキル claude-mediation-mode との約束):
@@ -1153,7 +1153,8 @@ def run_bridge(args: argparse.Namespace) -> int:
         return True, "sent", "sent"
 
     if args.ui:
-        bind_host = LOCAL_UI_HOST if args.ui_local_only else DEFAULT_UI_HOST
+        allow_lan = not args.ui_local_only
+        bind_host = DEFAULT_UI_HOST if allow_lan else LOCAL_UI_HOST
         try:
             ui_server, _ = start_ui_server(
                 DEFAULT_UI_PORT,
@@ -1163,6 +1164,7 @@ def run_bridge(args: argparse.Namespace) -> int:
                 send_to_claude,
                 quit_event.set,
                 bind_host=bind_host,
+                allow_lan=allow_lan,
             )
         except OSError as error:
             writer.emit(f"[exit] failed to start UI on {bind_host}:{DEFAULT_UI_PORT}: {error}")
@@ -1170,10 +1172,13 @@ def run_bridge(args: argparse.Namespace) -> int:
         else:
             local_url = f"http://{LOCAL_UI_HOST}:{DEFAULT_UI_PORT}/"
             writer.emit(f"[ui] {local_url}")
-            if not args.ui_local_only:
-                lan_urls = [f"http://{ip}:{DEFAULT_UI_PORT}/" for ip in list_lan_ipv4_addresses()]
-                if lan_urls:
+            if allow_lan:
+                lan_ips = list_lan_ipv4_addresses()
+                if lan_ips:
+                    lan_urls = [f"http://{ip}:{DEFAULT_UI_PORT}/#token={ui_server.token}" for ip in lan_ips]
                     writer.emit(f"[ui] LAN/Tailscale: {'  '.join(lan_urls)}")
+                else:
+                    writer.emit(f"[ui] LAN/Tailscale IP を自動取得できませんでした。ipconfig 等で確認し http://<IP>:{DEFAULT_UI_PORT}/#token={ui_server.token} で開いてください")
             if not args.no_open:
                 webbrowser.open(local_url)
 

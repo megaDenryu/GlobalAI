@@ -10,12 +10,13 @@
 - POST /api/quit             -> ブリッジの終了を要求
 
 仕様(外からの要求を拒む条件):
-- 目的: 外部の Web ページや DNS rebinding から 7950 の UI を通して Claude へ指示を送ったり、
-  会話を読んだりできないようにする(PR #282 のレビューの指摘 1)。
-- すべての要求で Host を検証し、ポートが一致する `localhost`・ループバック・プライベート IPv4(RFC1918)・Tailscale(100.64.0.0/10) のリテラル IP 以外は 403(任意のドメイン名を拒み DNS rebinding を防ぐ)。`127.0.0.1` 限定起動時は `127.0.0.1:<port>` と `localhost:<port>` のみ許可する。
+- 目的: 外部の Web ページ・DNS rebinding・同じ LAN 上の未承認機器から 7950 の UI を通して Claude へ指示を送ったり、
+  会話を読んだりできないようにする(PR #282・PR #293 のレビュー指摘)。
+- 接続元 IP(`client_address`)を検査し、ループバック・プライベート IPv4(RFC1918)・Tailscale(100.64.0.0/10) 以外は 403(`allow_lan=False` のときはループバックのみ)。
+- すべての要求で Host を検証し、ポートが一致する `localhost`・ループバック・プライベート IPv4(RFC1918)・Tailscale(100.64.0.0/10) のリテラル IP 以外は 403(任意のドメイン名・MagicDNS・`.local` は拒み DNS rebinding を防ぐ)。`allow_lan=False` のときは `127.0.0.1:<port>` と `localhost:<port>` のみ許可する。
 - `/api/*` は、起動ごとに作る合言葉(`secrets.token_urlsafe`)を `X-Bridge-Token` ヘッダーで求める。
   EventSource はヘッダーを付けられないので、`/api/events` だけはクエリ `token=` でも受ける。
-  合言葉は `GET /` の HTML にだけ埋め込む。別オリジンのページは CORS により HTML を読めないので、合言葉を知れない。
+  合言葉はループバック(`127.0.0.1`)からの `GET /` にだけ HTML へ埋め込む。LAN・Tailscale の別端末からの `GET /` には埋め込まず、起動ログの `#token=<合言葉>` 付き URL で開いたときだけ渡す(同じ LAN 上の他機器が `GET /` を叩いても合言葉を得られない)。
 - POST は `Content-Type: application/json` を求め、Origin が付いていれば `http://<Host>` と完全一致しなければ 403。
 - 拒んだ回数は `rejected_count` に数え、`/api/state` の `ui_rejected` で見える(画面に出るだけで記録には残さない。
   残す所と見つける者は GlobalAI issue #283 で作る)。
@@ -62,6 +63,25 @@ ALLOWED_LAN_NETWORKS = (
 )
 
 
+def is_allowed_client(client_ip: str, allow_lan: bool) -> bool:
+    try:
+        addr = ipaddress.IPv4Address(client_ip)
+    except ValueError:
+        return False
+    if addr.is_loopback:
+        return True
+    if not allow_lan:
+        return False
+    return any(addr in net for net in ALLOWED_LAN_NETWORKS)
+
+
+def is_loopback_client(client_ip: str) -> bool:
+    try:
+        return ipaddress.IPv4Address(client_ip).is_loopback
+    except ValueError:
+        return False
+
+
 def is_allowed_host(host_header: str, port: int, allow_lan: bool) -> bool:
     if not host_header or ":" not in host_header:
         return False
@@ -82,23 +102,33 @@ def is_allowed_host(host_header: str, port: int, allow_lan: bool) -> bool:
 def list_lan_ipv4_addresses() -> list[str]:
     found: list[str] = []
     seen: set[str] = set()
-    try:
-        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
-    except OSError:
-        return []
-    for info in infos:
-        ip_str = str(info[4][0])
+
+    def add_ip(ip_str: str) -> None:
         if ip_str in seen:
-            continue
+            return
         try:
             addr = ipaddress.IPv4Address(ip_str)
         except ValueError:
-            continue
+            return
         if addr.is_loopback or addr.is_link_local:
-            continue
+            return
         if any(addr in net for net in ALLOWED_LAN_NETWORKS):
             seen.add(ip_str)
             found.append(ip_str)
+
+    # UDP の connect(パケットは送らない)で既定の送信元 IP を確実に拾う(Linux/macOS の gethostname 対策)
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as sock:
+            sock.connect(("8.8.8.8", 80))
+            add_ip(str(sock.getsockname()[0]))
+    except OSError:
+        pass
+    try:
+        infos = socket.getaddrinfo(socket.gethostname(), None, socket.AF_INET)
+    except OSError:
+        infos = []
+    for info in infos:
+        add_ip(str(info[4][0]))
 
     def sort_key(ip_str: str) -> tuple[int, str]:
         if ip_str.startswith("192.168."):
@@ -164,6 +194,9 @@ class StrictHTTPServer(ThreadingHTTPServer):
         self._rejected_lock = threading.Lock()
         super().__init__(server_address, handler_cls)
 
+    def client_allowed(self, client_ip: str) -> bool:
+        return is_allowed_client(client_ip, self.allow_lan)
+
     def host_allowed(self, host_header: str) -> bool:
         return is_allowed_host(host_header, self.server_address[1], self.allow_lan)
 
@@ -214,6 +247,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             self._server().count_rejected()
             self._send_json(HTTPStatus.FORBIDDEN, {"ok": False, "error": reason})
 
+        def _client_ok(self) -> bool:
+            return self._server().client_allowed(self.client_address[0])
+
         def _host_ok(self) -> bool:
             return self._server().host_allowed(self.headers.get("Host", ""))
 
@@ -226,10 +262,13 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
             if origin is None:
                 return True
             host = self.headers.get("Host", "")
-            return origin == f"http://{host}" and self._server().host_allowed(host)
+            return origin == f"http://{host}"
 
         def do_GET(self) -> None:
             parsed = urlparse(self.path)
+            if not self._client_ok():
+                self._reject("client not allowed")
+                return
             if not self._host_ok():
                 self._reject("host not allowed")
                 return
@@ -239,7 +278,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                 except OSError as error:
                     self._send_json(HTTPStatus.INTERNAL_SERVER_ERROR, {"ok": False, "error": str(error)})
                     return
-                html = html.replace(TOKEN_PLACEHOLDER, self._server().token.encode("ascii"))
+                # ループバック以外(LAN/Tailscale)には HTML へ合言葉を埋め込まない(#token=... 付き URL でのみ渡す)
+                embedded = self._server().token.encode("ascii") if is_loopback_client(self.client_address[0]) else b""
+                html = html.replace(TOKEN_PLACEHOLDER, embedded)
                 self._send_bytes(HTTPStatus.OK, "text/html; charset=utf-8", html)
                 return
             query_token = parse_qs(parsed.query).get("token", [None])[0] if parsed.path == "/api/events" else None
@@ -292,6 +333,9 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
 
         def do_POST(self) -> None:
             parsed = urlparse(self.path)
+            if not self._client_ok():
+                self._reject("client not allowed")
+                return
             if not self._host_ok():
                 self._reject("host not allowed")
                 return
@@ -349,10 +393,10 @@ def start_ui_server(
     request_quit: Callable[[], None],
     *,
     bind_host: str = DEFAULT_UI_HOST,
+    allow_lan: bool = True,
 ) -> tuple[StrictHTTPServer, threading.Thread]:
     """<bind_host>:<port> で待ち受け開始する(既定 0.0.0.0:7950)。ポートが使用中なら OSError をそのまま送出する。
     ブリッジは DEFAULT_UI_PORT だけを渡す。port を引数にしているのは、検証で別のポートに立てるためである。"""
-    allow_lan = bind_host != LOCAL_UI_HOST
     server = StrictHTTPServer(
         (bind_host, port),
         make_handler(),

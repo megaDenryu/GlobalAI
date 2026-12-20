@@ -22,8 +22,8 @@
 ## Claude とのやり取り
 
 - **基本は常駐の双方向ストリーミングでつなぐ**: 素の `claude -p "指示"` のような 1 回きりの呼び出しは使わない。薄いブリッジ `{GlobalAI}/scripts/claude_bridge.py` で常駐させ、出力を間引いて監視しつつ、プレーンテキスト(1 行)でいつでも追加指示・介入を送れるようにする。
-  - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ> --model opus --effort medium --ui`(Web UI はポート `7950` 固定・既定で同じ LAN/Tailscale のスマホ・iPad からも開ける。`--ui-local-only` で `127.0.0.1` のみに限定。再開時は `--resume <ID>`、スマホ連携時は `--remote-control`、階層ツリーのファイル出力は `--tree-file <パス>`、生ログが必要なら `--raw-log <パス>`)
-  - Web UI は、ブリッジが起動ごとに作る合言葉を埋め込んだ画面からしか送れない(外のページからの要求は拒まれる)。UI から送った文は、JSON の形でも、必ず利用者の発言として Claude へ渡る。`--ui` で起動したときは、標準入力が閉じても終わらず、UI の終了ボタンか `/quit` で終える。
+  - 起動例: `python {GlobalAI}/scripts/claude_bridge.py --cwd <作業ディレクトリ> --model opus --effort medium --ui`(Web UI はポート `7950` 固定・既定で同じ LAN/Tailscale のスマホ・iPad からも IP 指定の `#token=...` 付き URL で開ける。MagicDNS や `.local` 名は DNS rebinding 対策で 403。`--ui-local-only` で `127.0.0.1` のみに限定。再開時は `--resume <ID>`、スマホ連携時は `--remote-control`、階層ツリーのファイル出力は `--tree-file <パス>`、生ログが必要なら `--raw-log <パス>`)
+  - Web UI の認証と安全: この PC(`127.0.0.1`)からの `GET /` には起動ごとの合言葉を HTML へ埋め込むが、LAN・Tailscale の別端末には埋め込まず、起動ログの `#token=...` 付き URL でのみ認証する(同じ LAN の未承認機器が `GET /` を叩いても合言葉は得られない)。UI から送った文は、JSON の形でも必ず利用者の発言として Claude へ渡る。Windows ファイアウォールは**プライベートネットワークのみ**許可すること(自宅 LAN は平文 HTTP、Tailscale は WireGuard 暗号化)。`--ui` で起動したときは、標準入力が閉じても終わらず、UI の終了ボタンか `/quit` で終える。
   - 配下ノード宛てに Web UI から介入文を送ると、Claude の仕様上メインセッション経由(`[介入先: <役名> id=...]`)として届く。
   - モデルと effort: **`effort` の default(省略)は絶対禁止。** `--effort` は必ず明示指定する(基本は `medium`、難しい判断・原因調査が多いなら `high`。`xhigh` と `max` は使わない)。`--model` も明示する(基本は `opus`、明確に軽い単発作業だけ `sonnet`)。
   - **キャッシュ切れの再起動・送信は既定で拒否(明示許可のみ例外)**: ブリッジは `--cold-ctx-limit 0`(既定)で、キャッシュ期限が切れたセッションへの `--resume` 起動(終了コード `3`)も待機中(ターン外)の通常送信も拒む(`--cold-ctx-limit <割合>` で閾値変更可。実行中ターンへの介入は通す)。特別な場合だけ `--allow-cold-resume "<理由>"`(CLI 初回送信 1 回成功で消費)または `/send-cold <理由> | <本文>`(標準入力)で通せるが、**Gemini はオーナーの明示許可なしに使ってはならない**。
