@@ -993,7 +993,10 @@
   }
   .modal-backdrop {
     position: fixed;
-    inset: 0;
+    top: 0;
+    left: 0;
+    right: 0;
+    height: var(--app-height, 100dvh);
     z-index: 40;
     display: flex;
     align-items: center;
@@ -1005,6 +1008,8 @@
   .modal-card {
     width: 100%;
     max-width: 460px;
+    max-height: calc(var(--app-height, 100dvh) - 32px);
+    overflow-y: auto;
     background: var(--bg-panel);
     border: 1px solid var(--amber);
     border-radius: 8px;
@@ -1904,7 +1909,17 @@ async function refreshAll() {
   return ok;
 }
 
+let coldModalTriggerEl = null;
+let coldModalBackdropDown = false;
+
+function setBackgroundInert(flag) {
+  for (const el of document.querySelectorAll("header, nav.view-tabs, main")) {
+    el.inert = flag;
+  }
+}
+
 function openColdModal(target, text, detail) {
+  coldModalTriggerEl = document.activeElement instanceof HTMLElement ? document.activeElement : null;
   state.pendingColdSend = { target, text };
   const modal = document.getElementById("cold-modal");
   const detailEl = document.getElementById("cold-modal-detail");
@@ -1913,18 +1928,29 @@ function openColdModal(target, text, detail) {
   detailEl.textContent = detail || "キャッシュが切れています。";
   reasonInput.value = "";
   confirmBtn.disabled = true;
+  setBackgroundInert(true);
   modal.hidden = false;
   reasonInput.focus();
 }
 
 function closeColdModal(returnFocus) {
   state.pendingColdSend = null;
+  coldModalBackdropDown = false;
   document.getElementById("cold-modal").hidden = true;
-  if (returnFocus) document.getElementById("input").focus();
+  setBackgroundInert(false);
+  if (returnFocus) {
+    if (MOBILE_QUERY.matches && coldModalTriggerEl && coldModalTriggerEl.isConnected && coldModalTriggerEl.id !== "input") {
+      coldModalTriggerEl.focus();
+    } else if (!MOBILE_QUERY.matches) {
+      document.getElementById("input").focus();
+    }
+  }
+  coldModalTriggerEl = null;
 }
 
 async function submitSend(options = {}) {
   if (state.sending) return;
+  if (!options.allowCold && state.pendingColdSend) return;
   const input = document.getElementById("input");
   const sendBtn = document.getElementById("btn-send");
   const target = options.target ?? state.selected;
@@ -1994,26 +2020,31 @@ document.getElementById("cold-reason-input").addEventListener("keydown", (e) => 
 });
 document.getElementById("btn-cold-cancel").addEventListener("click", () => {
   closeColdModal(true);
-  setSendStatus("送信を取り消しました", "err");
+  setSendStatus("送信を取り消しました", "");
 });
 document.getElementById("btn-cold-confirm").addEventListener("click", () => {
+  if (state.sending) return;
   const pending = state.pendingColdSend;
   const reason = document.getElementById("cold-reason-input").value.trim();
   if (!pending || !reason) return;
   closeColdModal(false);
   submitSend({ target: pending.target, text: pending.text, allowCold: true, coldReason: reason });
 });
+document.getElementById("cold-modal").addEventListener("pointerdown", (e) => {
+  coldModalBackdropDown = e.target.id === "cold-modal";
+});
 document.getElementById("cold-modal").addEventListener("click", (e) => {
-  if (e.target.id === "cold-modal") {
+  if (coldModalBackdropDown && e.target.id === "cold-modal") {
     closeColdModal(true);
-    setSendStatus("送信を取り消しました", "err");
+    setSendStatus("送信を取り消しました", "");
   }
+  coldModalBackdropDown = false;
 });
 document.addEventListener("keydown", (e) => {
-  if (e.key === "Escape" && !document.getElementById("cold-modal").hidden) {
+  if (e.key === "Escape" && !e.isComposing && !document.getElementById("cold-modal").hidden) {
     e.preventDefault();
     closeColdModal(true);
-    setSendStatus("送信を取り消しました", "err");
+    setSendStatus("送信を取り消しました", "");
   }
 });
 document.getElementById("input").addEventListener("keydown", (e) => {
