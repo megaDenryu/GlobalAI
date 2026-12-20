@@ -29,8 +29,19 @@ import time
 from http import HTTPStatus
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
-from typing import Any, Callable
+from typing import Any, Callable, Protocol
 from urllib.parse import parse_qs, urlparse
+
+
+class SendMessageFn(Protocol):
+    def __call__(
+        self,
+        target: str,
+        text: str,
+        *,
+        allow_cold: bool = False,
+        cold_reason: str = "",
+    ) -> tuple[bool, str, str]: ...
 
 DEFAULT_UI_HOST = "127.0.0.1"
 DEFAULT_UI_PORT = 7950
@@ -75,7 +86,7 @@ class StrictHTTPServer(ThreadingHTTPServer):
         bus: BridgeEventBus,
         get_state: Callable[[], dict[str, Any]],
         get_messages: Callable[[str], list[dict[str, Any]]],
-        send_message: Callable[[str, str], tuple[bool, str]],
+        send_message: SendMessageFn,
         request_quit: Callable[[], None],
     ) -> None:
         self.bus = bus
@@ -234,12 +245,25 @@ def make_handler() -> type[BaseHTTPRequestHandler]:
                     return
                 target = body.get("target", "main")
                 text = body.get("text", "")
+                allow_cold = body.get("allow_cold", False)
+                cold_reason = body.get("cold_reason", "")
                 if not isinstance(target, str) or not isinstance(text, str) or not text.strip():
                     self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "target and non-empty text required"})
                     return
-                ok, detail = self._server().send_message(target.strip() or "main", text.strip())
+                if not isinstance(allow_cold, bool) or not isinstance(cold_reason, str):
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "invalid allow_cold or cold_reason"})
+                    return
+                if allow_cold and not cold_reason.strip():
+                    self._send_json(HTTPStatus.BAD_REQUEST, {"ok": False, "error": "allow_cold requires non-empty cold_reason"})
+                    return
+                ok, code, detail = self._server().send_message(
+                    target.strip() or "main",
+                    text.strip(),
+                    allow_cold=allow_cold,
+                    cold_reason=cold_reason.strip(),
+                )
                 status = HTTPStatus.OK if ok else HTTPStatus.CONFLICT
-                self._send_json(status, {"ok": ok, "detail": detail})
+                self._send_json(status, {"ok": ok, "code": code, "detail": detail})
                 return
             if parsed.path == "/api/quit":
                 self._server().request_quit()
@@ -255,7 +279,7 @@ def start_ui_server(
     bus: BridgeEventBus,
     get_state: Callable[[], dict[str, Any]],
     get_messages: Callable[[str], list[dict[str, Any]]],
-    send_message: Callable[[str, str], tuple[bool, str]],
+    send_message: SendMessageFn,
     request_quit: Callable[[], None],
 ) -> tuple[StrictHTTPServer, threading.Thread]:
     """127.0.0.1:<port> で待ち受け開始する。ポートが使用中なら OSError をそのまま送出する。
