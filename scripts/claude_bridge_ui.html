@@ -822,13 +822,12 @@
       gap: 8px;
       overflow: hidden;
     }
-    .hdr-metrics .metric:first-child { display: none; }
-    .hdr-metrics .metric:nth-child(2) .metric-label,
-    .hdr-metrics .metric:nth-child(3) .metric-label { display: none; }
+    .hdr-metrics .metric-model { display: none; }
+    .hdr-metrics .metric-ctx .metric-label,
+    .hdr-metrics .metric-cache .metric-label { display: none; }
     .metric { gap: 4px; min-width: 0; }
     .metric-val, .metric .ttl-badge { overflow: hidden; text-overflow: ellipsis; }
 
-    /* @purpose 2つの画面は排他的に選ぶので、同じ幅のセグメント型のタブにする。選んだ側は下線と明るさの両方で示す。 */
     .view-tabs {
       display: grid;
       grid-template-columns: 1fr 1fr;
@@ -924,7 +923,6 @@
       text-overflow: ellipsis;
       font-size: 14px;
     }
-    /* @purpose 表示の切り替えは1行に収め、収まらない分だけを帯の中で横に送る。画面全体は横に動かない。 */
     .filters {
       display: flex;
       flex-wrap: nowrap;
@@ -968,7 +966,7 @@
     textarea {
       height: auto;
       min-height: 44px;
-      max-height: 30vh;
+      max-height: calc(var(--app-height, 100dvh) * 0.3);
       padding: 10px 12px;
       font-size: 16px; /* @external iOS Safari は 16px 未満の入力欄にフォーカスすると画面を拡大する */
     }
@@ -978,18 +976,19 @@
       font-size: 14px;
     }
   }
-  /* @purpose キーボードが出て縦が狭いときは、入力と最新の会話を優先し、全体の指標と表示の切り替えを畳む */
   @media (max-width: 768px) and (max-height: 560px) {
-    .hdr-metrics, .chat-header .filters, .chat-title-group .tag, #chat-cache { display: none; }
+    .hdr-metrics .metric:not(.metric-cache), .chat-header .filters, .chat-title-group .tag, #chat-cache { display: none; }
+    .hdr-metrics { justify-content: flex-end; }
     .view-tab { min-height: 38px; }
   }
   @media (max-width: 768px) {
-    body.keyboard-open .hdr-metrics,
+    body.keyboard-open .hdr-metrics .metric:not(.metric-cache),
     body.keyboard-open .chat-header .filters,
     body.keyboard-open .chat-title-group .tag,
     body.keyboard-open #chat-cache { display: none; }
+    body.keyboard-open .hdr-metrics { justify-content: flex-end; }
   }
-  @media (max-width: 768px) and (prefers-reduced-motion: reduce) {
+  @media (prefers-reduced-motion: reduce) {
     .conn-badge.live .pulse-dot { animation: none; }
   }
 </style>
@@ -1002,19 +1001,19 @@
     <button id="hdr-session" class="session-btn" type="button" disabled title="クリックしてセッションIDをコピー">-</button>
   </div>
   <div class="hdr-metrics">
-    <div class="metric">
+    <div class="metric metric-model">
       <span class="metric-label">Main</span>
       <span id="hdr-model" class="metric-val sub">-</span>
     </div>
-    <div class="metric">
+    <div class="metric metric-ctx">
       <span class="metric-label">Ctx</span>
       <span id="hdr-ctx" class="metric-val">-</span>
     </div>
-    <div class="metric">
+    <div class="metric metric-cache">
       <span class="metric-label">Cache</span>
       <span id="hdr-cache" class="ttl-badge">TTL -</span>
     </div>
-    <div class="metric">
+    <div class="metric metric-cost">
       <span class="metric-label">Cost</span>
       <span id="hdr-cost" class="metric-val sub">$0.0000</span>
     </div>
@@ -1033,14 +1032,14 @@
   </button>
 </nav>
 <main>
-  <section id="pane-tree" class="tree-pane" role="tabpanel" aria-labelledby="tab-tree">
+  <section id="pane-tree" class="tree-pane" aria-label="エージェント階層">
     <div class="pane-head">
       <span class="pane-label">エージェント階層</span>
       <span id="node-count" class="count-chip">0</span>
     </div>
     <div id="tree" role="tree" aria-label="エージェント一覧"></div>
   </section>
-  <section id="pane-chat" class="chat-pane" role="tabpanel" aria-labelledby="tab-chat">
+  <section id="pane-chat" class="chat-pane" aria-label="会話履歴と介入">
     <div class="chat-header">
       <div class="chat-title-group">
         <strong id="chat-title">メインセッション</strong>
@@ -1558,7 +1557,6 @@ function renderChatHeader(snap) {
   tabTarget.title = info.label;
 }
 
-// @purpose スマホ幅で、階層と会話のどちらを見せるかを切り替える。PC 幅では両方を並べるので見た目は変わらない
 function setView(view) {
   if (view === state.view) return;
   const box = document.getElementById("messages");
@@ -1574,8 +1572,7 @@ function setView(view) {
   applyView(true);
 }
 
-// @contract restoreScroll が false のときは、隠れていて位置を失った(scrollTop が 0 の)画面だけを戻す
-function applyView(restoreScroll) {
+function applyView(restoreEvenIfKept) {
   document.body.dataset.view = state.view;
   for (const tab of document.querySelectorAll(".view-tab")) {
     const selected = tab.getAttribute("data-view") === state.view;
@@ -1583,24 +1580,35 @@ function applyView(restoreScroll) {
     tab.tabIndex = selected ? 0 : -1;
   }
   const box = document.getElementById("messages");
-  if (!isHidden(box) && (restoreScroll || box.scrollTop === 0)) {
+  if (!isHidden(box) && (restoreEvenIfKept || box.scrollTop === 0)) {
     box.scrollTop = state.chatAnchor.atBottom ? box.scrollHeight : state.chatAnchor.top;
     updateScrollButton();
   }
   const tree = document.getElementById("tree");
-  if (state.view === "tree" && !isHidden(tree) && (restoreScroll || tree.scrollTop === 0)) {
+  if (state.view === "tree" && !isHidden(tree) && (restoreEvenIfKept || tree.scrollTop === 0)) {
     tree.scrollTop = state.treeScrollTop;
   }
 }
+
+let viewportBaseWidth = window.innerWidth;
+let viewportBaseHeight = window.visualViewport ? window.visualViewport.height : window.innerHeight;
 
 // @external iOS Safari はソフトウェアキーボードを出しても window の高さを縮めず、見える高さは visualViewport だけが返す
 function syncViewportHeight() {
   const vv = window.visualViewport;
   const height = vv ? vv.height : window.innerHeight;
+  const scale = vv ? vv.scale : 1;
+  if (Math.abs(window.innerWidth - viewportBaseWidth) > 40) {
+    viewportBaseWidth = window.innerWidth;
+    viewportBaseHeight = height;
+  } else if (scale === 1 && height > viewportBaseHeight) {
+    viewportBaseHeight = height;
+  }
   const stickBottom = state.messagesAtBottom;
+  const keyboardOpen = scale === 1 && viewportBaseHeight - height > 120;
   document.documentElement.style.setProperty("--app-height", `${Math.round(height)}px`);
-  document.body.classList.toggle("keyboard-open", Boolean(vv) && window.innerHeight - vv.height > 120);
-  if (vv && vv.offsetTop > 0) window.scrollTo(0, 0);
+  document.body.classList.toggle("keyboard-open", keyboardOpen);
+  if (vv && scale === 1 && vv.offsetTop > 0) window.scrollTo(0, 0);
   if (stickBottom) {
     requestAnimationFrame(() => {
       const box = document.getElementById("messages");
@@ -1620,7 +1628,22 @@ function fitInputHeight() {
 }
 
 function applyLayoutMode() {
-  document.getElementById("input").placeholder = MOBILE_QUERY.matches ? INPUT_PLACEHOLDER_MOBILE : INPUT_PLACEHOLDER_PC;
+  const isMobile = MOBILE_QUERY.matches;
+  document.getElementById("input").placeholder = isMobile ? INPUT_PLACEHOLDER_MOBILE : INPUT_PLACEHOLDER_PC;
+  const panes = [
+    ["pane-tree", "tab-tree"],
+    ["pane-chat", "tab-chat"],
+  ];
+  for (const [paneId, tabId] of panes) {
+    const pane = document.getElementById(paneId);
+    if (isMobile) {
+      pane.setAttribute("role", "tabpanel");
+      pane.setAttribute("aria-labelledby", tabId);
+    } else {
+      pane.removeAttribute("role");
+      pane.removeAttribute("aria-labelledby");
+    }
+  }
   fitInputHeight();
   applyView(false);
 }
