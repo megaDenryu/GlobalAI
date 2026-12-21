@@ -75,6 +75,7 @@
 | [product-audit](skills/product-audit.md) | `global` | `product-audit` | プロダクト監査。画面の製品評価のラウンドを含む。 |
 | [sengen-egui](skills/sengen-egui.md) | `global` | `sengen-egui` | SengenEgui（egui の上で宣言的にUIを組む Rust のライブラリ）を別リポジトリで使う・導入する・画面を書く・足りないAPI（関数・設定項目）を足すときに必ず参照する。 |
 | [CSVの表でオーナーと話す](skills/CSVの表でオーナーと話す.md) | `global` | `csv-editor` | オーナーに CSV を見せ、CsvEditor の「AI に更新を通知」を見張って同じ CSV に返事を書く流れ。 |
+| [線画から筆跡を取り出す](skills/線画から筆跡を取り出す.md) | `global` | `pen-trace` | 線の絵を PenTrace で筆跡の JSON か SVG にする。クローンの場所・Gemini への線画の頼み方・比べの図の見方・使う側へ渡すときの注意。 |
 | [ポート台帳](skills/ポート台帳.md) | `global` | `port-ledger` | 各リポジトリのローカルサーバーが使うポート番号の台帳。 |
 | [ローラー検査](skills/ローラー検査.md) | `global` | `roller-inspection` | リポジトリ全域を区画へ分け、観点別の検査員で既存コードを調べ、報告と検査済みの範囲を台帳へ残す周回の手順。 |
 | [内面駆動ループ](skills/内面駆動ループ.md) | `global` | `inner-drive-loop` | 内面状態機構でOneOnetのキャラクターを自律駆動する運用手順。 |
