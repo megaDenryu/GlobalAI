@@ -4,7 +4,7 @@
 設定フォルダごとに Codex 用のスキルを作り直すと、切り替えの違う設定フォルダを生成するたびに作られたり消えたりする。
 そこで、組になる設定フォルダを PC ごとに1つ、~/.agents/globalai-codex.toml に `claude-dir = "~/.claude-personal"` の形で書く。
 生成器は、組になる設定フォルダを生成するときだけ、同じ切り替えと同じ書き換え先で Codex 用のスキルを作り直し、ほかの設定フォルダの生成では ~/.agents に触らない。
-このファイルが無い PC では、Codex を使わないものとして、~/.agents に何も作らない。
+このファイルが無い PC では、GlobalAI から Codex 用のスキルを生成しない。Codex は独立して使える。
 """
 from __future__ import annotations
 
@@ -19,7 +19,7 @@ PAIRING_FILE = "globalai-codex.toml"
 
 @dataclass(frozen=True)
 class CodexPairing:
-    """The Codex skills folder of a user profile and the Claude Code config directory paired with it (None when the PC does not use Codex)."""
+    """The Codex skills folder and the Claude Code config directory paired with it (None when GlobalAI does not generate Codex skills)."""
 
     home: Path
     paired_dir: Path | None
