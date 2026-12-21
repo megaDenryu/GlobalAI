@@ -12,7 +12,7 @@
   - Agent: 書く道具を持つ体の起動を拒む。型 `警察官` と、読み取り専任の体の起動は通す。`subagent_type` が無いときは、組み込みの general-purpose(全部の道具を持つ)になるので拒む。
     読み取り専任の体は、定義の `tools` の欄に Write・Edit・MultiEdit・NotebookEdit も Agent も無い体と、組み込みの Explore・Plan・claude-code-guide・web-fetch。
     見分け方は `定義の道具.py` の仕様にある(リポジトリの定義を先に、次に設定フォルダの定義を読む。定義が読めないときは拒まない)
-  - SendMessage: 相手(`to` の agentId)の付帯情報のファイルの型が `警察官` なら通す。ほかと、相手が分からないときは拒む
+  - SendMessage: 相手(`to` の agentId)の付帯情報のファイルの型が `警察官` か、読み取り専任の体(`定義の道具.py` の見分け方で、書く体でない型)なら通す。ほかと、相手が分からないときは拒む。読み取り専任の体は起動を通すので、続きの問いも通す(規約 `チームの決まり` の「サブエージェントと外部のモデルは、続けて話せる相手として使う」)
   - Write・Edit・MultiEdit・NotebookEdit: 拒む
   - Bash・PowerShell: git のコミットと push・`gh pr` の create/merge/comment/edit・`gh issue` の create/comment/close/edit・
     `gh api` の書き込み(GET 以外のメソッドか、`-f`・`-F`・`--field`・`--raw-field`・`--input`)の形だけ拒む。`git -C <パス>` のような前置きがあっても拒む。
