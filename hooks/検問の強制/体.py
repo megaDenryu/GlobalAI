@@ -189,14 +189,19 @@ def find起動した体(付帯: 付帯情報, トランスクリプト: Path | N
             return 素性が分からない体(理由)
 
 
-def 宛先が警察官か(欄: 入力の体の欄, 宛先: str | None) -> bool:
-    """SendMessage の宛先(agentId)の付帯情報のファイルの型が、警察官か。宛先が無いか、パスに使えない形か、付帯情報が読めなければ False
-    (読めないときは、警察官あてと見なさない。拒みの入口は、警察官以外への送信として拒む)"""
+def 宛先の型(欄: 入力の体の欄, 宛先: str | None) -> str | None:
+    """SendMessage の宛先(agentId)の付帯情報のファイルの型。宛先が無いか、パスに使えない形か、付帯情報が読めなければ None"""
     if 宛先 is None:
-        return False
+        return None
     try:
         宛先の鍵 = 体の鍵(欄.鍵.セッション, 宛先)
     except 入力のreadError:
-        return False
+        return None
     付帯 = read付帯情報(欄.トランスクリプト, 宛先の鍵)
-    return isinstance(付帯, 付帯情報) and 付帯.型 == 警察官の型
+    return 付帯.型 if isinstance(付帯, 付帯情報) else None
+
+
+def 宛先が警察官か(欄: 入力の体の欄, 宛先: str | None) -> bool:
+    """SendMessage の宛先(agentId)の付帯情報のファイルの型が、警察官か。宛先の型が分からなければ False
+    (読めないときは、警察官あてと見なさない。拒みの入口は、警察官以外への送信として拒む)"""
+    return 宛先の型(欄, 宛先) == 警察官の型
