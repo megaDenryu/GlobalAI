@@ -1,0 +1,6 @@
+# GPT-6.2 Sol, the everyday lane. OpenAI's prompting docs: "Start with GPT-6.2 Sol
+# for everyday coding. For a bug that spans several services, try GPT-6.3 Astra."
+# Start with:  codex -p sol
+
+model = "gpt-6.2-sol"
+model_reasoning_effort = "medium"

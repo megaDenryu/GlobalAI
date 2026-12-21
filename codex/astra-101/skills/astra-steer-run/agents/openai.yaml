@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: steer a run"
+  short_description: "Change direction mid-run without restarting or losing work"
+policy:
+  allow_implicit_invocation: false

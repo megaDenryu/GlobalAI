@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: two options"
+  short_description: "Build two directions in parallel worktrees and compare side by side"
+policy:
+  allow_implicit_invocation: false

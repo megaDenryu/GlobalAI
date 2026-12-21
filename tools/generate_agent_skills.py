@@ -14,6 +14,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 from typing import Callable, TypeVar
 
+import astra101
 from agent_map import AGENT_MAP_NAME, REQUIRED_PREFIX, AgentMapRow, check_insertions_used, fill_insertions, render_agent_map
 from codex_pairing import CodexPairing
 from gemini_pairing import GeminiPairing
@@ -899,7 +900,7 @@ def main() -> int:
     parser.add_argument(
         "--claude-dir", type=Path,
         help="Claude Code config directory to generate into (default: <home>/.claude). Use the CLAUDE_CONFIG_DIR value of the folder set. "
-        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.toml; "
+        "The Codex skills (<home>/.agents/skills) are generated too only when this is the directory named in <home>/.agents/globalai-codex.toml; astra-101 is included when enabled there. "
         "Gemini skills/rules (<home>/.gemini/config/skills) via globalai-gemini.toml; opencode agents via globalai-opencode.toml",
     )
     parser.add_argument("--check", action="store_true", help="Report missing or outdated files without writing")
@@ -937,6 +938,11 @@ def main() -> int:
         kept = {output.path for output in files}
         stale = [output.path for output in all_files if output.path not in kept and output.path.exists() and is_owned(output)]
         stale += [path for path in find_orphans(claude_dir, skill_roots, opencode_agents_root, kept) if path not in stale]
+        astra_enabled = pairing.is_paired(claude_dir) and pairing.astra101
+        astra_files, astra_stale = astra101.plan(global_root, home, display_prefix(home, claude_dir), args.force) if astra_enabled else ({}, set())
+        if kept & astra_files.keys():
+            raise ValueError("GlobalAI and astra-101 generate the same file")
+        stale.extend(sorted(astra_stale))
         for message in unresolved_reads([*skills, *agents, *rules, *commands], files, claude_dir, global_root):
             print(f"warning: file in a reading table does not exist yet: {message}", file=sys.stderr)
         changes: list[Output] = []
@@ -956,6 +962,10 @@ def main() -> int:
             locations = "\n".join(f"  {path}" for path in conflicts)
             raise ValueError(f"Refusing to overwrite hand-written files; pass --force to replace them:\n{locations}")
 
+        for target, content in astra_files.items():
+            if not target.exists() or target.read_text(encoding="utf-8-sig") != content:
+                changes.append(Output(target, content, target))
+
         if args.check:
             for output in changes:
                 print(f"OUTDATED {output.path}")
@@ -967,14 +977,15 @@ def main() -> int:
                 gemini = "included" if gemini_pairing.is_paired(claude_dir) else "left untouched (not paired with this directory)"
                 print(
                     f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); "
-                    f"features off: {', '.join(sorted(off)) or 'none'}; Codex skills: {codex}; opencode agents: {opencode}; Gemini skills: {gemini}"
+                    f"features off: {', '.join(sorted(off)) or 'none'}; Codex skills: {codex}; "
+                    f"astra-101: {'included' if astra_enabled else 'left untouched'}; opencode agents: {opencode}; Gemini skills: {gemini}"
                 )
             return 1 if changes or stale else 0
 
         for output in changes:
             write_output(output)
             print(f"Wrote {output.path}")
-        roots = {claude_dir, pairing.codex_dir, opencode_pairing.config_dir, gemini_pairing.config_dir}
+        roots = {claude_dir, pairing.codex_dir, opencode_pairing.config_dir, gemini_pairing.config_dir, home / astra101.CODEX}
         for path in stale:
             path.unlink()
             for stop in roots:

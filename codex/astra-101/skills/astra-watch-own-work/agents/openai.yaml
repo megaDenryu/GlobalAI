@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: watch your own work"
+  short_description: "Check renders, motion and audio frame by frame before reporting"
+policy:
+  allow_implicit_invocation: true

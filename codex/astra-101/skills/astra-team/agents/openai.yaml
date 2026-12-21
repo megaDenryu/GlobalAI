@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: run the team"
+  short_description: "Split work across the 5 custom agents with one writer per file"
+policy:
+  allow_implicit_invocation: false

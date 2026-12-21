@@ -18,9 +18,12 @@ import argparse
 import os
 import subprocess
 import sys
+import tempfile
+from contextlib import nullcontext
 from pathlib import Path
 
 import claude_config_backup
+import astra101
 from codex_pairing import CodexPairing
 
 GLOBALAI = Path(__file__).resolve().parent.parent
@@ -45,28 +48,30 @@ def generated_paths(claude_dir: Path, tracked: bool) -> list[str]:
     return [p for p in GENERATED_PATHS if (claude_dir / p).exists() or (tracked and git(claude_dir, "ls-files", "--", p))]
 
 
-def generate(claude_dir: Path, *extra: str) -> subprocess.CompletedProcess:
+def generate(claude_dir: Path, home: Path, *extra: str) -> subprocess.CompletedProcess:
     utf8 = {**os.environ, "PYTHONUTF8": "1"}
-    return run([sys.executable, str(GENERATOR), "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False, env=utf8)
+    return run([sys.executable, str(GENERATOR), "--home", str(home), "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False, env=utf8)
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--claude-dir", type=Path, default=Path.home() / ".claude", help="生成先(既定: ~/.claude)")
+    parser.add_argument("--home", type=Path, default=Path.home(), help="生成先のユーザープロファイル(既定: 現在のユーザー)")
+    parser.add_argument("--claude-dir", type=Path, help="生成先(既定: <home>/.claude)")
     parser.add_argument("--dry-run", action="store_true", help="GlobalAI を進めず、生成もせず、何が変わるかだけを報告する")
     parser.add_argument("--restore", action="store_true", help="git でない生成先で、直前の更新の前の写しへ書き戻す")
     args = parser.parse_args()
-    claude_dir: Path = args.claude_dir
+    home = args.home.expanduser().resolve()
+    claude_dir = args.claude_dir.expanduser().resolve() if args.claude_dir else home / ".claude"
     tracked = (claude_dir / ".git").exists()
     paths = generated_paths(claude_dir, tracked)
     try:
-        codex = CodexPairing.read(Path.home())
+        codex = CodexPairing.read(home)
     except ValueError as error:
         raise SystemExit(f"失敗: {error}") from error
     codex_paired = codex.is_paired(claude_dir)
 
     if args.restore:
-        claude_config_backup.restore(claude_dir, Path.home(), paths, codex_paired)
+        claude_config_backup.restore(claude_dir, home, paths, codex_paired)
         print(f"{claude_dir / claude_config_backup.BACKUP_DIR} から書き戻した")
         return 0
     if not tracked:
@@ -81,22 +86,29 @@ def main() -> int:
     behind = git(GLOBALAI, "rev-list", "--count", "HEAD..@{u}")
     if args.dry_run:
         print(f"GlobalAI は上流より {behind} コミット遅れている")
-        print(generate(claude_dir, "--check").stdout)
+        print(generate(claude_dir, home, "--check").stdout)
         return 0
     if behind != "0":
         git(GLOBALAI, "merge", "--ff-only", "@{u}")
 
-    check = generate(claude_dir, "--check")
+    check = generate(claude_dir, home, "--check")
     if check.returncode == 0:
         print("生成物は最新。変更なし")
         return 0
 
-    backup = None if tracked else claude_config_backup.save(claude_dir, Path.home(), paths, codex_paired)
-    written = generate(claude_dir)
-    paths = sorted(set(paths) | set(generated_paths(claude_dir, tracked)))
-    after = generate(claude_dir, "--check") if written.returncode == 0 else written
-    if written.returncode != 0 or after.returncode != 0 or not (claude_dir / "CLAUDE.md").stat().st_size:
-        undo_failure(claude_dir, paths, backup, codex_paired, f"{written.stdout}{written.stderr}{after.stdout}")
+    astra_config = astra101.backup_paths(GLOBALAI, home) if codex_paired and codex.astra101 else None
+    backup = None if tracked else claude_config_backup.save(claude_dir, home, paths, codex_paired, astra_config)
+    with (tempfile.TemporaryDirectory() if tracked and astra_config is not None else nullcontext(None)) as temp:
+        # git stash では、設定フォルダの外に配布した astra-101 のファイルを戻せない。
+        if temp is not None and astra_config is not None:
+            claude_config_backup.save_astra(home, Path(temp), astra_config)
+        written = generate(claude_dir, home)
+        paths = sorted(set(paths) | set(generated_paths(claude_dir, tracked)))
+        after = generate(claude_dir, home, "--check") if written.returncode == 0 else written
+        if written.returncode != 0 or after.returncode != 0 or not (claude_dir / "CLAUDE.md").stat().st_size:
+            if temp is not None:
+                claude_config_backup.restore_astra(home, Path(temp))
+            undo_failure(claude_dir, home, paths, backup, codex_paired, f"{written.stdout}{written.stderr}{after.stdout}")
     revision = git(GLOBALAI, "rev-parse", "--short", "HEAD")
     if backup:
         print(f"GlobalAI {revision} から生成した。更新前の写し: {backup}(戻すときは --restore を付けて実行する)")
@@ -104,9 +116,9 @@ def main() -> int:
     return commit(claude_dir, paths, revision)
 
 
-def undo_failure(claude_dir: Path, paths: list[str], backup: Path | None, codex_paired: bool, failure: str) -> None:
+def undo_failure(claude_dir: Path, home: Path, paths: list[str], backup: Path | None, codex_paired: bool, failure: str) -> None:
     if backup:
-        claude_config_backup.restore(claude_dir, Path.home(), paths, codex_paired)
+        claude_config_backup.restore(claude_dir, home, paths, codex_paired)
         raise SystemExit(f"生成に失敗した。{backup} の写しから書き戻した\n{failure}")
     git(claude_dir, "stash", "push", "--include-untracked", "-m", "update_claude_config の失敗", "--", *paths, check=False)
     raise SystemExit(f"生成に失敗した。変更は stash に退避した(git stash list)\n{failure}")

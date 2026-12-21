@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: overnight run"
+  short_description: "Batch feedback, set a deadline, wake up to a morning report"
+policy:
+  allow_implicit_invocation: false

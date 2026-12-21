@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: prune old instructions"
+  short_description: "Cut AGENTS.md and prompt rules written for older models, one at a time"
+policy:
+  allow_implicit_invocation: false
