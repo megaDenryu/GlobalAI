@@ -10,9 +10,12 @@
   手書きの定義も入る場所なので、git でない生成先のコピーには含めない。
 - 生成先が git リポジトリでないときは、警告を出して進める。コミットの代わりに、生成の前に写しを1つ取り(毎回入れ替える)、
   失敗したらその写しから書き戻す。成功のあとに戻すときは `--restore` を付けて実行する。
+- 生成器の出力は UTF-8 で読む。生成器は環境変数 `PYTHONUTF8=1` を付けて起動し、UTF-8 で書かせる。
+  付けないと、Windows の Python はパイプへロケールの文字コード(cp932 など)で書き、日本語のパスを含む出力が読めずに `None` になる。
 - 受け止められずに落ちた例外は、引数(生成先のパスと選択肢)と例外の跡を遡る材料(`hooks/ハーネスの記録の集め/遡る材料.py`)に書く。
 """
 import argparse
+import os
 import subprocess
 import sys
 from pathlib import Path
@@ -26,8 +29,8 @@ GENERATOR = GLOBALAI / "tools" / "generate_agent_skills.py"
 GENERATED_PATHS = ["agents", "skills", "規約", "commands", "CLAUDE.md", "reading-table.md"]
 
 
-def run(args: list[str], cwd: Path, check: bool = True) -> subprocess.CompletedProcess:
-    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8")
+def run(args: list[str], cwd: Path, check: bool = True, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+    result = subprocess.run(args, cwd=cwd, capture_output=True, text=True, encoding="utf-8", env=env)
     if check and result.returncode != 0:
         raise SystemExit(f"失敗: {' '.join(args)}\n{result.stdout}{result.stderr}")
     return result
@@ -43,7 +46,8 @@ def generated_paths(claude_dir: Path, tracked: bool) -> list[str]:
 
 
 def generate(claude_dir: Path, *extra: str) -> subprocess.CompletedProcess:
-    return run([sys.executable, str(GENERATOR), "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False)
+    utf8 = {**os.environ, "PYTHONUTF8": "1"}
+    return run([sys.executable, str(GENERATOR), "--claude-dir", str(claude_dir), *extra], GLOBALAI, check=False, env=utf8)
 
 
 def main() -> int:
