@@ -9,13 +9,13 @@ from dataclasses import dataclass
 
 assert sys.platform == "win32"
 
-問い合わせる権限 = 0x1000  # PROCESS_QUERY_LIMITED_INFORMATION
-書き換える権限 = 0x0200  # PROCESS_SET_INFORMATION
-基本の情報 = 0  # ProcessBasicInformation
-電力の絞りの情報 = 4  # ProcessPowerThrottling
-実行の速さの絞り = 0x1  # PROCESS_POWER_THROTTLING_EXECUTION_SPEED
+問い合わせる権限 = 0x1000  # @external PROCESS_QUERY_LIMITED_INFORMATION
+書き換える権限 = 0x0200  # @external PROCESS_SET_INFORMATION
+基本の情報 = 0  # @external ProcessBasicInformation
+電力の絞りの情報 = 4  # @external ProcessPowerThrottling
+実行の速さの絞り = 0x1  # @external PROCESS_POWER_THROTTLING_EXECUTION_SPEED
 一覧に入るPIDの上限 = 16384
-引数が誤り = 87  # ERROR_INVALID_PARAMETER。OpenProcess は、その PID のプロセスがもう無いときにこれを返す
+引数が誤り = 87  # @external ERROR_INVALID_PARAMETER。OpenProcess は、その PID のプロセスがもう無いときにこれを返す
 
 
 class 電力の絞りの状態(ctypes.Structure):
@@ -27,7 +27,7 @@ class 電力の絞りの状態(ctypes.Structure):
 @dataclass(frozen=True, kw_only=True)
 class プロセスの素性:
     親のPID: int
-    生まれた時刻: int  # FILETIME。比べるためだけに使う
+    生まれた時刻: int  # @contract FILETIME の値。大小を比べるためだけに使う
 
 
 kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
@@ -60,7 +60,7 @@ def 素性を問い合わせる(pid: int) -> プロセスの素性 | None:
     if not ハンドル:
         return None
     try:
-        欄 = (ctypes.c_size_t * 6)()  # PROCESS_BASIC_INFORMATION。6番目が親の PID
+        欄 = (ctypes.c_size_t * 6)()  # @external PROCESS_BASIC_INFORMATION。6番目の欄が親の PID
         時刻 = (ctypes.c_uint64 * 4)()
         場所 = [ctypes.byref(時刻, i * ctypes.sizeof(ctypes.c_uint64)) for i in range(4)]
         if ntdll.NtQueryInformationProcess(ハンドル, 基本の情報, ctypes.byref(欄), ctypes.sizeof(欄), None) != 0:

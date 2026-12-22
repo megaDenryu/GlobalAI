@@ -14,7 +14,7 @@ from typing import TYPE_CHECKING
 if TYPE_CHECKING:
     from 健康診断.Windowsのプロセス import プロセスの素性
 
-見る間隔の秒 = 0.02  # 推奨で埋めた。短く終わるコンパイラのプロセスにも、起きてすぐ掛けるための間隔
+見る間隔の秒 = 0.02  # @purpose 推奨で埋めた数。短く終わるコンパイラのプロセスにも、起きてすぐ掛けるための間隔
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -59,13 +59,13 @@ def 子孫を選ぶ(新しい素性: "dict[int, プロセスの素性]", 子孫:
     子孫が使い回しただけなので、ほかのセッションのプロセスに触らないように外す。
     """
     選んだ = []
-    for pid, 素性 in sorted(新しい素性.items(), key=lambda 組: 組[1].生まれた時刻):  # 同じ回に現れた親と子は、親を先に見る
+    for pid, 素性 in sorted(新しい素性.items(), key=lambda 組: 組[1].生まれた時刻):  # @contract 同じ回に現れた親と子は、親を先に見る
         親の生まれた時刻 = 子孫.get(素性.親のPID)
         if 親の生まれた時刻 is not None and 素性.生まれた時刻 >= 親の生まれた時刻:
             子孫[pid] = 素性.生まれた時刻
             選んだ.append(pid)
         else:
-            子孫.pop(pid, None)  # 子孫だった PID を、別のプロセスが使い回した
+            子孫.pop(pid, None)  # @contract 子孫だった PID を、別のプロセスが使い回した
     return 選んだ
 
 
@@ -76,7 +76,7 @@ class 子孫の省電力の制限の解除:
         self.結果: 解除の結果 = 解除できなかった("Windows でない")
         self._やめる = threading.Event()
         self._見たPID: set[int] = set()
-        self._子孫: dict[int, int] = {}  # PID と生まれた時刻。終わった子孫も、孫の親を見分けるために残す
+        self._子孫: dict[int, int] = {}  # @contract PID と生まれた時刻。終わった子孫も、孫の親を見分けるために残す
         self._外せた = 0
         self._失敗 = 0
         self._最初の失敗: str | None = None
@@ -92,7 +92,7 @@ class 子孫の省電力の制限の解除:
                 if 自分 is None:
                     raise OSError("自分のプロセスの素性を問い合わせられない")
                 self._子孫 = {os.getpid(): 自分.生まれた時刻}
-                self._見たPID = 動いているPID()  # この時点で動いているものは、これから起こす子ではない
+                self._見たPID = 動いているPID()  # @contract この時点で動いているものは、これから起こす子ではない
             except (OSError, AttributeError) as 誤り:
                 self.結果 = 解除できなかった(str(誤り))
             else:
@@ -117,7 +117,7 @@ class 子孫の省電力の制限の解除:
                 self._新しい子孫から外す(一覧(), 問い合わせる, 外す)
                 if self._やめる.wait(見る間隔の秒):
                     return
-        except Exception as 誤り:  # 見張りが止まっても診断は続け、止まった理由を結果に残す
+        except Exception as 誤り:  # @contract 見張りが止まっても診断は続け、止まった理由を結果に残す
             self._止まった理由 = f"途中で止まった: {type(誤り).__name__}: {誤り}"
 
     def _新しい子孫から外す(self, 今: set[int], 問い合わせる: "Callable[[int], プロセスの素性 | None]", 外す: Callable[[int], bool]) -> None:

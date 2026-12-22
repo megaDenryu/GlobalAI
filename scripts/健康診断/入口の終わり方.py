@@ -67,7 +67,7 @@ class 入口の終わり方:
         self._ログ: Path | None = None
         self._未コミットの変更: コミットされていない変更 | None = None  # 作業ツリーを見ていないときは None
         self._ロックを待った秒: float | None = None  # ロックを取らなかったときは None
-        self._省電力の制限: 解除の結果 | None = None  # コマンドを走らせた結果が無いときは None
+        self._省電力の制限: 解除の結果 | None = None  # @contract コマンドを走らせた結果が無いときは None
         self._始めた時刻 = time.time()
 
     @property
