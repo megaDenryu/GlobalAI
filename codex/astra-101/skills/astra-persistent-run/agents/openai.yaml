@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: Persistent run"
+  short_description: "Decide if Persistent mode fits, start it, and set the budget"
+policy:
+  allow_implicit_invocation: false

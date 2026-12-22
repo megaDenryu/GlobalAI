@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: media as input"
+  short_description: "Feed recordings, screen videos and whiteboard clips to Astra"
+policy:
+  allow_implicit_invocation: true

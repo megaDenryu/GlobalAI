@@ -11,7 +11,8 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-from pairing_file import read_paired_dir
+from pairing_file import PAIRING_KEY, resolve_dir
+from toml_settings import read_toml_settings
 
 CODEX_DIR = Path(".agents")
 PAIRING_FILE = "globalai-codex.toml"
@@ -23,10 +24,19 @@ class CodexPairing:
 
     home: Path
     paired_dir: Path | None
+    astra101: bool = False
 
     @classmethod
     def read(cls, home: Path) -> CodexPairing:
-        return cls(home, read_paired_dir(home / CODEX_DIR / PAIRING_FILE, home, "Codex"))
+        path = home / CODEX_DIR / PAIRING_FILE
+        table = read_toml_settings(path)
+        if not path.exists():
+            return cls(home, None)
+        directory = table.get(PAIRING_KEY)
+        astra101 = table.get("astra-101", False)
+        if set(table) - {PAIRING_KEY, "astra-101"} or not isinstance(directory, str) or not directory or not isinstance(astra101, bool):
+            raise ValueError(f'{path}: write `claude-dir = "~/.claude-personal"` and optionally `astra-101 = true`')
+        return cls(home, resolve_dir(home, directory, path.name), astra101)
 
     @property
     def codex_dir(self) -> Path:

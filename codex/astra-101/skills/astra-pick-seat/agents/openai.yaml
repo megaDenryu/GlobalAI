@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: pick the seat"
+  short_description: "Choose model, effort, mode and surface for a task, and explain cost"
+policy:
+  allow_implicit_invocation: false

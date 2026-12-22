@@ -224,14 +224,26 @@ Codexと組になる設定フォルダとは、Codex用のスキルの中身の�
 ```toml
 # Codex用のスキルと組になる設定フォルダ
 claude-dir = "~/.claude-personal"
+# 任意: astra-101 と Codex の共通指示も配布する
+astra-101 = true
 ```
 
-- 書式は TOML である。値は `~/` で始めるか、絶対パスで書く。`claude-dir` のほかの項目があると、生成器は失敗する
+- 書式は TOML である。`claude-dir` の値は `~/` で始めるか、絶対パスで書く。`astra-101` は真偽値で、省略時は `false` とする
 - 生成器は、組になる設定フォルダを生成するときだけ、`~/.agents/skills` も作り直す。生成器は、Codex用のスキルを、組になる設定フォルダと同じ機能の目印の設定と、同じ `~/.claude/` の書き換え先で生成する。そのため、Codex用のスキルは組になる設定フォルダのClaude用のスキルと同じ中身になり、スキルの中のパスと読むファイルの表は、その設定フォルダで生成したファイルを指す
 - ほかの設定フォルダの生成と `--check` は、`~/.agents` に触らず、そこにある生成物を `STALE` として報告しない
 - このファイルが無いPCは、Codexを使わないものとして扱い、`~/.agents` に何も作らない。このとき、生成の印のあるCodex用のスキルが `~/.agents/skills` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す。このファイルを書くか、残ったスキルを消すと、警告は止まる
 
 実装は `tools/codex_pairing.py` にある。
+
+### astra-101 を Codex に配布する
+
+`astra-101 = true` を上の設定に足し、対応する設定フォルダを生成する。既存の GlobalAI を使う PC では、先にこの設定を読める版まで GlobalAI を更新する。`tools/generate_agent_skills.py` と `tools/update_claude_config.py` の同じ経路で、`codex/astra-101/` から15個のスキルを `~/.agents/skills`、5個のエージェントを `~/.codex/agents`、3個のプロファイルを `~/.codex` に配布する。`~/.codex/AGENTS.md` の GlobalAI Codex と astra-101 の印で囲んだ部分も更新する。ほかの部分は保持する。`config.toml` は変更しない。
+
+上流から既に同じスキルなどを直接入れていた場合は、生成器が管理の印を付けて移行する。上流と異なる手書きの同名ファイルがあるときは、そのファイルだけを配らずに残し、毎回警告を出して、残りを生成する。`--force` を指定した場合だけ上書きする。管理の印がある配布物は今後の GlobalAI の更新で作り直される。設定を `false` に戻して生成すると、管理の印のある配布物と、`AGENTS.md` の囲みのうち管理の印のあるものを取り除く。手書きのもの、配布物を複製して別の名前にしたもの、上流の手順で直接入れたものは残る。前から手書きされていた GlobalAI の参照方針を取り込んでいたときは、囲みだけを外して文を残す。`globalai-codex.toml` 自体を消すと、配布物は残り、生成器が警告を出す。`AGENTS.override.md` がある場合、Codex が `AGENTS.md` を読む設定にする必要がある。
+
+更新が失敗した場合、更新前の astra-101 のファイルと `AGENTS.md` を戻す。生成先の Claude 設定フォルダが git 管理なら、書き戻し用の一時的な写しを取る。git 管理でない場合は従来の `globalai-backup/` に含め、`--restore` でも戻せる。
+
+Astra の主担当セッションは、ユーザーや対象リポジトリの明示的な指定がある場合に GlobalAI の規約を参照する。設定の正本を置く場所と、セッションが参照する規約の範囲は独立している。配布元と上流の版は [codex/README.md](codex/README.md) に記載する。上流のインストーラーや Codex プラグインでも同じスキルを入れると重複するため、GlobalAI の配布経路を使う環境ではそれらを追加で導入する必要はない。
 
 ## opencodeのエージェントと組になる設定フォルダ
 
@@ -242,7 +254,7 @@ opencodeと組になる設定フォルダとは、opencodeのエージェント�
 claude-dir = "~/.claude-personal"
 ```
 
-- 書式と値の書き方は、Codexの `globalai-codex.toml` と同じである(読むのは `tools/pairing_file.py`)
+- 書式と `claude-dir` の書き方は、Codexの `globalai-codex.toml` と同じである(読むのは `tools/pairing_file.py`)
 - 生成器は、組になる設定フォルダを生成するときだけ、`~/.config/opencode/agents` のエージェントを作り直す。生成した本文のパスは、その設定フォルダのファイルを指す。ほかの設定フォルダの生成と `--check` は、`~/.config/opencode` に触らない
 - 生成の印の無い手書きの定義が同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無い定義は、`STALE` の対象にもならず、削除されない
 - このファイルが無いPCは、opencodeを使わないものとして扱い、`~/.config/opencode` に何も作らない。このとき、生成の印のある定義が `agents` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
@@ -259,7 +271,7 @@ Gemini(Antigravity)と組になる設定フォルダとは、`~/.gemini/config/s
 claude-dir = "~/.claude-personal"
 ```
 
-- 書式と値の書き方は、Codex の `globalai-codex.toml`・opencode の `globalai-opencode.toml` と同じである(読むのは `tools/pairing_file.py`)
+- 書式と `claude-dir` の書き方は、Codex の `globalai-codex.toml`・opencode の `globalai-opencode.toml` と同じである(読むのは `tools/pairing_file.py`)
 - 生成器は、組になる設定フォルダを生成するときで、かつ `agy` の目印がオンのときだけ、正本の `<targets>` に `gemini` を含むスキルを `~/.gemini/config/skills/<name>/SKILL.md` へ生成する。ほかの設定フォルダの生成と `--check` は、`~/.gemini/config` に触らない
 - 生成の印の無い手書きのスキルが同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無いスキルは、`STALE` の対象にもならず、削除されない
 - このファイルが無い PC は、Gemini 用のスキルを自動生成しないものとして扱い、`~/.gemini/config` に何も作らない。このとき、生成の印のあるスキルが `~/.gemini/config/skills` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
@@ -451,6 +463,7 @@ python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-personal"    
 ```
 
 設定フォルダが複数ある PC では、設定フォルダごとに `--claude-dir` を付けて走らせ、Codexと組になる設定フォルダも必ず含める。`--claude-dir` を省くと `~/.claude` へ生成する。
+別のユーザープロファイルへ配布するときは、生成器と同じく `--home` を指定する。`--claude-dir` を省いた場合は、指定したプロファイルの `.claude` を使う。
 
 スクリプトは、次の順で進み、どこかで条件に合わなければ止まる。
 

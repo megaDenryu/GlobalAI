@@ -2,7 +2,7 @@
 
 Codex 用のスキルの出力先(~/.agents/skills)と、opencode のエージェントの出力先(~/.config/opencode/agents)は、どちらも PC に1か所しかない。
 Claude の設定フォルダは PC に複数ありうるので、出力先ごとに、組になる設定フォルダを1つ、`claude-dir = "~/.claude-personal"` の形で設定ファイルに書く。
-このファイルの読み方は、Codex と opencode で同じである。
+`claude-dir` の書き方は、どの設定ファイルでも同じである。Codex の設定ファイルだけは項目 `astra-101` も持つので、`codex_pairing.py` が読む。
 """
 from __future__ import annotations
 

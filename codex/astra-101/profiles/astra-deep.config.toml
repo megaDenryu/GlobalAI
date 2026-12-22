@@ -1,0 +1,7 @@
+# GPT-6.3 Astra at high effort, for the hard 10%: a bug across services, a
+# migration plan, a security review. Start with:  codex -p astra-deep
+# Need even more time on one problem? Don't go to max. Use Persistent mode instead
+# (/persistent or /goal), see skills/astra-persistent-run.
+
+model = "gpt-6.3-astra"
+model_reasoning_effort = "high"

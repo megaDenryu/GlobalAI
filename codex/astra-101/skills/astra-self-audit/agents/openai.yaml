@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: self-audit"
+  short_description: "Audit what was just built like its production owner, fix the top 3"
+policy:
+  allow_implicit_invocation: false

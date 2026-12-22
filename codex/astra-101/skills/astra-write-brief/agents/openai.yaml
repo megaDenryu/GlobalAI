@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: write the brief"
+  short_description: "Turn a rough ask into Goal, Context, Output, Boundaries, Verify"
+policy:
+  allow_implicit_invocation: false

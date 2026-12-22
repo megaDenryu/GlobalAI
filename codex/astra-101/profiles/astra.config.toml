@@ -1,0 +1,11 @@
+# GPT-6.3 Astra, daily driver for hard work.
+# Installed as $CODEX_HOME/astra.config.toml (default ~/.codex). Start with:  codex -p astra
+# Profile files need Codex 0.134.0 or newer: --profile NAME overlays ~/.codex/NAME.config.toml.
+
+model = "gpt-6.3-astra"
+
+# OpenAI launch page: at medium effort GPT-6.3 Astra had the top scores and the
+# lowest cost per task on its key benchmarks. Eric Lim (OpenAI): "Start with medium
+# reasoning effort for everyday engineering tasks and increase it when the
+# complexity warrants it."
+model_reasoning_effort = "medium"

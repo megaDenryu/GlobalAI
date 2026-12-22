@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: design brief"
+  short_description: "Audience, feeling, one reference, then screenshot and fix"
+policy:
+  allow_implicit_invocation: true

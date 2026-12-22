@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: plan, then goal"
+  short_description: "Interview with /plan, then start a /goal with checks that can fail"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: blind judge loop"
+  short_description: "Improve, judge blind against a reference, repeat until it wins"
+policy:
+  allow_implicit_invocation: false

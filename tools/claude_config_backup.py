@@ -4,6 +4,7 @@
 Codex 用の置き場(~/.agents/skills)は、設定フォルダが Codex と組になるとき(tools/codex_pairing.py)だけ生成器が書き換え・削除するので、そのときだけ同じ写しに含める。
 組にならない設定フォルダの写しに含めると、書き戻したときに、組になる設定フォルダの生成が後から書いた Codex 用のスキルを古い写しで上書きするためである。
 """
+import json
 import shutil
 from pathlib import Path
 
@@ -12,6 +13,7 @@ from codex_pairing import CODEX_DIR
 BACKUP_DIR = "globalai-backup"
 SYNCED_SKILLS = "synced"  # claude.ai から同期されるスキル。生成器が触らないので、写しにも書き戻しにも含めない
 CODEX_SKILLS = CODEX_DIR / "skills"
+ASTRA_CONFIG_INDEX = "astra-101-config.json"
 
 
 def _pairs(claude_dir: Path, home: Path, paths: list[str], codex_paired: bool) -> list[tuple[Path, Path]]:
@@ -42,13 +44,15 @@ def _remove(path: Path, skip: Path) -> None:
         shutil.rmtree(path)
 
 
-def save(claude_dir: Path, home: Path, paths: list[str], codex_paired: bool) -> Path:
+def save(claude_dir: Path, home: Path, paths: list[str], codex_paired: bool, astra_config: list[Path] | None = None) -> Path:
     backup = claude_dir / BACKUP_DIR
     if backup.exists():
         shutil.rmtree(backup)
     backup.mkdir()
     for live, copy in _pairs(claude_dir, home, paths, codex_paired):
         _copy(live, copy, claude_dir / "skills")
+    if astra_config is not None:
+        save_astra(home, backup, astra_config)
     return backup
 
 
@@ -59,3 +63,46 @@ def restore(claude_dir: Path, home: Path, paths: list[str], codex_paired: bool) 
     for live, copy in _pairs(claude_dir, home, paths, codex_paired):
         _remove(live, claude_dir / "skills")
         _copy(copy, live, claude_dir / "skills")
+    if codex_paired:
+        restore_astra(home, claude_dir / BACKUP_DIR)
+
+
+def save_astra(home: Path, backup: Path, paths: list[Path]) -> None:
+    """初めて配布するファイルも含め、書き戻す対象を記録する。"""
+    for path in paths:
+        if not _is_astra_config(path) or (home / path).is_dir():
+            raise ValueError(f"Invalid astra-101 backup path: {path}")
+        if (home / path).is_file():
+            target = backup / path
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(home / path, target)
+    (backup / ASTRA_CONFIG_INDEX).write_text(json.dumps([path.as_posix() for path in paths]), encoding="utf-8")
+
+
+def restore_astra(home: Path, backup: Path) -> None:
+    index = backup / ASTRA_CONFIG_INDEX
+    if not index.is_file():
+        return
+    paths = [Path(name) for name in json.loads(index.read_text(encoding="utf-8"))]
+    for path in paths:
+        if not _is_astra_config(path) or (home / path).is_dir():
+            raise ValueError(f"Invalid astra-101 backup path: {path}")
+    for path in paths:
+        target = home / path
+        if (backup / path).is_file():
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(backup / path, target)
+        elif target.is_file():
+            target.unlink()
+
+
+def _is_astra_config(path: Path) -> bool:
+    if path.is_absolute() or ".." in path.parts:
+        return False
+    if path.parts[:2] == (".agents", "skills"):
+        return len(path.parts) >= 4 and path.parts[2].startswith("astra-")
+    if path.parts[:1] != (".codex",):
+        return False
+    return (path == Path(".codex/AGENTS.md") or
+            (len(path.parts) == 2 and path.name.endswith(".config.toml")) or
+            (len(path.parts) == 3 and path.parts[1] == "agents" and path.suffix == ".toml"))

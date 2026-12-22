@@ -1,0 +1,5 @@
+interface:
+  display_name: "Astra: build a world"
+  short_description: "The Afterlight method for photoreal browser worlds and scenes"
+policy:
+  allow_implicit_invocation: true
