@@ -11,6 +11,7 @@
   載せる <issue の URL> [--次 …]             すでにある issue を、依頼として載せる
   着手する <依頼> --担当 … [--リポジトリ …] [--次 …]   In Progress にする。下書きなら --リポジトリ の issue に変える
   聞く <依頼> --質問 <ファイル|-> [--リポジトリ …]     オーナーに決めてほしいことを書き、タグを付け、前の答えを外す
+  答えを付ける <依頼> <やる|やらない|後で>    オーナーがコメントで答えたときに、読んで欄に書く。書いてから、コメントで返事をする
   次 <依頼> <文>                              「次にすること」を書き直す
   終える <依頼> --どうなった <済んだ|いらない|まとめた> --理由 … [--まとめ先 <issue の URL>]
 <依頼> は、題の一部(1つに決まるもの)か、issue の URL である。
@@ -248,10 +249,10 @@ def 足す(引数: argparse.Namespace) -> None:
     項目id = 問う(
         "mutation($i:AddProjectV2DraftIssueInput!){addProjectV2DraftIssue(input:$i){projectItem{id}}}", i={"projectId": 板.ボードid, "title": 引数.題, "body": 本文}
     )["addProjectV2DraftIssue"]["projectItem"]["id"]
+    print(f"足した: {引数.題}(この後で失敗しても、足し直さない)")
     欄を書く(板, 項目id, "Status", "Todo")
     if 引数.次:
         欄を書く(板, 項目id, "次にすること", 引数.次)
-    print(f"足した: {引数.題}")
 
 
 def 載せる(引数: argparse.Namespace) -> None:
@@ -286,6 +287,13 @@ def 聞く(引数: argparse.Namespace) -> None:
     print(f"質問を書いた: {一つ.題}")
 
 
+def 答えを付ける(引数: argparse.Namespace) -> None:
+    板 = ボードを読む()
+    一つ = 探す(板, 引数.依頼)
+    欄を書く(板, 一つ.項目id, "オーナーの答え", 引数.答え)
+    print(f"答えを付けた: {一つ.題} {引数.答え}" + (f"。コメントに返事をする: {一つ.url}" if 一つ.find返していないコメント() else ""))
+
+
 def 次(引数: argparse.Namespace) -> None:
     板 = ボードを読む()
     欄を書く(板, 探す(板, 引数.依頼).項目id, "次にすること", 引数.文)
@@ -301,7 +309,8 @@ def 終える(引数: argparse.Namespace) -> None:
         本文を書く(一つ, f"{結び}\n\n{一つ.本文}")
         欄を書く(板, 一つ.項目id, "Status", "Done")
     else:
-        走らせる("issue", "comment", 一つ.url, "--body-file", "-", 標準入力=f"{書き手の行}\n\n{結び}\n")
+        if not any(結び in 書いた.本文 for 書いた in 一つ.コメントlist):  # 閉じる前に切れたときに、打ち直しても二重に書かない
+            走らせる("issue", "comment", 一つ.url, "--body-file", "-", 標準入力=f"{書き手の行}\n\n{結び}\n")
         走らせる("issue", "close", 一つ.url, "--reason", "completed" if 引数.どうなった == 済んだ else "not planned")
         欄を書く(板, 一つ.項目id, "Status", "Done")
     欄を書く(板, 一つ.項目id, "タグ", "")
@@ -311,10 +320,11 @@ def 終える(引数: argparse.Namespace) -> None:
 def 引数を読む() -> argparse.Namespace:
     読み手 = argparse.ArgumentParser(description="ボード「オーナーからの依頼」を扱う")
     命令 = 読み手.add_subparsers(required=True, metavar="命令")
-    命令map = {する.__name__: 命令.add_parser(する.__name__) for する in (見る, 型, 足す, 載せる, 着手する, 聞く, 次, 終える)}
-    for する in (見る, 型, 足す, 載せる, 着手する, 聞く, 次, 終える):
+    命令map: dict[str, argparse.ArgumentParser] = {}
+    for する in (見る, 型, 足す, 載せる, 着手する, 聞く, 答えを付ける, 次, 終える):
+        命令map[する.__name__] = 命令.add_parser(する.__name__)
         命令map[する.__name__].set_defaults(する=する)
-    for 名前 in ("着手する", "聞く", "次", "終える"):
+    for 名前 in ("着手する", "聞く", "答えを付ける", "次", "終える"):
         命令map[名前].add_argument("依頼", help="題の一部か、issue の URL")
     for 名前 in ("着手する", "聞く"):
         命令map[名前].add_argument("--リポジトリ", help="下書きを issue に変えるときの置き場(例: GlobalAI)")
@@ -327,6 +337,7 @@ def 引数を読む() -> argparse.Namespace:
     命令map["着手する"].add_argument("--引き取る", action="store_true")
     命令map["聞く"].add_argument("--質問", required=True, help="質問を書いたファイル。- なら標準入力")
     命令map["次"].add_argument("文")
+    命令map["答えを付ける"].add_argument("答え", choices=("やる", "やらない", "後で"))
     命令map["終える"].add_argument("--どうなった", required=True, choices=(済んだ, いらない, まとめた))
     命令map["終える"].add_argument("--理由", required=True)
     命令map["終える"].add_argument("--まとめ先", default="")
