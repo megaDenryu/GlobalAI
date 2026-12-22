@@ -5,7 +5,7 @@
   同じロックのファイル(ビルド専用フォルダーの git のディレクトリの `区切りの健康診断.lock`)を全員が取らないと、ロックは何も守らない
 - ロックは OS のファイルのロックである。プロセスが死ねば外れるので、殺されたときの残骸は残らない。持ち主の文は、ファイルの先頭に書く
   (ロックはファイルの `ロックの位置` の1バイトに掛け、ほかの者が持ち主の文を読めるようにする)
-- 取れなければ5秒ごとに試し、最初の1回だけ「待っている」と持ち主の文を出す。待つ上限が無ければ、上限なく待つ
+- 待ち始めた順に取る(`待ちの順番.py` の番号札)。取れなければ5秒ごとに試し、最初の1回だけ「待っている」と持ち主の文を出す。待つ上限が無ければ、上限なく待つ
 """
 import datetime
 import os
@@ -16,6 +16,7 @@ from pathlib import Path
 from typing import IO
 
 from 健康診断.プロセス import プロセスが生きているか
+from 健康診断.待ちの順番 import 番号札
 from 健康診断.例外 import ロックを待ち切れなかった
 
 ロックの位置 = 4096
@@ -67,13 +68,17 @@ class ビルドのロック:
         self.ファイル = open(self.パス, "a+b")
         始め = time.monotonic()
         待った = False
-        while not self._試す():
-            if not 待った:
-                self._待ち始めを知らせる()
-                待った = True
-            if 待つ上限の分 is not None and time.monotonic() - 始め >= 待つ上限の分 * 60:
-                self._待ち切れずに止める(待つ上限の分)
-            time.sleep(試す間隔の秒)
+        札 = 番号札(self.パス.with_suffix(".待ち"))
+        try:
+            while not (札.自分の番か() and self._試す()):
+                if not 待った:
+                    self._待ち始めを知らせる()
+                    待った = True
+                if 待つ上限の分 is not None and time.monotonic() - 始め >= 待つ上限の分 * 60:
+                    self._待ち切れずに止める(待つ上限の分)
+                time.sleep(試す間隔の秒)
+        finally:
+            札.捨てる()
         待った秒 = time.monotonic() - 始め
         self._前の持ち主の子を知らせる()
         self.書き直す(self.持ち主)
