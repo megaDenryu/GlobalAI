@@ -56,6 +56,7 @@
 | [変更理解度クイズ](skills/変更理解度クイズ.md) | `global` | `mr-comprehension-quiz` | AI に任せた変更の内容を、依頼者自身が理解しているかを、MR・PR の提出前に記述式のクイズで確かめる。 |
 | [訳語の選び方](skills/訳語の選び方.md) | `global` | `translation-choice` | 英語を日本語の識別子・文章へ訳すときと、新しい語を足すときの注意。 |
 | [説明の組み立て](skills/説明の組み立て.md) | `global` | `explanation-structure` | ユーザーへ仕組み・問題・判断を説明するときの格言。 |
+| [構造を保つ会話](skills/構造を保つ会話.md) | `global` | `structure-preserving-dialogue` | オーナーと話すとき、相手が話した順番と分け方を見失わずに返すための見方。 |
 | [GitHubのやり取り](skills/GitHubのやり取り.md) | `global` | `github-communication` | issueとPull Requestの書き方・返信・完了報告についての知識。 |
 | [議論と資料の表現手段](skills/議論と資料の表現手段.md) | `global` | `discussion-materials` | オーナーと設計を議論するとき、議論の資料や画面の仕様書を作るとき、外部の AI(Gemini)と議論するとき |
 | [Rustの書き方](skills/Rustの書き方.md) | `global` | `rust` | Rust設計・実装の汎用規範。 |
