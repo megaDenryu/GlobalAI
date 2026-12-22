@@ -1,4 +1,4 @@
-"""ログの行から、落ちた場所(パス・行・見出し)を取り出す読み方。ツールごとの読み方(rustc・rustfmt・cargo-test・tsc・eslint・conform・graphite)を持つ。
+"""ログの行から、落ちた場所(パス・行・見出し)を取り出す読み方。ツールごとの読み方(rustc・rustfmt・cargo-test・tsc・eslint・conform・graphite・dotnet)を持つ。
 
 仕様
 - 目的: ツールが決まった形で出す行を正規表現で読み、落ちた場所を `場所` にする(人の文の意味の判定ではないので、LLM に任せない)。
@@ -157,6 +157,24 @@ def 読み方_graphite(行一覧: list[str], 始まり: int, 終わり: int, 段
     return 結果
 
 
+def 読み方_dotnet(行一覧: list[str], 始まり: int, 終わり: int, 段階: str, 前置き: list[str]) -> list[場所]:
+    """dotnet build(MSBuild)の error の行を読む。`パス(行,列): error コード: 中身 [プロジェクト]` の形(XAML は `XamlCompiler error`)と、
+    場所の行番号が無い `パス : error コード: 中身`・`CSC : error …` の形を読む。末尾の `[プロジェクト]` は見出しに入れない
+    (進行中とまとめの2回出る同じ誤りを、1件に数えるため)。`始まり` と `終わり` は、読むログの行の範囲(1 から数える)"""
+    結果 = []
+    for 番号 in range(始まり, 終わり + 1):
+        見つけた = re.match(
+            r"^\s*(?:\d+>)?(?P<出所>.+?)(?:\((?P<行>\d+)(?:,[\d,-]+)?\))?\s?: (?:\S+ )?(?P<見出し>error(?: [A-Za-z]+\d+)?\s*: .+?)(?: \[[^\[\]]+proj(?:::[^\[\]]*)?\]| \[[^\[\]]+\.sln\])?\s*$",
+            行一覧[番号 - 1],
+        )
+        if 見つけた:
+            出所 = 見つけた.group("出所").strip()
+            パス = パスをそろえる(出所, 前置き) if re.search(r"[\\/]", 出所) else None  # `CSC`・`MSBUILD` はファイルでない
+            行 = int(見つけた.group("行")) if 見つけた.group("行") else None
+            結果.append(場所(段階=段階, パス=パス, 行=行, 見出し=見つけた.group("見出し"), ログの行=番号))
+    return 結果
+
+
 # 設定の「段階の読み方」が選べる読み方の名前と関数。設定は、この表の名前だけを受け付ける
 読み方の表 = {
     "conform": 読み方_conform,
@@ -166,6 +184,7 @@ def 読み方_graphite(行一覧: list[str], 始まり: int, 終わり: int, 段
     "tsc": 読み方_tsc,
     "eslint": 読み方_eslint,
     "graphite": 読み方_graphite,
+    "dotnet": 読み方_dotnet,
 }
 
 
