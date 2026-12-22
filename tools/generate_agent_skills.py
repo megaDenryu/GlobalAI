@@ -854,6 +854,16 @@ def warn_unpaired_codex_skills(pairing: CodexPairing) -> None:
         )
 
 
+def warn_unpaired_astra_files(pairing: CodexPairing) -> None:
+    """Deleting the pairing file leaves the distributed astra-101 files with no run that updates or removes them."""
+    if pairing.paired_dir is None and astra101.managed_files(pairing.home):
+        print(
+            f"warning: astra-101 files distributed by GlobalAI remain, but {pairing.file} does not exist, so no run updates or removes them. "
+            "Write `claude-dir` there again and generate once with `astra-101 = false` to remove them",
+            file=sys.stderr,
+        )
+
+
 def warn_unpaired_opencode_agents(pairing: OpencodePairing) -> None:
     """opencode agents generated before the pairing file existed are updated by no run, so say so on every run until the PC is set up."""
     if pairing.paired_dir is None and any(is_generated(path) for path in pairing.agents_root.glob("*.md")):
@@ -927,6 +937,7 @@ def main() -> int:
             skill_roots.append(("gemini", gemini_pairing.skills_root))
         opencode_agents_root = opencode_pairing.agents_root if opencode_pairing.is_paired(claude_dir) else None
         warn_unpaired_codex_skills(pairing)
+        warn_unpaired_astra_files(pairing)
         warn_unpaired_opencode_agents(opencode_pairing)
         warn_unpaired_gemini_skills(gemini_pairing)
         everything = [select_by_features(items, set()) for items in (skills, agents, rules, commands)]

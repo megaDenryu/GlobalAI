@@ -56,7 +56,7 @@ class Astra101Test(unittest.TestCase):
         self.assertNotIn(target, changes)
         self.assertIn(self.home / ".codex/agents/judge.toml", changes)
         stale_path = self.home / ".codex/obsolete.config.toml"
-        self.write(stale_path, f"# {astra101.MARKER}\n")
+        self.write(stale_path, f"# {astra101.file_marker(self.home, stale_path)}\n")
         external = self.home / ".codex/other.config.toml"
         self.write(external, 'model = "other"\n')
         changes, stale = astra101.plan(ROOT, self.home, "~/.claude/", True)
