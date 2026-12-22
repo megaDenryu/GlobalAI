@@ -10,6 +10,7 @@ import shutil
 from pathlib import Path
 
 from 健康診断.ログの型 import ログの読み, 場所
+from 健康診断.省電力の制限 import 解除の文, 解除の結果
 
 要約の行数の上限 = 30
 
@@ -97,7 +98,7 @@ def ドライブの空きGB(パス: Path) -> float:
 
 def 走らせた回の頭(
     *, 作業ツリー: Path, 先端: str, 入口の行: list[tuple[str, str]], コマンド: list[str], 子の終了コード: int, 読み: ログの読み,
-    止める指定の注意: list[tuple[str, str]], ログ: Path, かかった秒: float, ロックを待った秒: float, 空きGB: float,
+    止める指定の注意: list[tuple[str, str]], ログ: Path, かかった秒: float, ロックを待った秒: float, 省電力の制限: 解除の結果, 空きGB: float,
 ) -> list[tuple[str, str]]:
     """区切りと先端の表の頭。`入口の行` は、先端の次に入口ごとに違う行(区切りは始まり、先端は走らせ方)を足す所である"""
     return [
@@ -113,6 +114,7 @@ def 走らせた回の頭(
         ("ログ", ログ.as_posix()),
         ("かかった時間", f"{かかった秒 / 60:.1f} 分"),
         ("ロックを待った時間", f"{ロックを待った秒:.1f} 秒"),
+        ("子の省電力の制限", 解除の文(省電力の制限)),
         ("ビルド専用フォルダーのドライブの空き", f"{空きGB:.1f} GB"),
     ]
 
