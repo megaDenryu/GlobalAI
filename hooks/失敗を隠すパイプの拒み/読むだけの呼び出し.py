@@ -3,10 +3,11 @@
 読むだけの呼び出しは、失敗してもエラーの文が画面に出るだけで、何かが済んだという誤った報告につながりにくい。
 この表は見逃す側の表である。表に無いコマンドは拒む側になるので、表の漏れは1往復の増加で済み、失敗を見落とさない。
 """
+# 名前が空の文字列のコマンドは代入だけの行である。`diff` と `cmp` は、差があるだけで 1 を返すので、`pipefail` を付けさせない
 読むだけのコマンドList = frozenset({
-    "cat", "cd", "column", "cut", "date", "df", "du", "echo", "egrep", "fgrep", "file", "grep", "head", "jq", "ls", "nl",
-    "od", "printf", "ps", "pwd", "rev", "rg", "sort", "stat", "tac", "tail", "tr", "tree", "true", "uniq", "wc", "which",
-    "xxd",
+    "", ":", "[", "[[", "break", "cat", "cd", "cmp", "column", "continue", "cut", "date", "df", "diff", "du", "echo", "egrep",
+    "fgrep", "file", "grep", "head", "jq", "ls", "nl", "od", "printf", "ps", "pwd", "read", "rev", "rg", "seq", "sleep", "sort", "stat",
+    "tac", "tail", "test", "tr", "tree", "true", "uniq", "wc", "which", "xxd",
 })
 読むだけのgitの操作List = frozenset({
     "blame", "describe", "diff", "for-each-ref", "grep", "log", "ls-files", "ls-tree", "rev-list", "rev-parse", "show",

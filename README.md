@@ -319,10 +319,10 @@ claude-dir = "~/.claude-personal"
 
 ## 失敗を隠すパイプの拒みの登録
 
-hook `失敗を隠すパイプの拒み` は、`検査 | tail` のように前のコマンドの失敗が終了コード 0 に隠れるコマンドを拒み、打ち直させる(仕様は `hooks/失敗を隠すパイプの拒み/入口.py` の説明文)。設定フォルダの `settings.json` の `hooks.PreToolUse` の配列に、次の1件を足す。パスは、その PC の GlobalAI のクローンにする。
+hook `失敗を隠すパイプの拒み` は、`検査 | tail` のように前のコマンドの失敗が終了コード 0 に隠れるコマンドを拒み、打ち直させる(仕様は `hooks/失敗を隠すパイプの拒み/入口.py` の説明文)。設定フォルダの `settings.json` の `hooks.PreToolUse` の配列に、次の1件を足す。`<GlobalAI のクローン>` は、その PC の GlobalAI のクローンの絶対パスに置き換える。
 
 ```json
-{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "python \"C:/devs/GlobalAI/hooks/失敗を隠すパイプの拒み/入口.py\""}]}
+{"matcher": "Bash|PowerShell|Monitor", "hooks": [{"type": "command", "command": "python \"<GlobalAI のクローン>/hooks/失敗を隠すパイプの拒み/入口.py\""}]}
 ```
 
 ## 機能の目印(feature)
