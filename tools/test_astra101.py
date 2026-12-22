@@ -52,8 +52,9 @@ class Astra101Test(unittest.TestCase):
     def test_conflict_and_stale_files(self) -> None:
         target = self.home / ".codex/agents/builder.toml"
         self.write(target, 'name = "custom"\n')
-        with self.assertRaises(ValueError):
-            astra101.plan(ROOT, self.home, "~/.claude/", False)
+        changes, _ = astra101.plan(ROOT, self.home, "~/.claude/", False)
+        self.assertNotIn(target, changes)
+        self.assertIn(self.home / ".codex/agents/judge.toml", changes)
         stale_path = self.home / ".codex/obsolete.config.toml"
         self.write(stale_path, f"# {astra101.MARKER}\n")
         external = self.home / ".codex/other.config.toml"
@@ -77,7 +78,7 @@ class Astra101Test(unittest.TestCase):
         external = self.home / ".codex/agents/custom.toml"
         self.write(agents, "My existing instructions\n")
         self.write(external, 'name = "custom"\n')
-        paths = astra101.backup_paths(ROOT, self.home)
+        paths = astra101.backup_paths(ROOT, self.home, True)
         claude_config_backup.save(self.claude, self.home, [], True, paths)
         changes, _ = astra101.plan(ROOT, self.home, "~/.claude/", False)
         for path, text in changes.items():
@@ -94,7 +95,7 @@ class Astra101Test(unittest.TestCase):
         backup.mkdir()
         external = self.home / ".agents/skills/custom/SKILL.md"
         self.write(external, "before")
-        paths = astra101.backup_paths(ROOT, self.home)
+        paths = astra101.backup_paths(ROOT, self.home, True)
         claude_config_backup.save_astra(self.home, backup, paths)
         changes, _ = astra101.plan(ROOT, self.home, "~/.claude/", False)
         for path, text in changes.items():

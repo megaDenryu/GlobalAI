@@ -93,10 +93,11 @@ def main() -> int:
 
     check = generate(claude_dir, home, "--check")
     if check.returncode == 0:
+        print(check.stderr, end="", file=sys.stderr)
         print("生成物は最新。変更なし")
         return 0
 
-    astra_config = astra101.backup_paths(GLOBALAI, home) if codex_paired and codex.astra101 else None
+    astra_config = astra101.backup_paths(GLOBALAI, home, codex.astra101) if codex_paired else None
     backup = None if tracked else claude_config_backup.save(claude_dir, home, paths, codex_paired, astra_config)
     with (tempfile.TemporaryDirectory() if tracked and astra_config is not None else nullcontext(None)) as temp:
         # git stash では、設定フォルダの外に配布した astra-101 のファイルを戻せない。
@@ -109,6 +110,7 @@ def main() -> int:
             if temp is not None:
                 claude_config_backup.restore_astra(home, Path(temp))
             undo_failure(claude_dir, home, paths, backup, codex_paired, f"{written.stdout}{written.stderr}{after.stdout}")
+    print(after.stderr, end="", file=sys.stderr)
     revision = git(GLOBALAI, "rev-parse", "--short", "HEAD")
     if backup:
         print(f"GlobalAI {revision} から生成した。更新前の写し: {backup}(戻すときは --restore を付けて実行する)")

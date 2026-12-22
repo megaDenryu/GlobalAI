@@ -239,7 +239,7 @@ astra-101 = true
 
 `astra-101 = true` を上の設定に足し、対応する設定フォルダを生成する。既存の GlobalAI を使う PC では、先にこの設定を読める版まで GlobalAI を更新する。`tools/generate_agent_skills.py` と `tools/update_claude_config.py` の同じ経路で、`codex/astra-101/` から15個のスキルを `~/.agents/skills`、5個のエージェントを `~/.codex/agents`、3個のプロファイルを `~/.codex` に配布する。`~/.codex/AGENTS.md` の GlobalAI Codex と astra-101 の印で囲んだ部分も更新する。ほかの部分は保持する。`config.toml` は変更しない。
 
-上流から既に同じスキルなどを直接入れていた場合は、生成器が管理の印を付けて移行する。上流と異なる手書きファイルとの衝突は `--force` を指定した場合だけ上書きする。管理の印がある配布物は今後の GlobalAI の更新で作り直される。設定を `false` に戻すと astra-101 の配布を停止する。`AGENTS.override.md` がある場合、Codex が `AGENTS.md` を読む設定にする必要がある。
+上流から既に同じスキルなどを直接入れていた場合は、生成器が管理の印を付けて移行する。上流と異なる手書きの同名ファイルがあるときは、そのファイルだけを配らずに残し、毎回警告を出して、残りを生成する。`--force` を指定した場合だけ上書きする。管理の印がある配布物は今後の GlobalAI の更新で作り直される。設定を `false` に戻して生成すると、管理の印のある配布物と、`AGENTS.md` の GlobalAI Codex と astra-101 の印で囲んだ部分を取り除く。手書きのファイルと、印の外の文は残る。`globalai-codex.toml` 自体を消すと、配布物は取り除かれずに残るので、先に `false` で生成する。`AGENTS.override.md` がある場合、Codex が `AGENTS.md` を読む設定にする必要がある。
 
 更新が失敗した場合、更新前の astra-101 のファイルと `AGENTS.md` を戻す。生成先の Claude 設定フォルダが git 管理なら、書き戻し用の一時的な写しを取る。git 管理でない場合は従来の `globalai-backup/` に含め、`--restore` でも戻せる。
 

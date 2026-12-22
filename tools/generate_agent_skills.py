@@ -939,7 +939,12 @@ def main() -> int:
         stale = [output.path for output in all_files if output.path not in kept and output.path.exists() and is_owned(output)]
         stale += [path for path in find_orphans(claude_dir, skill_roots, opencode_agents_root, kept) if path not in stale]
         astra_enabled = pairing.is_paired(claude_dir) and pairing.astra101
-        astra_files, astra_stale = astra101.plan(global_root, home, display_prefix(home, claude_dir), args.force) if astra_enabled else ({}, set())
+        astra_files: dict[Path, str] = {}
+        astra_stale: set[Path] = set()
+        if astra_enabled:
+            astra_files, astra_stale = astra101.plan(global_root, home, display_prefix(home, claude_dir), args.force)
+        elif pairing.is_paired(claude_dir):
+            astra_files, astra_stale = astra101.withdrawal(home)
         if kept & astra_files.keys():
             raise ValueError("GlobalAI and astra-101 generate the same file")
         stale.extend(sorted(astra_stale))
@@ -978,7 +983,7 @@ def main() -> int:
                 print(
                     f"Up to date: {len(skills)} skill(s), {len(agents)} agent(s), {len(rules)} rule(s), {len(commands)} command(s); "
                     f"features off: {', '.join(sorted(off)) or 'none'}; Codex skills: {codex}; "
-                    f"astra-101: {'included' if astra_enabled else 'left untouched'}; opencode agents: {opencode}; Gemini skills: {gemini}"
+                    f"astra-101: {'included' if astra_enabled else 'not included'}; opencode agents: {opencode}; Gemini skills: {gemini}"
                 )
             return 1 if changes or stale else 0
 
