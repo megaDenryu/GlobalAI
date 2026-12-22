@@ -175,8 +175,9 @@
 | [大佐](rules/大佐.md) | `global` | `大佐` | 大佐の役で動くときに従う(サブエージェントの大佐と、メインセッションの大佐)。`agents/大佐.md` が本文を借りる。 |
 | [参謀部](rules/参謀部.md) | `global` | `参謀部` | 参謀長が大佐の任務の設計書を書くときに従う(兵士を起動しない任務で、大佐が設計書を自分で書くときも従う)。設計書に書くもの・書き方・参謀部の中の反論・大佐へ返すもの・参謀長の寿命を定める。 |
 | [計画の組み方](rules/計画の組み方.md) | `global` | `計画の組み方` | 作業の手順を組むときと、規約違反を見つけたときに従う。 |
+| [難問をAstraに任せるとき](rules/難問をAstraに任せるとき.md) | `global` | `難問をAstraに任せるとき` | gpt-6.3-astra の持続する推論に任せるよう頼まれたときと、解き方を誰も知らない難問に当たって勧めるかを考えるときに従う。援軍兵士との分け方・勧める条件・合否の測り方・起動の道・矯正を定める。 |
 | [DotsでAstraに委譲するとき](rules/DotsでAstraに委譲するとき.md) | `global` | `DotsでAstraに委譲するとき` | オーナーからDotsのネイティブGPT-6.3 Astra persistentへの委譲を明示的に頼まれたときにだけ従う。 |
-| [DotsのAstra兵士](rules/DotsのAstra兵士.md) | `global` | `DotsのAstra兵士` | Dotsから任務を渡されたAstraだけが従う。クラウドではGitHub上の正本を読む。 |
+| [DotsのAstra兵士](rules/DotsのAstra兵士.md) | `global` | `DotsのAstra兵士` | DotsかCodexから任務のPRを渡されたAstraだけが従う。クラウドではGitHub上の正本を読む。 |
 | [Dotsの任務配送](rules/Dotsの任務配送.md) | `global` | `Dotsの任務配送` | 指定されたリポジトリを巡回するDotsだけが従う。クラウドではGitHub上の正本を読む。 |
 | [Codexを使うとき](rules/Codexを使うとき.md) | `global`(目印 `codex`) | `Codexを使うとき` | Codexを使うときに従う。兵士と参謀長への使い方・援軍兵士の階級・援軍兵士を出す場面と数・規約を書く仕事を援軍兵士に任せないこと・モデルの交互・lunaによる観点出しと2人目の検査・大佐の条件を定める。 |
 | [agyを使うとき](rules/agyを使うとき.md) | `global`(目印 `agy`) | `agyを使うとき` | agyへ委譲するときに従う。単純・機械的な大量作業の委譲と、同時に動かしてよい agy の数を定める。 |
