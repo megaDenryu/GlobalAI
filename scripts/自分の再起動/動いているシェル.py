@@ -12,9 +12,13 @@
 - 中のプログラム: Windows の親子をたどる。Git Bash が起こした msys のプログラム(sleep など)は、間に入ったプロセスが先に終わり、Windows の
   親子が切れる(2026-12-23 に、`sleep` の親が居ないことを見た)。そのため、Git Bash の `ps` の親子(PID・PPID・WINPID)もたどり、両方を合わせる
 - 止めないもの: この部品を走らせているシェルと、その中のプログラム(再起動の入口自身)。見分けられなければ、何も止めずに理由を返す。
-  Claude Code から切り離して起こした常駐(議論の監視・再起動の見張り)は、親が終わっていてどのシェルの子孫でもないので、残る
-- 同じ番号の別のプロセスを止めないため、止める直前に一覧を取り直し、番号と始まりの時刻の組で比べる
-- 繰り返し: 止めた後に一覧を取り直し、自分のもののほかに残っていれば、`止め直す上限` 回まで止め直す
+  Claude Code から切り離して起こした常駐(議論の監視)は、親が終わっていてどのシェルの子孫でもないので、残る。再起動の見張りは、
+  この部品が走った後に起こされるので、止まらない(二重に走らせた入口は、席を取れずに、ここへ来る前に終わる)
+- 止め直し: 止めた後に一覧を取り直し、次のどれかが残っていれば、`止め直す上限` 回まで止め直す。(1) 自分のもののほかのシェル。(2) 止めたはずの
+  プログラム(番号と始まりの時刻の組で比べる)。(3) 止めたプログラムの子(一覧を取ってから止めるまでに生まれたもの。Windows は、終わった親の番号を子に残す)。
+  シェルの入口だけを見ると、入口が先に終わって中のプログラムが残ったことに気付けないためである
+- 限り: 止めるのは番号だけで指すので、一覧を取ってから止めるまでの短い間に番号が使い回されると、別のプロセスに当たりうる。Windows の外では始まりの時刻を読まず、
+  使い回しを見分けない。Windows の外で実際に止める動きは試していない
 """
 import json
 import os
@@ -55,6 +59,7 @@ class 動いているシェル:
 
 @dataclass(frozen=True)
 class 調べた結果:
+    プロセスList: list[動いているプロセス]
     シェルList: list[動いているシェル]
     止めない子List: list[動いているプロセス]
 
@@ -68,7 +73,7 @@ class 全部止まった:
 @dataclass(frozen=True)
 class 止まらなかった:
     理由: str
-    残ったシェルList: list[動いているシェル]
+    残ったものの表記List: list[str]
 
 
 def calc命令の見出し(コマンド: str) -> str:
@@ -168,7 +173,7 @@ def calc調べた結果(claudeの番号: int, 自分の番号: int, プロセス
             中List = calc中のプログラムList(入口, プロセスMap, 子Map)
             シェルList.append(動いているシェル(入口=入口, 中のプログラムList=中List, 自分のものか=自分の番号 in {入口.pid, *(中.pid for 中 in 中List)}))
     シェルの番号set = {シェル.入口.pid for シェル in シェルList}
-    return 調べた結果(シェルList=シェルList, 止めない子List=[子 for 子 in 直接の子List if 子.pid not in シェルの番号set])
+    return 調べた結果(プロセスList=プロセスList, シェルList=シェルList, 止めない子List=[子 for 子 in 直接の子List if 子.pid not in シェルの番号set])
 
 
 def 調べる(claudeの番号: int) -> 調べた結果 | 問い合わせられなかった:
@@ -193,22 +198,33 @@ def 終わらせる(プロセスList: list[動いているプロセス]) -> None
         return  # 止まらなかったことは、呼ぶ側が一覧で見つける。
 
 
+def calc止めた後に残ったものList(今のプロセスList: list[動いているプロセス], 止めたList: list[動いているプロセス]) -> list[動いているプロセス]:
+    止めた組set = {(プロセス.pid, プロセス.始まり) for プロセス in 止めたList}
+    止めた始まりMap = {プロセス.pid: プロセス.始まり for プロセス in 止めたList}
+    return [プロセス for プロセス in 今のプロセスList if (プロセス.pid, プロセス.始まり) in 止めた組set
+            or (プロセス.親 in 止めた始まりMap and プロセス.始まり >= 止めた始まりMap[プロセス.親])]
+
+
 def 自分のほかのシェルを全部止める(claudeの番号: int) -> 全部止まった | 止まらなかった:
-    止めたMap: dict[tuple[int, int], 動いているシェル] = {}
-    残りのプログラムList: list[動いているプロセス] = []
+    止めたシェルMap: dict[tuple[int, int], 動いているシェル] = {}
+    止めたプログラムMap: dict[tuple[int, int], 動いているプロセス] = {}
     for 回 in range(止め直す上限 + 1):
         結果 = 調べる(claudeの番号)
         if isinstance(結果, 問い合わせられなかった):
-            return 止まらなかった(理由=結果.理由, 残ったシェルList=[])
+            return 止まらなかった(理由=結果.理由, 残ったものの表記List=[])
         if not any(シェル.自分のものか for シェル in 結果.シェルList):
-            return 止まらなかった(理由="この道具を走らせているシェルを見分けられなかったので、何も止めなかった", 残ったシェルList=結果.シェルList)
-        止めるList = [シェル for シェル in 結果.シェルList if not シェル.自分のものか]
-        if not 止めるList:
-            return 全部止まった(止めたシェルList=list(止めたMap.values()), 止めない子List=結果.止めない子List)
+            return 止まらなかった(理由="この道具を走らせているシェルを見分けられなかった", 残ったものの表記List=[シェル.表記() for シェル in 結果.シェルList])
+        止めるシェルList = [シェル for シェル in 結果.シェルList if not シェル.自分のものか]
+        残ったList = calc止めた後に残ったものList(結果.プロセスList, list(止めたプログラムMap.values()))
+        if not 止めるシェルList and not 残ったList:
+            return 全部止まった(止めたシェルList=list(止めたシェルMap.values()), 止めない子List=結果.止めない子List)
         if 回 == 止め直す上限:
-            return 止まらなかった(理由=f"{止め直す上限}回止めても、動いているシェルが残った", 残ったシェルList=止めるList)
-        for シェル in 止めるList:
-            止めたMap.setdefault((シェル.入口.pid, シェル.入口.始まり), シェル)
-        終わらせる([プロセス for シェル in 止めるList for プロセス in (シェル.入口, *シェル.中のプログラムList)])
+            return 止まらなかった(理由=f"{止め直す上限}回止めても残った", 残ったものの表記List=[
+                *(シェル.表記() for シェル in 止めるシェルList), *(f"{プロセス.名前}({プロセス.pid})" for プロセス in 残ったList)])
+        for シェル in 止めるシェルList:
+            止めたシェルMap.setdefault((シェル.入口.pid, シェル.入口.始まり), シェル)
+        止めるList = [*残ったList, *(プロセス for シェル in 止めるシェルList for プロセス in (シェル.入口, *シェル.中のプログラムList))]
+        止めたプログラムMap.update({(プロセス.pid, プロセス.始まり): プロセス for プロセス in 止めるList})
+        終わらせる(止めるList)
         time.sleep(止めた後の待ち秒)
     raise AssertionError("止め直す回の範囲を出た")
