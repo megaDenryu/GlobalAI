@@ -39,6 +39,22 @@
 3. **複雑さが1の仕事を、0.5 から 1.4 までの10段階に分け、0.8 以上のコードは Sonnet 5.6 の medium の兵士に書かせる。形の計算・物理・描画の式を変える仕事は、2以上に数える。** 難しい段階で足りた設定は、それより易しい段階でも足りる。そのため、確かめるのは境目だけでよい。Sonnet の medium は 1.3 と 1.4 で、Haiku の high は 0.7 で確かめる。 費用は、単価が Opus 5.6 の半分で、xhigh にしない分がさらに約1.9分の1なので、Opus 5.6 の xhigh の約4分の1になる見込みである。Blitzdrache0 で済んだ複雑さ1の候補24件のうち、兵士の記録が残っているのは16件である。11件は、Sonnet 5.6 の medium の兵士が書いた(ほかの候補と合わせて8組。1組 $2.2〜$7.1)。8組の全部に、検収で中くらい以上の指摘が1〜4件出た(重い指摘は2組に1件ずつ)。1件だけは、直しを high の兵士に渡した。残りの5件のうち、2件は Sonnet 5.6 の high、3件は面取りの形の計算か、それと組にした仕事で、Opus 5.6 の兵士が書いた。面取りの1件(20261223-f0fd)は、候補に直し方の式まで書いてあったので複雑さが1だったが、その式は、今きれいな形を裏返す誤った式だった。式を除くと決めたのは、このためである。組にした候補の複雑さは1だけではないので、複雑さ1だけの成績は分からない
 4. **名前の付け替えだけの差分は、Sonnet 5.6 の medium に見せる。** 名前の付け替えで残る問題は、古い名前の書き残しと、付け替えで事実でなくなった説明であり、文書の中の誤りを探す仕事に近い。Anthropic の発表に載った、外の会社が540ページの文書に誤りを仕込んで探させた試験では、Sonnet 5.6 は 94%、Sonnet 5.5 は 65% を見つけた(Opus 5.6 の値と effort は書かれていない)。出力の速さは、Sonnet 5.6 が毎秒167トークン、Opus 5.6 が毎秒123トークンで、単価は Sonnet 5.6 が半分である。Haiku 5.5 には、比べられる計測が見つからなかった
 
+### Sonnet 5.6 の medium・high・xhigh の違い
+
+| 計測 | medium | high | xhigh |
+|---|---|---|---|
+| いろいろな難しい問題を解く試験の点(Artificial Analysis の指数) | 49 | 54 | 57 |
+| 同じ試験の、1問あたりの費用 | $0.73 | $1.40 | $2.80 |
+| 同じ試験の、1問あたりの時間 | 3.4分 | 5.8分 | 10.2分 |
+| 難しいプログラミングの試験の点(FrontierCode 2.0。Artificial Analysis が走らせた値) | 48.2 | 52.4 | 51.1 |
+| 道具を何度も使う仕事に、1回で成功した割合(Zapier) | 52.0% | 57.2% | 58.6% |
+| コードの中の問題を、レビューで見つけた割合(CodeRabbit) | 70.3% | 70.3% | 71.6% |
+
+- **medium から high に上げると、難しい仕事の点は約5上がり、費用は約1.9倍になる。** 難しい仕事では high を使う理由になる
+- **high から xhigh に上げると、費用はさらに2倍になるのに、プログラミングの点は上がらない。** 兵士に xhigh を使わない理由になる
+- **レビューでは、medium・high・xhigh の差がほとんど無い。** レビュー員を medium にする理由になる
+- **易しい仕事(複雑さ1)での差は、どの計測にも無い。** 上の試験は、どれも難しい問題を集めたものである。Blitzdrache0 の実績の記録では、難易度が「中」の仕事を、medium と high の兵士が37件ずつ書いた。1件の費用の平均は medium が $3.85、high が $5.68 で、中くらい以上の指摘は medium が1件あたり1.43、high が1.68だった。難しそうな仕事を選んで high に渡していたので、high のほうが悪いとは言えない。そのため、複雑さ 1.3 と 1.4 の仕事を medium と high の両方に書かせて確かめる
+
 文書の仕事では、5.6 が 5.5 より点を下げた計測がある。資料を読んで成果物を作る仕事の GDPval-AA は、Opus が 1866 から 1766、Sonnet が 1838 から 1801 に下がった。AA-Briefcase は、Opus が 1789 から 1758、Sonnet が 1804 から 1733 に下がった。PDF を読んで答える GDP.pdf は、Opus が 39% から 42% に上がり、Sonnet が 44% から 39% に下がった。どれも、文書を読んで作るか答える仕事の点であり、誤りを探す仕事の点ではない。日本語の文章の計測は、見つからなかった。
 
 外れていたと分かるのは、マージの後に見つかった問題か、検収で弾かれた回数が、実績の記録で増えたときである。そのときは、その役だけを測って決め直す。
@@ -48,6 +64,7 @@
 - [FrontierCode 2.0](https://cognition.com/blog/frontier-code-2.0): 難しいプログラミングの試験。Opus 5.6 の点と1問あたりの費用は、medium 56.0・$1.35、high 55.7・$1.82、xhigh 57.6・$3.12、max 56.0・$12.68。Sonnet 5.6 は、low 42・$0.48、medium 47・$0.59、xhigh 52.1・$1.61(Sonnet 5.6 の点と費用は、Anthropic の図から読み取った値である)。Artificial Analysis が自分で走らせて測った Sonnet 5.6 の点は、low 44.6、medium 48.2、high 52.4、xhigh 51.1、max 48.9
 - [Zapier の計測](https://zapier.com/benchmarks/claude-opus5_6-report): 道具を何度も使う仕事を100件、5回ずつさせた計測。Opus 5.6 が成功した割合と1回あたりの費用は、medium 63.4%・$0.91、xhigh 67.4%・$1.12、max 76.8%・$1.95
 - [CodeRabbit の計測](https://www.coderabbit.ai/blog/claude-opus-sonnet-5-6-code-review): コードのレビューをさせた計測。Opus 5.6 が問題を見つけた割合は、low 73.0%、medium 73.8%、high 75.5%、xhigh 74.3%。Sonnet 5.6 が問題を見つけた割合は、low・medium・high がどれも 70.3%、xhigh が 71.6%。見つけたと言った問題のうち本当に問題だった割合は、low 41.9%、high 38.5%、xhigh 34.5%
+- Sonnet 5.6 の effort ごとの計測: [Artificial Analysis のページ](https://artificialanalysis.ai/models/claude-sonnet-5-6)(指数と時間)、[Fello AI の記事](https://felloai.com/claude-sonnet-5-6/)(1問あたりの費用。Artificial Analysis の値を引いたもの)、[Zapier の計測](https://zapier.com/benchmarks/claude-sonnet5_6-report)
 - 文書の仕事の計測: [Anthropic の発表](https://www.anthropic.com/news/claude-opus-5-6)(540ページの文書の試験)、[Artificial Analysis の記事](https://artificialanalysis.ai/articles/claude-opus-5-6-and-sonnet-5-6)(GDP.pdf と AA-Briefcase)、[XenoSpectrum の記事](https://xenospectrum.com/en/claude-opus-56-cost-benchmark-comparison/)(GDPval-AA)。出力の速さは [OrcaRouter の記事](https://www.orcarouter.ai/blog/claude-opus-5-6-vs-claude-opus-5-5)
 - [公式の説明書](https://platform.claude.com/docs/en/build-with-claude/effort): Opus 5.6 は medium から使い始め、点の伸びが費用に見合うときだけ上げるよう勧めている
 
