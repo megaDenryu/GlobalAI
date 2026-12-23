@@ -29,9 +29,13 @@ from pathlib import Path
 
 from claudeのプロセス import 問い合わせられなかった, 問い合わせの上限秒
 
-# Bash の道具は、設定フォルダの shell-snapshots の写しを source してから命令を走らせる。PowerShell の道具は、命令をこの名前の変数に入れて渡す。
-# どちらも公式の説明には無く、2026-12-23 に見たものである。変わると、シェルが「止めなかった子」の側に出るので、入口の出力で気付く
-道具のシェルの印List = ("shell-snapshots", "__claudeCodeScript")
+# Bash の道具がシェルを起こす形は2つある。1つは、設定フォルダの shell-snapshots のファイルを source する命令を、コマンドラインで渡す形である。
+# もう1つは、命令を標準入力で渡す形であり、コマンドラインには、標準入力から命令を読む決まった文だけがある。同じバージョン(2.1.356)の Claude Code が、
+# どちらの形でも起こす。PowerShell の道具は、命令を __claudeCodeScript という名前の変数に入れて渡す。
+# どれも公式の説明には無く、2026-12-23 に見たものである。変わると、シェルが「止めなかった子」の側に出るか、この道具を走らせているシェルを
+# 見分けられずに止まるので、入口の出力で気付く
+標準入力で命令を渡すシェルの印 = "__CLAUDE_MARK_PATH"
+道具のシェルの印List = ("shell-snapshots", 標準入力で命令を渡すシェルの印, "__claudeCodeScript")
 止め直す上限 = 5
 止めた後の待ち秒 = 1.0
 見せるコマンドの長さ = 160
@@ -54,7 +58,8 @@ class 動いているシェル:
     自分のものか: bool
 
     def 表記(self) -> str:
-        return f"{self.入口.名前}({self.入口.pid}) 中のプログラム {len(self.中のプログラムList)}個: {calc命令の見出し(self.入口.コマンド)}"
+        中の名前 = "・".join(sorted({中.名前 for 中 in self.中のプログラムList})) or "なし"
+        return f"{self.入口.名前}({self.入口.pid}) 中のプログラム {len(self.中のプログラムList)}個({中の名前}): {calc命令の見出し(self.入口.コマンド)}"
 
 
 @dataclass(frozen=True)
@@ -78,6 +83,8 @@ class 止まらなかった:
 
 def calc命令の見出し(コマンド: str) -> str:
     """Bash の道具のコマンドは、前置きの後の `eval '<命令>'` に、走らせた命令がある。見つからなければ末尾を出す"""
+    if 標準入力で命令を渡すシェルの印 in コマンド:
+        return "(命令は標準入力で渡されたので、コマンドラインからは分からない)"
     _, 印, 後ろ = コマンド.partition("eval ")
     中身 = 後ろ if 印 else コマンド[-見せるコマンドの長さ:]
     return " ".join(中身.split())[:見せるコマンドの長さ]
@@ -213,7 +220,9 @@ def 自分のほかのシェルを全部止める(claudeの番号: int) -> 全�
         if isinstance(結果, 問い合わせられなかった):
             return 止まらなかった(理由=結果.理由, 残ったものの表記List=[])
         if not any(シェル.自分のものか for シェル in 結果.シェルList):
-            return 止まらなかった(理由="この道具を走らせているシェルを見分けられなかった", 残ったものの表記List=[シェル.表記() for シェル in 結果.シェルList])
+            return 止まらなかった(理由="この道具を走らせているシェルを見分けられなかった(Claude Code がシェルを起こす形が変わったなら、道具のシェルの印List を直す)",
+                          残ったものの表記List=[*(シェル.表記() for シェル in 結果.シェルList), *(
+                              f"印の無い子 {子.名前}({子.pid}): {子.コマンド[:見せるコマンドの長さ]}" for 子 in 結果.止めない子List)])
         止めるシェルList = [シェル for シェル in 結果.シェルList if not シェル.自分のものか]
         残ったList = calc止めた後に残ったものList(結果.プロセスList, list(止めたプログラムMap.values()))
         if not 止めるシェルList and not 残ったList:
