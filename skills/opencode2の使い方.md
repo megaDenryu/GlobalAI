@@ -45,11 +45,11 @@ opencode2 auth login anthropic --method key
 
 ## モデルを選ぶ
 
-- 一覧は `opencode2 models` である。形式は `provider/model` で、変種を付けるなら `provider/model#variant` である。Anthropic は `anthropic/claude-opus-5-5`、`anthropic/claude-sonnet-5-5`、`anthropic/claude-haiku-5-5` などが並ぶ(確認済み)。`-fast` の付く名前もある。
+- 一覧は `opencode2 models` である。形式は `provider/model` で、変種を付けるなら `provider/model#variant` である。Anthropic は `anthropic/claude-opus-5-6`、`anthropic/claude-sonnet-5-6`、`anthropic/claude-haiku-5-5` などが並ぶ(確認済み)。`-fast` の付く名前もある。
 - 1回ごとの指定は `-m` である。既定のモデルは設定ファイルの `model` で決める(資料)。
 - opencode2 で Claude のモデルを選ぶときは、Claude の兵士と同じ選び方にする。決め方の本文は、規約 `チームの決まり` の「モデルの選び方」にある。要点は次のとおりである。
   - 命令に判断が残らない単位は、Haiku 5.5 にする。何をどこへどう書くかを命令が決め切った仕事である。疎通の確認も、これに当たる。
-  - 判断が残る単位は、仕事の分野で選ぶ。よくあるプログラミング(ふつうの画面・典型的なバックエンド・定型の道具)は Sonnet 5.5 にし、書く人の少ない難しいプログラミング(ゲームエンジン・描画・物理・3D の道具など)は Opus 5.5 にする。
+  - 判断が残る単位は、仕事の分野で選ぶ。よくあるプログラミング(ふつうの画面・典型的なバックエンド・定型の道具)は Sonnet 5.6 にし、書く人の少ない難しいプログラミング(ゲームエンジン・描画・物理・3D の道具など)は Opus 5.6 にする。
   - effort は、選んだモデルの中でその仕事が難しい側かで選ぶ。既定は medium で、見たことの少ない形の仕事・考慮が多い仕事・原因を調べる仕事は high にする。xhigh と max は使わない。命令に解釈の余地があるときは、effort を上げずに、命令を詰める。
   - モデルと effort は、呼ぶ者が、仕事を規約の例と比べて決める。オーナーには聞かない。
   - opencode2 での effort は、モデルの変種(variant)として、`-m provider/model#variant` で渡す(確認済み)。Claude のモデルの変種は `low`・`medium`・`high`・`xhigh`・`max` で、Claude Code の effort の値と同じである。変種の一覧は、モデルのカタログ `~/.cache/opencode/models.json` の `reasoning_options` にある(`opencode2 models` の出力には出ない)。無い変種を渡すと、モデルを呼ぶ前に `Variant unavailable` で失敗する(確認済み)。
@@ -61,13 +61,13 @@ opencode2 auth login anthropic --method key
 最初の呼び出し(セッションができる):
 
 ```bash
-cd <作業するフォルダ> && opencode2 run -m anthropic/claude-sonnet-5-5 --format json --title "<題>" "<依頼>"
+cd <作業するフォルダ> && opencode2 run -m anthropic/claude-sonnet-5-6 --format json --title "<題>" "<依頼>"
 ```
 
 出力の各行にある `sessionID`(`ses_...`)を控える。再質問は、同じ ID を `-s` で指定する(確認済み。前の質問と自分の答えを覚えていた):
 
 ```bash
-cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claude-sonnet-5-5 --format json "<再質問>"
+cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claude-sonnet-5-6 --format json "<再質問>"
 ```
 
 - セッションは作業フォルダ(プロジェクト)ごとに持つ。再質問は、最初と同じフォルダから呼ぶ。`opencode2 session list` で、そのフォルダのセッションを新しい順に見られる。
@@ -106,12 +106,12 @@ cd <同じ作業フォルダ> && opencode2 run -s <sessionID> -m anthropic/claud
 
 - 出ている役は `兵士` と `兵士Haiku` である(正本の `<opencode />`)。生成された定義は、`~/.config/opencode/agents` に置かれ、`opencode2 debug agents` に出る。
 - 生成は、PC ごとに、`~/.config/opencode/globalai-opencode.toml` に組になる設定フォルダ(`claude-dir = "~/.claude"` など)を書き、その設定フォルダ向けに生成器(`tools/update_claude_config.py`)を走らせる(README の「opencodeのエージェントと組になる設定フォルダ」)。生成されていないときは、`--agent` の名前が見つからない。
-- モデルは、`兵士Haiku` が定義で `anthropic/claude-haiku-5-5#medium` に決まっている。`兵士` は決まっていないので、`-m` で渡す。effort は、`-m anthropic/claude-sonnet-5-5#medium` のように変種で渡す。選び方は「モデルを選ぶ」の節のとおりである。モデルを持つ `兵士Haiku` に `-m` を付けたとき、どちらが使われるかは、確認していない。
+- モデルは、`兵士Haiku` が定義で `anthropic/claude-haiku-5-5#medium` に決まっている。`兵士` は決まっていないので、`-m` で渡す。effort は、`-m anthropic/claude-sonnet-5-6#medium` のように変種で渡す。選び方は「モデルを選ぶ」の節のとおりである。モデルを持つ `兵士Haiku` に `-m` を付けたとき、どちらが使われるかは、確認していない。
 - 呼び方は、対話実行と同じである(確認済み)。続きの呼び出しにも、最初と同じ `--agent` を付ける(`兵士Haiku` で続けて聞けた)。`兵士` の続きに `-m` を付けなくてよいかは、確認していない。
 
   ```bash
-  cd <作業するフォルダ> && opencode2 run --agent 兵士 -m anthropic/claude-sonnet-5-5#medium --format json --title "<題>" "<依頼>"
-  cd <同じ作業フォルダ> && opencode2 run -s <sessionID> --agent 兵士 -m anthropic/claude-sonnet-5-5#medium --format json "<続きの言葉>"
+  cd <作業するフォルダ> && opencode2 run --agent 兵士 -m anthropic/claude-sonnet-5-6#medium --format json --title "<題>" "<依頼>"
+  cd <同じ作業フォルダ> && opencode2 run -s <sessionID> --agent 兵士 -m anthropic/claude-sonnet-5-6#medium --format json "<続きの言葉>"
   ```
 
 - 権限は、定義が決める。`兵士Haiku` は、道具が `read`・`edit`(`write` を含む)・`glob`・`grep`・`shell`・`skill` に絞られ、MCP の道具は出ない(確認済み)。ただし、道具の一覧に `opencode_worktree_remove` が出た。拒否が呼び出しに効くかは、確認していない。`兵士` は絞らず、`build` と同じく全操作を許す。
