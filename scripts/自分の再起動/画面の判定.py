@@ -7,7 +7,9 @@
   「再起動係がさばいた」として段階と画面の種類が出るので、気付く
   - 入力待ち: 罫線(`─` だけの行)・`❯` で始まる行・罫線の3行の後に、状態の行が続く
   - サブエージェントを待っている: 入力待ちのうち、入力欄の下に動いているサブエージェントの行(`◯ ` で始まる)があるか、
-    `Waiting for <数> background agent` の行がある。メインの応答は終わっているが、区切りではない
+    `Waiting for <数> background agent` の行がある。メインの応答は終わっているが、区切りではない。
+    `Waiting for …` の行は、その応答が終わったときの印の行なので、画面を流れて上に残る。後ろに新しい発言(`● `)か新しい応答の終わりの印(`✻ `)が
+    あれば、前の応答のものであり、数えない(2026-12-23 に、サブエージェントが終わった後の再起動が、2分前の応答の行のために打ち切られた)
   - 応答の途中: 入力欄の下の状態の行に `esc to interrupt` が出る
   - 終わる前の確認: バックグラウンドの作業が動いているときに `/exit` を送ると、`Background work is running`・
     `The following will stop when you exit:` の後に、止まる作業が1行に1つずつ書かれ(シェルは `shell · <説明>`)、
@@ -101,12 +103,19 @@ def 入力欄より下の行(行List: list[str]) -> list[str]:
     return 行List[-入力欄の下の行の上限:]
 
 
+def サブエージェントを待って終わった応答が最後か(行List: list[str]) -> bool:
+    位置List = [位置 for 位置, 行 in enumerate(行List) if "Waiting for" in 行 and "background agent" in 行]
+    if not 位置List:
+        return False
+    return not any(行.lstrip().startswith(("● ", "✻ ")) for 行 in 行List[位置List[-1] + 1:])
+
+
 def 動いている表示の画面(下: list[str], 行List: list[str]) -> 画面Kind | None:
     """入力欄より下の行 `下` に、応答の途中の表示(`esc to interrupt`)かサブエージェントを待っている表示があれば、その画面の種類。
     `Waiting for … background agent` は 行List の中から探す(入力欄の下でなく、入力欄の上に出ることがあるため)"""
     if any("esc to interrupt" in 行 for 行 in 下):
         return 画面Kind.応答の途中
-    if any(行.lstrip().startswith("◯ ") for 行 in 下) or any("Waiting for" in 行 and "background agent" in 行 for 行 in 行List):
+    if any(行.lstrip().startswith("◯ ") for 行 in 下) or サブエージェントを待って終わった応答が最後か(行List):
         return 画面Kind.サブエージェントを待っている
     return None
 
