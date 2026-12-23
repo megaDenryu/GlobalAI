@@ -50,7 +50,7 @@ opencode2 auth login anthropic --method key
 - opencode2 で Claude のモデルを選ぶときは、Claude の兵士と同じ選び方にする。決め方の本文は、規約 `チームの決まり` の「モデルの選び方」にある。要点は次のとおりである。
   - 命令に判断が残らない単位は、Haiku 5.5 にする。何をどこへどう書くかを命令が決め切った仕事である。疎通の確認も、これに当たる。
   - 判断が残る単位は、仕事の分野で選ぶ。よくあるプログラミング(ふつうの画面・典型的なバックエンド・定型の道具)は Sonnet 5.6 にし、書く人の少ない難しいプログラミング(ゲームエンジン・描画・物理・3D の道具など)は Opus 5.6 にする。
-  - effort は、選んだモデルの中でその仕事が難しい側かで選ぶ。既定は medium で、見たことの少ない形の仕事・考慮が多い仕事・原因を調べる仕事は high にする。xhigh と max は使わない。命令に解釈の余地があるときは、effort を上げずに、命令を詰める。
+  - effort は、同じ節の表で選ぶ。Opus 5.6 でコードを書くか直す仕事は xhigh、原因がまだ分からない不具合の調べとコードを書かない仕事は medium にする。Sonnet と Haiku は、既定が medium で、見たことの少ない形の仕事・考慮が多い仕事・原因を調べる仕事は high にする。命令に解釈の余地があるときは、effort を上げずに、命令を詰める。
   - モデルと effort は、呼ぶ者が、仕事を規約の例と比べて決める。オーナーには聞かない。
   - opencode2 での effort は、モデルの変種(variant)として、`-m provider/model#variant` で渡す(確認済み)。Claude のモデルの変種は `low`・`medium`・`high`・`xhigh`・`max` で、Claude Code の effort の値と同じである。変種の一覧は、モデルのカタログ `~/.cache/opencode/models.json` の `reasoning_options` にある(`opencode2 models` の出力には出ない)。無い変種を渡すと、モデルを呼ぶ前に `Variant unavailable` で失敗する(確認済み)。
 
