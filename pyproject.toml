@@ -11,5 +11,5 @@ warn_redundant_casts = true
 
 [[tool.mypy.overrides]]
 # 型の情報を配っていない外のライブラリ
-module = ["janome.*"]
+module = ["janome.*", "PIL.*"]
 ignore_missing_imports = true
