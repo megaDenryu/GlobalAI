@@ -4,6 +4,7 @@
 - 目的: 体に「このフォルダーを読み、関連するファイルをたどれ」と頼めるまとまりを作る。部品の本体(`X.rs`)と中身(`X/`)を別の体に分けない
 - 決め方: クレートなどの領域を、丸ごと1つの区画にする。`分ける数` 以上のファイルがあるフォルダーは、サブフォルダーごとの区画に分ける。
   直下のファイルと小さいサブフォルダーは、親の区画に残す(オーナーが決めた。GlobalAI issue #317)
+  親に残ったものが `分ける数` 以上あるときは、部品(`X.rs` と `X/`)を割らずに、`分ける数` に届かない組へ分ける
 - 関連するファイルをどこまで読むかは、体が決める
 """
 import fnmatch
@@ -12,7 +13,7 @@ from pathlib import Path, PurePosixPath
 
 from 健康診断.git操作 import git
 
-分ける数 = 300  # オーナーが決めた。これ以上あるフォルダーは、サブフォルダーごとに渡す
+分ける数 = 100  # オーナーが決めた。これ以上あるフォルダーは、サブフォルダーごとに渡す(235ファイルで約86万トークンを使った)
 独り立ちする数 = 15  # これより小さいサブフォルダーは、親の直下のファイルと一緒に渡す
 
 
@@ -52,17 +53,21 @@ def フォルダーを分ける(フォルダー: str, パスlist: list[str]) -> 
         先頭 = パス[len(頭) :].split("/")[0]
         子ごと.setdefault(PurePosixPath(先頭).stem if パス == 頭 + 先頭 else 先頭, []).append(パス)
     分けた: list[tuple[str, list[str]]] = []
-    残り: list[str] = []
+    残りの組list: list[list[str]] = [[]]
     for 子, 中 in 子ごと.items():
         本体 = [パス for パス in 中 if "/" not in パス[len(頭) :]]
         中身 = [パス for パス in 中 if "/" in パス[len(頭) :]]
         if len(中身) < 独り立ちする数:
-            残り += 中
+            if 残りの組list[-1] and len(残りの組list[-1]) + len(中) >= 分ける数:
+                残りの組list.append([])
+            残りの組list[-1] += 中
             continue
         子の区画 = フォルダーを分ける(f"{頭}{子}", 中身)
         親の位置 = next((位置 for 位置, (名前, _) in enumerate(子の区画) if 名前 == f"{頭}{子}"), 0)
         分けた += [(名前, (本体 if 位置 == 親の位置 else []) + ファイル) for 位置, (名前, ファイル) in enumerate(子の区画)]
-    return 分けた + ([(フォルダー, 残り)] if 残り else [])
+    if len(残りの組list) == 1:
+        return 分けた + ([(フォルダー, 残りの組list[0])] if 残りの組list[0] else [])
+    return 分けた + [(f"{フォルダー} の直下 {番号}/{len(残りの組list)}", 組) for 番号, 組 in enumerate(残りの組list, 1)]
 
 
 def 区画に分ける(パスlist: list[str], 変更: dict[str, int]) -> list[区画]:
