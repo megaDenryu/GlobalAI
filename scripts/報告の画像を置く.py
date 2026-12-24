@@ -8,10 +8,11 @@
 - 消えない理由: 先頭のコミットを1回だけ読み、そのコミットを、木の元と親の両方に使う。force を付けずに push するので、間に先頭が進んでいれば GitHub に断られ、
   新しい先頭を読んで組み直す。push の前に、足したファイルのほかに差が無いことを調べる
 - 引数: `<ファイル>...` `--フォルダー <ブランチの中のフォルダー>` `[--リポジトリ <クローンか作業ツリー。既定は今のフォルダー>]` `[--ブランチ <名前。既定は report-images>]`。
-  URL に入るので、フォルダーとファイルの名前は英数字と `.` `_` `-` だけにする(フォルダーは `/` も使える)
+  既定のブランチ(main など)は断る。main の履歴に画像を残さないためである。URL に入るので、フォルダーとファイルの名前は英数字と `.` `_` `-` だけにする(フォルダーは `/` も使える)
 - 出力: 置いたファイルごとに、標準出力へ `https://raw.githubusercontent.com/<owner>/<repo>/<ブランチ>/<フォルダー>/<名前>` を1行。
   同じ場所に同じ中身があれば、足さずに URL だけを出す。公開のリポジトリでは、置いた画像をだれでも見られる。非公開のリポジトリでは、この URL の画像は GitHub の本文に出ないことがある
-- 終了コード: 0 は全部置けた(か、もう同じ物がある)。2 は引数の誤り・ブランチが無い・同じ場所に違う中身がある。4 は git の失敗か、先頭が進み続けて組み直しの上限に達した。0 のほかでは、ブランチは変わっていない
+- 終了コード: 0 は全部置けた(か、もう同じ物がある)。2 は引数の誤り・ブランチが無い・既定のブランチを指した・同じ場所に違う中身がある。4 は git の失敗か、先頭が進み続けて組み直しの上限に達した。
+  2 のとき、ブランチは変わっていない。4 のときは、GitHub が受け取った後に通信が切れたことがありうる。同じコマンドをもう一度走らせてよい(もう入っていれば、URL だけが出る)
 - 作業ツリーと索引は変えない。索引は一時フォルダーに作り、終わるときに消す
 - 任せ方: 決まった手順なのでプログラムだけでする。画像に個人の情報が写っていないかは、呼ぶ者が開いて見る
 - 良いの物差し: ほかのセッションの画像かブランチが消えた回が0であること。起きた回は、気付いたセッションがリポジトリの「うまく働かなかったことの記録」に書く。画像専用のブランチの履歴でも追える
@@ -57,6 +58,14 @@ def git(リポジトリ: Path, *引数: str, 索引: Path | None = None) -> str:
     return 結果.stdout.strip()
 
 
+def 既定のブランチを断る(リポジトリ: Path, ブランチ: str) -> None:
+    当たり = re.search(r"^ref: refs/heads/(\S+)\s+HEAD$", git(リポジトリ, "ls-remote", "--symref", "origin", "HEAD"), re.MULTILINE)
+    if 当たり is None:
+        raise gitの失敗Error("origin の既定のブランチを読めない")
+    if ブランチ in (当たり.group(1), "main", "master"):
+        raise 引数の誤りError(f"{ブランチ} には画像を置かない。画像専用のブランチを指す")
+
+
 def read先頭(リポジトリ: Path, ブランチ: str) -> str:
     行 = git(リポジトリ, "ls-remote", "origin", f"refs/heads/{ブランチ}")
     if not 行:
@@ -95,7 +104,7 @@ def 足したコミットを作る(リポジトリ: Path, 先頭: str, 置くlis
     足す先: set[str] = set()
     for 一つ in 置くlist:
         中身 = git(リポジトリ, "hash-object", "-w", "--no-filters", str(一つ.元.resolve()))
-        今 = git(リポジトリ, "ls-tree", 先頭, "--", 一つ.先).split()
+        今 = git(リポジトリ, "ls-tree", "--full-tree", 先頭, "--", 一つ.先).split()
         if 今 and 今[2] == 中身:
             continue
         if 今:
@@ -113,6 +122,7 @@ def 足したコミットを作る(リポジトリ: Path, 先頭: str, 置くlis
 
 
 def 置く(リポジトリ: Path, ブランチ: str, 置くlist: list[置くファイル]) -> None:
+    最後の失敗 = ""
     with tempfile.TemporaryDirectory() as 一時:
         for 回 in range(組み直しの上限):
             コミット = 足したコミットを作る(リポジトリ, read先頭(リポジトリ, ブランチ), 置くlist, Path(一時) / f"index{回}")
@@ -122,9 +132,12 @@ def 置く(リポジトリ: Path, ブランチ: str, 置くlist: list[置くフ�
                 git(リポジトリ, "push", "-q", "origin", f"{コミット}:refs/heads/{ブランチ}")
                 return
             except gitの失敗Error as 失敗:
-                if not re.search(r"rejected|fetch first|non-fast-forward|cannot lock ref", str(失敗)):
+                if "[remote rejected]" in str(失敗) and "cannot lock ref" not in str(失敗):
                     raise
-    raise gitの失敗Error(f"{組み直しの上限}回組み直しても、ブランチの先頭がその間に進んだ")
+                if not re.search(r"\[rejected\]|fetch first|non-fast-forward|cannot lock ref", str(失敗)):
+                    raise
+                最後の失敗 = str(失敗)
+    raise gitの失敗Error(f"{組み直しの上限}回組み直しても、ブランチの先頭がその間に進んだ。最後の失敗: {最後の失敗}")
 
 
 def main() -> int:
@@ -137,6 +150,7 @@ def main() -> int:
     try:
         置くlist = from引数(引数.ファイル, 引数.フォルダー)
         名前 = readリポジトリの名前(引数.リポジトリ)
+        既定のブランチを断る(引数.リポジトリ, 引数.ブランチ)
         置く(引数.リポジトリ, 引数.ブランチ, 置くlist)
     except 引数の誤りError as 誤り:
         print(誤り, file=sys.stderr)
