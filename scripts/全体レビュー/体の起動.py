@@ -23,6 +23,7 @@ from pathlib import Path
 from typing import IO
 
 from 健康診断.プロセス import ウインドウを作らない指定, プロセスの木を終わらせる, 子を新しいセッションにするか
+from 全体レビュー.トークン import トークンの文
 
 問い合わせの上限の秒 = 120.0
 使用率を聞く安いモデル = "haiku"
@@ -70,6 +71,7 @@ class 体の答え:
     この会話の合計のドル: float  # @external Claude Code は、続きの会話の合計に、元の会話の分を含める
     秒: float
     使用率: 使用率の返事
+    会話の最大トークン: int | None  # @contract 数え方は `トークン.py` の説明にある。出力に無ければ None
 
 
 @dataclass(frozen=True)
@@ -94,6 +96,7 @@ class 読んだ出力:
     失敗の区分: str | None = None  # @external `assistant` の出来事の `error` の値
     やり直しの文: str = ""
     読めない行: str = ""
+    会話の最大トークン: int | None = None
 
     def 行を足す(self, 行: str) -> str | None:
         """1行を読み、体がしていることの短い文を返す。出来事として読めない行なら None"""
@@ -104,6 +107,7 @@ class 読んだ出力:
         if not isinstance(出来事, dict):
             self.読めない行 = (self.読めない行 + 行)[:400]
             return None
+        self.会話の最大トークン = max((v for v in (self.会話の最大トークン, 応答が読んだトークン(出来事)) if v is not None), default=None)
         match 出来事:
             case {"type": "rate_limit_event"}:
                 self.使用率 = 使用率を読む(出来事.get("rate_limit_info"))
@@ -189,11 +193,11 @@ def 依頼を渡す(渡し先: IO[bytes], 依頼: str) -> None:
 def 答えにする(出力: 読んだ出力, 終わり方: str, 秒: float) -> 体の答え:
     match 出力.結果:
         case {"is_error": False, "result": str(文), "session_id": str(会話のID), "total_cost_usd": int() | float() as ドル}:
-            return 体の答え(文=文, 会話のID=会話のID, この会話の合計のドル=float(ドル), 秒=秒, 使用率=出力.使用率)
+            return 体の答え(文=文, 会話のID=会話のID, この会話の合計のドル=float(ドル), 秒=秒, 使用率=出力.使用率, 会話の最大トークン=出力.会話の最大トークン)
     結果 = 出力.結果 or {}
     かかったドル = 結果.get("total_cost_usd")
     raise 体が失敗した(
-        f"{出力.失敗の区分 or '区分なし'}: {str(結果.get('result') or 結果 or 出力.読めない行)[:400]}({終わり方})",
+        f"{出力.失敗の区分 or '区分なし'}: {str(結果.get('result') or 結果 or 出力.読めない行)[:400]}({終わり方}、会話 {トークンの文(出力.会話の最大トークン)})",
         失敗を分ける(出力),
         リミットで断られたか=出力.失敗の区分 == "rate_limit" or isinstance(出力.使用率, 使えないと断られた),
         この会話の合計のドル=float(かかったドル) if isinstance(かかったドル, (int, float)) else None,
@@ -207,6 +211,13 @@ def 失敗を分ける(出力: 読んだ出力) -> 失敗の種類:
     """
     終わった理由 = (出力.結果 or {}).get("terminal_reason")
     return 失敗の種類.この区画の問題 if 出力.失敗の区分 in ("invalid_request", "max_output_tokens") or 終わった理由 == "prompt_too_long" else 失敗の種類.今は使えない
+
+
+def 応答が読んだトークン(出来事: dict[str, object]) -> int | None:
+    match 出来事:
+        case {"type": "assistant", "message": {"usage": {"input_tokens": int(新しい分), "cache_read_input_tokens": int(読んだ分), "cache_creation_input_tokens": int(書いた分)}}}:
+            return 新しい分 + 読んだ分 + 書いた分
+    return None
 
 
 def していることの文(出来事: dict[str, object]) -> str:
