@@ -2,12 +2,13 @@
 
 仕様
 - 目的: 体に「このフォルダーを読み、関連するファイルをたどれ」と頼めるまとまりを作る。部品の本体(`X.rs`)と中身(`X/`)を別の体に分けない
-- 決め方: クレートなどの領域を、丸ごと1つの区画にする。`分ける数` 以上のファイルがあるフォルダーは、サブフォルダーごとの区画に分ける。
+- 決め方: クレートなどの領域を、丸ごと1つの区画にする。`分ける数` 以上のファイルがあるフォルダーは、サブフォルダーごとの区画に分ける。部品の本体(`X.rs`)も数に入れる。
   直下のファイルと小さいサブフォルダーは、親の区画に残す(オーナーが決めた。GlobalAI issue #317)
-  親に残ったものが `分ける数` 以上あるときは、部品(`X.rs` と `X/`)を割らずに、`分ける数` に届かない組へ分ける
+  親に残ったものが `分ける数` 以上あるときは、部品(`X.rs` と `X/`)を割らずに、`分ける数` に届かない、大きさのそろった組へ分ける
 - 関連するファイルをどこまで読むかは、体が決める
 """
 import fnmatch
+import math
 from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
@@ -43,31 +44,43 @@ def 最近の変更の回数(作業ツリー: Path) -> dict[str, int]:
     return 変更
 
 
-def フォルダーを分ける(フォルダー: str, パスlist: list[str]) -> list[tuple[str, list[str]]]:
-    """`フォルダー` の子孫のファイルを、(区画の名前, ファイル) の列にする。`X.rs` は `X/` の中身として数える"""
-    if len(パスlist) < 分ける数:
-        return [(フォルダー, パスlist)]
+def フォルダーを分ける(フォルダー: str, パスlist: list[str], 本体: list[str]) -> list[tuple[str, list[str]]]:
+    """`フォルダー` の子孫のファイルを、(区画の名前, ファイル) の列にする。`本体` は、このフォルダーと同じ名前のファイル(`X/` に対する `X.rs`)で、数に入れて、残りのファイルと一緒に渡す"""
+    if len(本体) + len(パスlist) < 分ける数:
+        return [(フォルダー, 本体 + パスlist)]
     頭 = f"{フォルダー}/" if フォルダー else ""
     子ごと: dict[str, list[str]] = {}
     for パス in パスlist:
         先頭 = パス[len(頭) :].split("/")[0]
         子ごと.setdefault(PurePosixPath(先頭).stem if パス == 頭 + 先頭 else 先頭, []).append(パス)
     分けた: list[tuple[str, list[str]]] = []
-    残りの組list: list[list[str]] = [[]]
+    残りの部品list: list[list[str]] = []
     for 子, 中 in 子ごと.items():
-        本体 = [パス for パス in 中 if "/" not in パス[len(頭) :]]
         中身 = [パス for パス in 中 if "/" in パス[len(頭) :]]
         if len(中身) < 独り立ちする数:
-            if 残りの組list[-1] and len(残りの組list[-1]) + len(中) >= 分ける数:
-                残りの組list.append([])
-            残りの組list[-1] += 中
-            continue
-        子の区画 = フォルダーを分ける(f"{頭}{子}", 中身)
-        親の位置 = next((位置 for 位置, (名前, _) in enumerate(子の区画) if 名前 == f"{頭}{子}"), 0)
-        分けた += [(名前, (本体 if 位置 == 親の位置 else []) + ファイル) for 位置, (名前, ファイル) in enumerate(子の区画)]
-    if len(残りの組list) == 1:
-        return 分けた + ([(フォルダー, 残りの組list[0])] if 残りの組list[0] else [])
-    return 分けた + [(f"{フォルダー} の直下 {番号}/{len(残りの組list)}", 組) for 番号, 組 in enumerate(残りの組list, 1)]
+            残りの部品list.append(中)
+        else:
+            分けた += フォルダーを分ける(f"{頭}{子}", 中身, [パス for パス in 中 if "/" not in パス[len(頭) :]])
+    if not 残りの部品list and 分けた:
+        名前, 小さい = min(分けた, key=lambda 組: len(組[1]))
+        if len(小さい) + len(本体) < 分ける数:
+            return [(v, ファイル) if v != 名前 else (名前, 本体 + 小さい) for v, ファイル in 分けた]
+    組list = 組に分ける([本体] + 残りの部品list if 本体 else 残りの部品list)
+    if len(組list) == 1:
+        return 分けた + [(フォルダー, 組list[0])]
+    return 分けた + [(f"{フォルダー} の直下 {番号}/{len(組list)}", 組) for 番号, 組 in enumerate(組list, 1)]
+
+
+def 組に分ける(部品list: list[list[str]]) -> list[list[str]]:
+    """部品を割らずに、`分ける数` に届かない、大きさのそろった組にする"""
+    全部 = sum(len(部品) for 部品 in 部品list)
+    目安 = 全部 / math.ceil(全部 / (分ける数 - 1))
+    組list: list[list[str]] = [[]]
+    for 部品 in 部品list:
+        if 組list[-1] and (len(組list[-1]) >= 目安 or len(組list[-1]) + len(部品) >= 分ける数):
+            組list.append([])
+        組list[-1] += 部品
+    return 組list
 
 
 def 区画に分ける(パスlist: list[str], 変更: dict[str, int]) -> list[区画]:
@@ -75,7 +88,7 @@ def 区画に分ける(パスlist: list[str], 変更: dict[str, int]) -> list[�
     領域ごと: dict[str, list[str]] = {}
     for パス in sorted(パスlist):
         領域ごと.setdefault(領域の名前(パス), []).append(パス)
-    分けた = [組 for 領域, 中 in 領域ごと.items() for 組 in フォルダーを分ける(領域, 中)]
+    分けた = [組 for 領域, 中 in 領域ごと.items() for 組 in フォルダーを分ける(領域, 中, [])]
     分けた.sort(key=lambda 組: -sum(変更.get(パス, 0) for パス in 組[1]))
     return [区画(番号=番号, 名前=名前, ファイルlist=tuple(中)) for 番号, (名前, 中) in enumerate(分けた, 1)]
 

@@ -1,36 +1,51 @@
 """回の進み具合を、ブラウザで開いておける1枚のページに書く。
 
 仕様
-- 目的: 今どの体が何をしているか・詰まっていないか・使用量がどう進んでいるかを、オーナーが見るだけで分かるようにする
+- 目的: 今どの体が何をしているか・止まっているならなぜか・失敗が起きていないか・使用量がどう進んでいるかを、オーナーが見るだけで分かるようにする
+- 止まっている理由は、ほかのセッションが使っている・使用率を聞けない・リミットで断られた・止めた、のように言い分ける。全部済んだことと、残りがあるまま止めたことも分ける
+- 「答えが取れなかった体」には、まだ取れていないものだけを出す。後で済んだものは外す
 - サーバーを立てない。走らせるコマンドが `<保存先>/様子.html` を15秒ごとに書き直し、ページは自分で読み直す。見るだけで、操作は持たない
-- コマンドが死ぬと書き直しも止まるので、書いた時刻が2分より古ければ、ページが「更新が止まっている」と出す
+- コマンドが死ぬと書き直しも止まるので、書いた時刻が4分より古ければ、ページが「更新が止まっている」と出す。使用率の問い合わせが、上限の2分まで書き直しを待たせるので、2分より長くする
 - 体が5分動いていなければ色を変える。止めはしない(長く考えているだけのことがある)
 """
 import html
-import json
 import time
 from collections.abc import Iterable
 from dataclasses import dataclass
+from enum import Enum
 from pathlib import Path
 
+from 全体レビュー.回 import 失敗の跡, 済んだ答え, 跡の種類
+from 全体レビュー.指摘 import 指摘の重さ, 観点と重さで数える
+from 全体レビュー.進み具合 import 進みの写し
+from 全体レビュー.速さ import 数の決め手
 
-@dataclass(frozen=True)
-class 動いている体:
-    区画の番号: int
-    区画の名前: str
-    仕事: str
-    始めた時刻: float
-    最後に動いた時刻: float
-    していること: str
+
+class 回の段階(Enum):
+    走っている = "走っている"
+    止めている = "止めている"  # `止める` が置かれ、今の区画が済むのを待っている
+    終わった = "終わった"
 
 
 @dataclass(frozen=True)
 class 画面の材料:
-    状態: str
-    数の理由: str
-    体の全部の数: int
-    費用: float
-    動いている体list: tuple[動いている体, ...]
+    段階: 回の段階
+    進み: 進みの写し
+    組の名前list: tuple[str, ...]
+    区画の全部の数: int
+    答えlist: list[済んだ答え]  # 新しい順
+    跡list: list[失敗の跡]  # 古い順
+
+
+待っている文: dict[数の決め手, str] = {
+    数の決め手.余りをためている: "使ってよい余りが、1区画を動かす分までたまるのを待っている",
+    数の決め手.ほかが使っている: "ほかのセッションが使っているので待っている",
+    数の決め手.着地に届いた: "着地の%まで使ったので、週が替わるのを待っている",
+    数の決め手.週が替わるのを待つ: "週が替わるのを待っている",
+    数の決め手.使用率を聞けない: "使用率を聞けないので待っている",
+    数の決め手.使えないと断られた: "使用量のリミットで断られたので待っている",
+    数の決め手.検査役が使えない: "検査役が今は使えないので待っている",
+}
 
 
 飾り = """body{font:15px/1.6 system-ui,sans-serif;margin:24px auto;max-width:1100px;padding:0 16px;background:Canvas;color:CanvasText;color-scheme:light dark}
@@ -38,7 +53,7 @@ h1{font-size:20px}h2{font-size:16px;margin-top:28px}table{border-collapse:collap
 progress{width:100%;height:18px}.注意{color:#d33;font-weight:bold}.小{opacity:.7;font-size:13px}"""
 動き = """const 分=s=>s<90?Math.round(s)+'秒':Math.round(s/60)+'分';
 function 数える(){const 今=Date.now()/1000;document.querySelectorAll('[data-t]').forEach(e=>{const s=今-e.dataset.t;e.textContent=分(s)+(e.dataset.k||'');if(e.dataset.x&&s>+e.dataset.x)e.classList.add('注意')});
-const 書=+document.body.dataset.w;document.getElementById('止').hidden=document.body.dataset.e==='1'||今-書<120}
+const 書=+document.body.dataset.w;document.getElementById('止').hidden=document.body.dataset.e==='1'||今-書<240}
 数える();setInterval(数える,1000);if(document.body.dataset.e!=='1')setTimeout(()=>location.reload(),15000)"""
 
 
@@ -46,33 +61,59 @@ def 表(見出し: Iterable[str], 行list: Iterable[Iterable[str]]) -> str:
     return "<table><tr>" + "".join(f"<th>{v}</th>" for v in 見出し) + "</tr>" + "".join("<tr>" + "".join(f"<td>{v}</td>" for v in 行) + "</tr>" for 行 in 行list) + "</table>"
 
 
-def 画面を書く(フォルダー: Path, 材料: 画面の材料, 終わったか: bool) -> None:
+def 状態の文(材料: 画面の材料) -> str:
+    進み, 動いている数 = 材料.進み, len(材料.進み.動いている体list)
+    if 材料.段階 is 回の段階.終わった:
+        if 進み.始めていない区画の数:
+            return f"止めた。始めていない区画が {進み.始めていない区画の数} 残っている"
+        return f"終わった。答えが取れなかった体が {進み.失敗した数} ある" if 進み.失敗した数 else "全部済んだ"
+    if 材料.段階 is 回の段階.止めている:
+        return f"止めている。今の {動いている数} 区画が済むのを待っている"
+    待つ理由 = 待っている文.get(進み.決め手)
+    if 待つ理由 is None:
+        return "動いている"
+    return f"{待つ理由}。新しい区画を始めず、今の {動いている数} 区画だけを続けている" if 動いている数 else 待つ理由
+
+
+def まだ取れていない跡(材料: 画面の材料) -> dict[跡の種類, list[失敗の跡]]:
+    """種類ごとの、まだ答えのそろっていない跡。同じ区画の同じ仕事の跡は、新しいものだけを残す"""
+    済んだset = {(答え.区画の番号, 答え.組の名前) for 答え in 材料.答えlist}
+    新しい跡 = {(跡.種類, 跡.区画の番号, 跡.仕事): 跡 for 跡 in 材料.跡list}
+    分けた: dict[跡の種類, list[失敗の跡]] = {種類: [] for 種類 in 跡の種類}
+    for 跡 in 新しい跡.values():
+        要る組 = (跡.仕事,) if 跡.仕事 in 材料.組の名前list else 材料.組の名前list
+        if any((跡.区画の番号, 組) not in 済んだset for 組 in 要る組):
+            分けた[跡.種類].append(跡)
+    return 分けた
+
+
+def 跡の表(跡list: list[失敗の跡]) -> str:
     文 = html.escape
-    ファイルlist = sorted((フォルダー / "指摘").glob("*.json"), key=lambda f: f.stat().st_mtime, reverse=True)
-    数: dict[str, dict[str, int]] = {}
-    重い: list[tuple[str, str, str, str]] = []
-    最近: list[tuple[str, str, str, str]] = []
-    for ファイル in ファイルlist:
-        答え = json.loads(ファイル.read_text(encoding="utf-8"))
-        if len(最近) < 10:
-            最近.append((文(ファイル.stem), str(len(答え["指摘list"])), f"${答え['ドル']:.2f}", f'<span data-t="{ファイル.stat().st_mtime}" data-k="前"></span>'))
-        for 件 in 答え["指摘list"]:
-            観点, 重さ = str(件.get("観点", "?")), str(件.get("重さ", "?"))
-            数.setdefault(観点, {})[重さ] = 数.setdefault(観点, {}).get(重さ, 0) + 1
-            if 重さ == "重":
-                重い.append((文(観点), 文(str(件.get("題", ""))), 文(str(件.get("何が起きるか", ""))), 文(str(件.get("確かさ", "")))))
-    失敗の跡 = フォルダー / "失敗.jsonl"
-    失敗 = [json.loads(行) for 行 in 失敗の跡.read_text(encoding="utf-8").splitlines()] if 失敗の跡.exists() else []
-    体 = [(f"{体.区画の番号:03}", 文(体.区画の名前), 文(体.仕事), f'<span data-t="{体.始めた時刻}"></span>', f'<span data-t="{体.最後に動いた時刻}" data-k="前" data-x="300"></span>', 文(体.していること)) for 体 in 材料.動いている体list]
-    中身 = [
-        f"<h1>全体レビュー {文(フォルダー.parent.name)} / {文(フォルダー.name)}</h1><p id='止' class='注意' hidden>更新が止まっている。コマンドが落ちたかもしれない</p>",
-        f"<p>{文(材料.状態)}。{len(ファイルlist)} / {材料.体の全部の数} 体が済んだ。費用 ${材料.費用:.0f}</p><progress max='{材料.体の全部の数}' value='{len(ファイルlist)}'></progress><p class='小'>{文(材料.数の理由)}</p>",
+    return 表(("時刻", "区画", "仕事", "理由"), [(文(跡.時刻), f"{跡.区画の番号:03}", 文(跡.仕事), 文(跡.理由[:300])) for 跡 in 跡list[-10:]]) if 跡list else "<p>なし</p>"
+
+
+def 中身を組む(題: str, 材料: 画面の材料) -> list[str]:
+    文 = html.escape
+    進み, 跡 = 材料.進み, まだ取れていない跡(材料)
+    体の全部の数, 済んだ数 = 材料.区画の全部の数 * len(材料.組の名前list), len(材料.答えlist)
+    指摘list = [件 for 答え in 材料.答えlist for 件 in 答え.指摘list]
+    重い = [(文(件.観点の名前), 文(件.題), 文(件.何が起きるか), 文(件.確かさ)) for 件 in 指摘list if 件.重さ is 指摘の重さ.重]
+    体 = [(f"{体.区画の番号:03}", 文(体.区画の名前), 文(体.仕事), f'<span data-t="{体.始めた時刻}"></span>', f'<span data-t="{体.最後に動いた時刻}" data-k="前" data-x="300"></span>', 文(体.していること)) for 体 in 進み.動いている体list]
+    最近 = [(f"{答え.区画の番号:03} {文(答え.組の名前)}", str(len(答え.指摘list)), f"${答え.ドル:.2f}", f'<span data-t="{答え.書いた時刻}" data-k="前"></span>') for 答え in 材料.答えlist[:10]]
+    return [
+        f"<h1>全体レビュー {文(題)}</h1><p id='止' class='注意' hidden>更新が止まっている。コマンドが落ちたかもしれない</p>",
+        f"<h2>{文(状態の文(材料))}</h2><p>{済んだ数} / {体の全部の数} 体が済んだ。費用 ${進み.費用:.0f}</p><progress max='{体の全部の数}' value='{済んだ数}'></progress><p class='小'>同時に動かす数 {進み.許す数}。{文(進み.数の理由)}</p>",
         f"<h2>今動いている体({len(体)})</h2>" + (表(("区画", "場所", "仕事", "経過", "最後の動き", "していること"), 体) if 体 else "<p>なし</p>"),
-        f"<h2>答えが取れなかった体({len(失敗)})</h2>" + (表(("時刻", "区画", "仕事", "理由"), [(文(f["時刻"]), str(f["区画"]), 文(f["組"]), 文(f["理由"][:300])) for f in 失敗[-10:]]) if 失敗 else "<p>なし</p>"),
-        "<h2>指摘の数</h2>" + 表(("観点", "重", "中", "軽"), [(文(k), *(str(v.get(w, 0)) for w in ("重", "中", "軽"))) for k, v in sorted(数.items())]),
+        f"<h2>答えが取れなかった体({len(跡[跡の種類.答えが取れなかった])})</h2>" + 跡の表(跡[跡の種類.答えが取れなかった]),
+        f"<h2>途中で使えなくなり、列へ戻した区画({len(跡[跡の種類.列へ戻した])})</h2>" + 跡の表(跡[跡の種類.列へ戻した]),
+        "<h2>指摘の数</h2>" + 表(("観点", *(重さ.value for 重さ in 指摘の重さ)), [(文(観点), *(str(数[重さ]) for 重さ in 指摘の重さ)) for 観点, 数 in 観点と重さで数える(指摘list).items()]),
         f"<h2>重い指摘({len(重い)})</h2><p class='小'>検査の体が付けた重さで、まだ真偽を判定していない</p>" + 表(("観点", "題", "何が起きるか", "確かさ"), 重い),
         "<h2>最近済んだ体</h2>" + 表(("区画と仕事", "指摘", "費用", "いつ"), 最近),
     ]
+
+
+def 画面を書く(フォルダー: Path, 材料: 画面の材料) -> None:
+    中身 = "".join(中身を組む(f"{フォルダー.parent.name} / {フォルダー.name}", 材料))
     仮 = フォルダー / "様子.書きかけ"
-    仮.write_text(f"<!DOCTYPE html><html lang='ja'><meta charset='utf-8'><title>全体レビューの様子</title><style>{飾り}</style><body data-w='{time.time()}' data-e='{int(終わったか)}'>" + "".join(中身) + f"<script>{動き}</script></body></html>", encoding="utf-8")
+    仮.write_text(f"<!DOCTYPE html><html lang='ja'><meta charset='utf-8'><title>全体レビューの様子</title><style>{飾り}</style><body data-w='{time.time()}' data-e='{int(材料.段階 is 回の段階.終わった)}'>{中身}<script>{動き}</script></body></html>", encoding="utf-8")
     仮.replace(フォルダー / "様子.html")
