@@ -24,7 +24,7 @@ class 指摘の重さ(Enum):
 
 @dataclass(frozen=True)
 class 指摘:
-    観点の名前: str  # 決まった観点の名前か、`書いていない観点`
+    観点の名前: str  # @contract 決まった観点の名前か、`書いていない観点`
     重さ: 指摘の重さ
     題: str
     何が起きるか: str

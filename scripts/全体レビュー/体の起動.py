@@ -48,18 +48,18 @@ class 聞けない:
 
 
 class 失敗の種類(Enum):
-    今は使えない = "今は使えない"  # リミット・過負荷・通信・起動の失敗と、根拠を持って見分けられないもの
+    今は使えない = "今は使えない"  # @contract 根拠を持って見分けられない失敗は、全部ここに入れる
     この区画の問題 = "この区画の問題"
 
 
 class 体が失敗した(Exception):
     """体が答えを返さなかった。文に、終了コードと出力の頭を入れる"""
 
-    def __init__(self, 理由: str, 種類: 失敗の種類, 断られたか: bool = False, この会話の合計のドル: float | None = None, 秒: float = 0.0) -> None:
+    def __init__(self, 理由: str, 種類: 失敗の種類, リミットで断られたか: bool = False, この会話の合計のドル: float | None = None, 秒: float = 0.0) -> None:
         super().__init__(理由)
         self.種類 = 種類
-        self.断られたか = 断られたか  # 使用量のリミットで断られたか
-        self.この会話の合計のドル = この会話の合計のドル  # 分からなければ None。数え方は `体の答え` と同じ
+        self.リミットで断られたか = リミットで断られたか
+        self.この会話の合計のドル = この会話の合計のドル  # @contract 数え方は `体の答え` と同じ。分からなければ None
         self.秒 = 秒
 
 
@@ -67,7 +67,7 @@ class 体が失敗した(Exception):
 class 体の答え:
     文: str
     会話のID: str
-    この会話の合計のドル: float  # 続きの会話では、元の会話の分を含む
+    この会話の合計のドル: float  # @external Claude Code は、続きの会話の合計に、元の会話の分を含める
     秒: float
     使用率: 使用率の返事
 
@@ -91,7 +91,7 @@ class 読んだ出力:
     """`claude -p` が1行ずつ出す出来事のうち、答えと失敗の理由を決めるのに要るもの"""
     結果: dict[str, object] | None = None
     使用率: 使用率の返事 = field(default_factory=lambda: 聞けない("出力に rate_limit_event が無い"))
-    失敗の区分: str | None = None  # `assistant` の出来事の `error`
+    失敗の区分: str | None = None  # @external `assistant` の出来事の `error` の値
     やり直しの文: str = ""
     読めない行: str = ""
 
@@ -195,7 +195,7 @@ def 答えにする(出力: 読んだ出力, 終わり方: str, 秒: float) -> �
     raise 体が失敗した(
         f"{出力.失敗の区分 or '区分なし'}: {str(結果.get('result') or 結果 or 出力.読めない行)[:400]}({終わり方})",
         失敗を分ける(出力),
-        断られたか=出力.失敗の区分 == "rate_limit" or isinstance(出力.使用率, 使えないと断られた),
+        リミットで断られたか=出力.失敗の区分 == "rate_limit" or isinstance(出力.使用率, 使えないと断られた),
         この会話の合計のドル=float(かかったドル) if isinstance(かかったドル, (int, float)) else None,
         秒=秒,
     )
@@ -235,4 +235,4 @@ def 使用率だけを聞く(決まり: 体の決まり, 空の指示: Path, モ
     try:
         return 体を走らせる(replace(決まり, システムの指示=空の指示, モデル=モデル, effort="low"), "「はい」とだけ答える。", 記録を残すか=False, 上限の秒=問い合わせの上限の秒).使用率
     except 体が失敗した as 失敗:
-        return 使えないと断られた(str(失敗)) if 失敗.断られたか else 聞けない(str(失敗))
+        return 使えないと断られた(str(失敗)) if 失敗.リミットで断られたか else 聞けない(str(失敗))

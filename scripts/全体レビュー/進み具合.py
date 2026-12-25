@@ -3,6 +3,7 @@
 仕様
 - 目的: 取り出した区画が、済み・失敗・列のどれかに必ず入り、数を0にした後に新しい区画が始まらないことを、この型の中だけで守る。
   欄は外から触れず、どのメソッドも鍵を取って1つの変化を終わらせる
+- 動いている区画と、その区画を今見ている体は、区画の番号を鍵にして持つ。1つの区画は、同時に1体だけが見る
 - 区画を列へ戻すのは、1つの区画につき `戻してよい回数` までである。数はコマンドを打ち直すと0に戻る
 - 検査役が今は使えないと分かったら、同時に動かす数を0にし、検査役のモデルで聞いて返事が来るまで、数を上げない。
   使用率を聞く安いモデルだけが使えて、検査役のモデルが使えないときに、残りの区画を次々に失敗させないためである
@@ -46,8 +47,8 @@ class 進み具合:
         self._鍵 = threading.Lock()
         self._着地, self._最大 = 着地, 最大
         self._残り = deque(残り)
-        self._区画の始まり: dict[int, float] = {}  # 動いている区画の番号と、始めた時刻
-        self._今の体: dict[int, 動いている体] = {}  # 鍵は区画の番号(1つの区画は、同時に1体だけが見る)
+        self._番号ごとの始めた時刻: dict[int, float] = {}
+        self._番号ごとの体: dict[int, 動いている体] = {}
         self._戻した回数: Counter[int] = Counter()
         self._失敗した数 = 0
         self._点list = list(前の点list)
@@ -63,18 +64,18 @@ class 進み具合:
     def 区画を始める(self) -> 区画 | None:
         """始めてよい区画が無ければ None"""
         with self._鍵:
-            if not self._残り or len(self._区画の始まり) >= self._許す数 or self._始めてよい残り <= 0:
+            if not self._残り or len(self._番号ごとの始めた時刻) >= self._許す数 or self._始めてよい残り <= 0:
                 return None
             対象 = self._残り.popleft()
             self._始めてよい残り -= 1
-            self._区画の始まり[対象.番号] = time.time()
+            self._番号ごとの始めた時刻[対象.番号] = time.time()
             return 対象
 
     def 区画を終える(self, 対象: 区画, 戻すか: bool) -> bool:
         """`始める` で取った区画を、必ず1回これで返す。`戻すか` なら列の後ろへ入れる。戻してよい回数を超えていれば、失敗に数えて False を返す"""
         with self._鍵:
-            self._済んだ区画の時間 += (time.time() - self._区画の始まり.pop(対象.番号)) / 3600
-            self._今の体.pop(対象.番号, None)
+            self._済んだ区画の時間 += (time.time() - self._番号ごとの始めた時刻.pop(対象.番号)) / 3600
+            self._番号ごとの体.pop(対象.番号, None)
             if not 戻すか:
                 return True
             if self._戻した回数[対象.番号] >= 戻してよい回数:
@@ -86,7 +87,7 @@ class 進み具合:
 
     def 全部の区画が終わったか(self) -> bool:
         with self._鍵:
-            return not self._残り and not self._区画の始まり
+            return not self._残り and not self._番号ごとの始めた時刻
 
     def 失敗を数える(self) -> None:
         with self._鍵:
@@ -95,11 +96,11 @@ class 進み具合:
     def 体を始める(self, 対象: 区画, 仕事: str) -> None:
         今 = time.time()
         with self._鍵:
-            self._今の体[対象.番号] = 動いている体(対象.番号, 対象.名前, 仕事, 今, 今, "始めた")
+            self._番号ごとの体[対象.番号] = 動いている体(対象.番号, 対象.名前, 仕事, 今, 今, "始めた")
 
     def 体が動いた(self, 区画の番号: int, していること: str) -> None:
         with self._鍵:
-            self._今の体[区画の番号] = replace(self._今の体[区画の番号], 最後に動いた時刻=time.time(), していること=していること)
+            self._番号ごとの体[区画の番号] = replace(self._番号ごとの体[区画の番号], 最後に動いた時刻=time.time(), していること=していること)
 
     def 費用を足す(self, ドル: float, 秒: float) -> None:
         with self._鍵:
@@ -138,7 +139,7 @@ class 進み具合:
 
     def 写し(self) -> 進みの写し:
         with self._鍵:
-            return 進みの写し(self._許す数, self._決め手, self._数の理由, len(self._残り), self._失敗した数, self._費用, tuple(self._今の体.values()))
+            return 進みの写し(self._許す数, self._決め手, self._数の理由, len(self._残り), self._失敗した数, self._費用, tuple(self._番号ごとの体.values()))
 
     def _待つ(self, 決め手: 数の決め手, 理由: str) -> None:
         self._許す数, self._始めてよい残り = 0, 0
@@ -151,7 +152,7 @@ class 進み具合:
 
     def _数を決め直す(self) -> None:
         今 = time.time()
-        区画を動かした時間 = self._済んだ区画の時間 + sum(今 - 始まり for 始まり in self._区画の始まり.values()) / 3600
+        区画を動かした時間 = self._済んだ区画の時間 + sum(今 - 始まり for 始まり in self._番号ごとの始めた時刻.values()) / 3600
         判断 = 同時に動かす数を決める(self._点list, self._着地, self._最大, self._繰り越し, 区画を動かした時間)
-        self._許す数, self._始めてよい残り = 判断.数, max(0, 判断.着地までに入る区画 - len(self._区画の始まり))
+        self._許す数, self._始めてよい残り = 判断.数, max(0, 判断.着地までに入る区画 - len(self._番号ごとの始めた時刻))
         self._決め手, self._数の理由, self._繰り越し = 判断.決め手, 判断.理由, 判断.次への繰り越し

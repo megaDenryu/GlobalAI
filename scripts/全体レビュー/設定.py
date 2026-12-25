@@ -5,15 +5,15 @@ from pathlib import Path
 
 from 健康診断.例外 import 止めた
 
-設定の場所 = Path(".claude") / "リポジトリ固有の事情" / "全体レビュー.toml"  # リポジトリのルートから
+ルートからの設定の場所 = Path(".claude") / "リポジトリ固有の事情" / "全体レビュー.toml"
 
 
 @dataclass(frozen=True)
 class リポジトリの設定:
     拡張子: tuple[str, ...]
     除く: tuple[str, ...]
-    規約list: tuple[str, ...]  # `~/` か、リポジトリのルートからの相対
-    説明: str  # どんなリポジトリかを体に伝える文
+    規約list: tuple[str, ...]  # @contract `~/` か、リポジトリのルートからの相対
+    説明: str  # @purpose どんなリポジトリかを体に伝える
 
 
 def 設定を読む(ファイル: Path) -> リポジトリの設定:

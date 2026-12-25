@@ -39,11 +39,11 @@ class 回の条件:
     作業ツリー: Path
     モデル: str
     effort: str
-    観点の組: dict[str, list[str]]  # 組の名前と、観点の名前
+    組の名前ごとの観点の名前: dict[str, list[str]]
 
     def 違い(self, 打たれた: "回の条件") -> list[str]:
         組list = [("範囲", self.範囲, 打たれた.範囲), ("作業ツリー", str(self.作業ツリー.resolve()), str(打たれた.作業ツリー.resolve())), ("モデル", self.モデル, 打たれた.モデル),
-                 ("effort", self.effort, 打たれた.effort), ("観点の組", str(self.観点の組), str(打たれた.観点の組))]
+                 ("effort", self.effort, 打たれた.effort), ("観点の組", str(self.組の名前ごとの観点の名前), str(打たれた.組の名前ごとの観点の名前))]
         return [f"{名前}: 初めは {初め}、今は {今}" for 名前, 初め, 今 in 組list if 初め != 今]
 
 
@@ -63,7 +63,7 @@ class 跡の種類(Enum):
 class 失敗の跡:
     時刻: str
     区画の番号: int
-    仕事: str  # 観点の組の名前か、「読んでたどる」か、「区画」
+    仕事: str  # @contract 観点の組の名前か、「読んでたどる」か、「区画」
     種類: 跡の種類
     理由: str
 
@@ -91,7 +91,7 @@ class 回の保存先:
     def 情報を書く(self, 情報: 回の情報) -> None:
         (self.フォルダー / "指摘").mkdir(parents=True, exist_ok=True)
         表 = {"リリースバージョン": リリースバージョン, "開発バージョン": 開発バージョン, "範囲": 情報.条件.範囲, "作業ツリー": str(情報.条件.作業ツリー), "モデル": 情報.条件.モデル,
-             "effort": 情報.条件.effort, "観点の組": 情報.条件.観点の組, "コミット": 情報.コミット, "区画list": [asdict(k) for k in 情報.区画list]}
+             "effort": 情報.条件.effort, "観点の組": 情報.条件.組の名前ごとの観点の名前, "コミット": 情報.コミット, "区画list": [asdict(k) for k in 情報.区画list]}
         self._置き換える(self.フォルダー / "回.json", 表)
 
     def 情報を読む(self) -> 回の情報 | None:
@@ -105,7 +105,7 @@ class 回の保存先:
             if 組 != (リリースバージョン, 開発バージョン):
                 raise 止めた(f"止めた: {ファイル} のバージョン(リリース {組[0]}・開発 {組[1]})が、このコマンドの読むもの(リリース {リリースバージョン}・開発 {開発バージョン})と違うので、読まなかった。\n"
                            "次にすること: 新しく始めるなら、別の `--回` の名前で打つ。この回を続けるなら、`全体レビュー/回.py` の「情報を書く」の形に手で直す。")
-            条件 = 回の条件(範囲=表["範囲"], 作業ツリー=Path(表["作業ツリー"]), モデル=表["モデル"], effort=表["effort"], 観点の組={名前: list(観点list) for 名前, 観点list in 表["観点の組"].items()})
+            条件 = 回の条件(範囲=表["範囲"], 作業ツリー=Path(表["作業ツリー"]), モデル=表["モデル"], effort=表["effort"], 組の名前ごとの観点の名前={名前: list(観点list) for 名前, 観点list in 表["観点の組"].items()})
             return 回の情報(条件, 表["コミット"], tuple(区画(番号=k["番号"], 名前=k["名前"], ファイルlist=tuple(k["ファイルlist"])) for k in 表["区画list"]))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as 理由:
             raise 止めた(f"止めた: {ファイル} を読めない: {理由!r}\n次にすること: 中身を見て直すか、別の `--回` の名前で始める。") from 理由
