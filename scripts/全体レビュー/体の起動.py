@@ -5,7 +5,7 @@
 - キャッシュの期限は5分にする。1つの区画の体を続けて走らせるので、5分で足り、書き込みの単価が1時間のときの約6割になる
 - 使用率は、出力の `rate_limit_event` から取る。状態行のファイルは、止まっているセッションの古い値が混ざるので使わない
 - 使用率の返事は、聞けた・使えないと断られた・聞けない、の3つの型に分ける。出来事が無いか形が違うときは「聞けない」にし、古い値や決め打ちの値で埋めない
-- 答えが取れなければ、起動の失敗も含めて全部 `体が失敗した` にする。失敗は、「この区画の問題」だと根拠のあるものだけを分け、ほかは全部「今は使えない」にする。根拠は `失敗を分ける` にある
+- 答えが取れなければ、起動の失敗も含めて全部 `体が失敗した` にする。使用量リミットで断られたものだけを、欄で見分けられるようにする
 - 体には時間の上限を付けない。使用率だけを聞く1語の問い合わせには、`問い合わせの上限の秒` を付ける
 """
 import contextlib
@@ -18,7 +18,6 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from enum import Enum
 from pathlib import Path
 from typing import IO
 
@@ -32,7 +31,6 @@ from 全体レビュー.トークン import トークンの文
 @dataclass(frozen=True)
 class 聞けた:
     パーセント: float
-    戻る時刻: float
 
 
 @dataclass(frozen=True)
@@ -48,20 +46,13 @@ class 聞けない:
 使用率の返事 = 聞けた | 使えないと断られた | 聞けない
 
 
-class 失敗の種類(Enum):
-    今は使えない = "今は使えない"  # @contract 根拠を持って見分けられない失敗は、全部ここに入れる
-    この区画の問題 = "この区画の問題"
-
-
 class 体が失敗した(Exception):
     """体が答えを返さなかった。文に、終了コードと出力の頭を入れる"""
 
-    def __init__(self, 理由: str, 種類: 失敗の種類, リミットで断られたか: bool = False, この会話の合計のドル: float | None = None, 秒: float = 0.0) -> None:
+    def __init__(self, 理由: str, リミットで断られたか: bool = False, この会話の合計のドル: float | None = None) -> None:
         super().__init__(理由)
-        self.種類 = 種類
         self.リミットで断られたか = リミットで断られたか
         self.この会話の合計のドル = この会話の合計のドル  # @contract 数え方は `体の答え` と同じ。分からなければ None
-        self.秒 = 秒
 
 
 @dataclass(frozen=True)
@@ -126,11 +117,11 @@ def 体を走らせる(決まり: 体の決まり, 依頼: str, 続き: 続け�
     始め = time.time()
     実行ファイル = shutil.which("claude")
     if 実行ファイル is None:
-        raise 体が失敗した("claude のコマンドが見つからない。次にすること: Claude Code が入っていて PATH にあるかを見る", 失敗の種類.今は使えない)
+        raise 体が失敗した("claude のコマンドが見つからない。次にすること: Claude Code が入っていて PATH にあるかを見る")
     try:
         出力, 終わり方 = 子を走らせる(命令を組む(実行ファイル, 決まり, 続き, 記録を残すか), 決まり.作業フォルダー, 依頼, 動いた, 上限の秒)
     except OSError as 理由:
-        raise 体が失敗した(f"claude を起動できないか、出力を読めない: {理由}", 失敗の種類.今は使えない, 秒=time.time() - 始め) from 理由
+        raise 体が失敗した(f"claude を起動できないか、出力を読めない: {理由}") from 理由
     return 答えにする(出力, 終わり方, time.time() - 始め)
 
 
@@ -198,19 +189,9 @@ def 答えにする(出力: 読んだ出力, 終わり方: str, 秒: float) -> �
     かかったドル = 結果.get("total_cost_usd")
     raise 体が失敗した(
         f"{出力.失敗の区分 or '区分なし'}: {str(結果.get('result') or 結果 or 出力.読めない行)[:400]}({終わり方}、会話 {トークンの文(出力.会話の最大トークン)})",
-        失敗を分ける(出力),
         リミットで断られたか=出力.失敗の区分 == "rate_limit" or isinstance(出力.使用率, 使えないと断られた),
         この会話の合計のドル=float(かかったドル) if isinstance(かかったドル, (int, float)) else None,
-        秒=秒,
     )
-
-
-def 失敗を分ける(出力: 読んだ出力) -> 失敗の種類:
-    """@external 区分の値は Agent SDK の文書の `SDKAssistantMessageError`、終わった理由の値は同じ文書の `terminal_reason` にある。
-    依頼の中身が原因だと文書に書いてあるのは、`invalid_request`(Claude Code の文書「Error reference」の Request errors)・`max_output_tokens`(答えが長すぎる)・`prompt_too_long`(会話が長すぎる)である。
-    """
-    終わった理由 = (出力.結果 or {}).get("terminal_reason")
-    return 失敗の種類.この区画の問題 if 出力.失敗の区分 in ("invalid_request", "max_output_tokens") or 終わった理由 == "prompt_too_long" else 失敗の種類.今は使えない
 
 
 def 応答が読んだトークン(出来事: dict[str, object]) -> int | None:
@@ -236,8 +217,8 @@ def 使用率を読む(情報: object) -> 使用率の返事:
     match 情報:
         case {"status": "rejected"}:
             return 使えないと断られた(f"使用量のリミットで断られた: {str(情報)[:300]}")
-        case {"status": "allowed" | "allowed_warning", "unifiedWindows": {"seven_day": {"utilization": int() | float() as 割合, "resetsAt": int() | float() as 戻る時刻}}}:
-            return 聞けた(パーセント=割合 * 100, 戻る時刻=float(戻る時刻))
+        case {"status": "allowed" | "allowed_warning", "unifiedWindows": {"seven_day": {"utilization": int() | float() as 割合}}}:
+            return 聞けた(パーセント=割合 * 100)
     return 聞けない(f"rate_limit_event の形が、知っているものと違う: {str(情報)[:300]}")
 
 
@@ -246,4 +227,4 @@ def 使用率だけを聞く(決まり: 体の決まり, 空の指示: Path, モ
     try:
         return 体を走らせる(replace(決まり, システムの指示=空の指示, モデル=モデル, effort="low"), "「はい」とだけ答える。", 記録を残すか=False, 上限の秒=問い合わせの上限の秒).使用率
     except 体が失敗した as 失敗:
-        return 使えないと断られた(str(失敗)) if 失敗.リミットで断られたか else 聞けない(str(失敗))
+        return 聞けない(str(失敗))
