@@ -31,7 +31,6 @@ from 全体レビュー.トークン import トークンの文
 @dataclass(frozen=True)
 class 聞けた:
     パーセント: float
-    戻る時刻: float
 
 
 @dataclass(frozen=True)
@@ -50,11 +49,10 @@ class 聞けない:
 class 体が失敗した(Exception):
     """体が答えを返さなかった。文に、終了コードと出力の頭を入れる"""
 
-    def __init__(self, 理由: str, リミットで断られたか: bool = False, この会話の合計のドル: float | None = None, 秒: float = 0.0) -> None:
+    def __init__(self, 理由: str, リミットで断られたか: bool = False, この会話の合計のドル: float | None = None) -> None:
         super().__init__(理由)
         self.リミットで断られたか = リミットで断られたか
         self.この会話の合計のドル = この会話の合計のドル  # @contract 数え方は `体の答え` と同じ。分からなければ None
-        self.秒 = 秒
 
 
 @dataclass(frozen=True)
@@ -123,7 +121,7 @@ def 体を走らせる(決まり: 体の決まり, 依頼: str, 続き: 続け�
     try:
         出力, 終わり方 = 子を走らせる(命令を組む(実行ファイル, 決まり, 続き, 記録を残すか), 決まり.作業フォルダー, 依頼, 動いた, 上限の秒)
     except OSError as 理由:
-        raise 体が失敗した(f"claude を起動できないか、出力を読めない: {理由}", 秒=time.time() - 始め) from 理由
+        raise 体が失敗した(f"claude を起動できないか、出力を読めない: {理由}") from 理由
     return 答えにする(出力, 終わり方, time.time() - 始め)
 
 
@@ -193,7 +191,6 @@ def 答えにする(出力: 読んだ出力, 終わり方: str, 秒: float) -> �
         f"{出力.失敗の区分 or '区分なし'}: {str(結果.get('result') or 結果 or 出力.読めない行)[:400]}({終わり方}、会話 {トークンの文(出力.会話の最大トークン)})",
         リミットで断られたか=出力.失敗の区分 == "rate_limit" or isinstance(出力.使用率, 使えないと断られた),
         この会話の合計のドル=float(かかったドル) if isinstance(かかったドル, (int, float)) else None,
-        秒=秒,
     )
 
 
@@ -220,8 +217,8 @@ def 使用率を読む(情報: object) -> 使用率の返事:
     match 情報:
         case {"status": "rejected"}:
             return 使えないと断られた(f"使用量のリミットで断られた: {str(情報)[:300]}")
-        case {"status": "allowed" | "allowed_warning", "unifiedWindows": {"seven_day": {"utilization": int() | float() as 割合, "resetsAt": int() | float() as 戻る時刻}}}:
-            return 聞けた(パーセント=割合 * 100, 戻る時刻=float(戻る時刻))
+        case {"status": "allowed" | "allowed_warning", "unifiedWindows": {"seven_day": {"utilization": int() | float() as 割合}}}:
+            return 聞けた(パーセント=割合 * 100)
     return 聞けない(f"rate_limit_event の形が、知っているものと違う: {str(情報)[:300]}")
 
 
@@ -230,4 +227,4 @@ def 使用率だけを聞く(決まり: 体の決まり, 空の指示: Path, モ
     try:
         return 体を走らせる(replace(決まり, システムの指示=空の指示, モデル=モデル, effort="low"), "「はい」とだけ答える。", 記録を残すか=False, 上限の秒=問い合わせの上限の秒).使用率
     except 体が失敗した as 失敗:
-        return 使えないと断られた(str(失敗)) if 失敗.リミットで断られたか else 聞けない(str(失敗))
+        return 聞けない(str(失敗))

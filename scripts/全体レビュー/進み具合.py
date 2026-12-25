@@ -26,7 +26,7 @@ class 動いている体:
 
 @dataclass(frozen=True)
 class 進みの写し:
-    始めていない区画の数: int
+    始めていない区画の数: int  # @contract やり直しを待っている区画は入れない
     済んだ区画の数: int
     答えが取れなかった区画の理由: dict[str, str]  # @contract 区画の名前ごとの、最後の理由
     指摘の数: int
@@ -52,6 +52,7 @@ class 進み具合:
     def 済んだ(self, 対象: 区画) -> None:
         with self._鍵:
             self._番号ごとの体.pop(対象.番号, None)
+            self._取れなかった.pop(対象.番号, None)
             self._済んだ区画の数 += 1
 
     def 答えが取れなかった(self, 対象: 区画, 理由: str) -> None:
@@ -62,7 +63,6 @@ class 進み具合:
     def 取れなかった区画を列へ戻す(self) -> None:
         with self._鍵:
             self._列.extend(対象 for 対象, _ in self._取れなかった.values())
-            self._取れなかった.clear()
 
     def リミットで断られた(self, 理由: str) -> None:
         with self._鍵:
@@ -92,4 +92,4 @@ class 進み具合:
     def 写し(self) -> 進みの写し:
         with self._鍵:
             取れなかった = {対象.名前: 理由 for 対象, 理由 in self._取れなかった.values()}
-            return 進みの写し(len(self._列), self._済んだ区画の数, 取れなかった, self._指摘の数, self._費用, self._断られた理由, tuple(self._番号ごとの体.values()))
+            return 進みの写し(sum(対象.番号 not in self._取れなかった for 対象 in self._列), self._済んだ区画の数, 取れなかった, self._指摘の数, self._費用, self._断られた理由, tuple(self._番号ごとの体.values()))
