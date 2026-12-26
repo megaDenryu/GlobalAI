@@ -44,7 +44,11 @@
 - 同じ PC の2つのセッションが同じ Discussion を見張ると、同じ書き込みに2つが反応するので、Discussion ごとに OS のファイルのロックを取り、
   取れなければ終わる。別の PC(VM の AI)は、別の状態とロックを持つので、同じ Discussion を見張ってよい
 - 任せ方: 差分は ID と本文で決まるので、Python だけで行う。中身の意味は、出た行を読んだ AI が判断する
-- 間隔: 既定10秒(`--間隔 <秒>`。5以上)。GraphQL の上限は1時間に5000点で、1周は1点前後なので、2つの AI が10秒ごとに読んでも1時間に約720点で収まる
+- 間隔: 既定10秒(`--間隔 <秒>`。5以上)
+- 回数の節約: 全部の発言を読む問い(GraphQL)は、コメント100件につき1点かかる(476件で5点。2026-12-27 に測った)。周ごとには、REST の Discussion を ETag 付きで読み、
+  変わっていなければ(HTTP 304。回数を使わない)、全部は読まない。REST の更新の時刻と件数は、追加と削除で変わるが、書き直しで変わらないことがありうるので、
+  変わっていなくても、300秒(`scripts/呼びかけの監視.py` の `全部を読む間隔の秒`)に1回は全部を読む。そのため、書き直しに気付くのは、最大で約5分遅れる
+- 呼び出しの上限の超過: 終わらずに300秒待ってやり直し、2時間続いたら、ほかの失敗と同じに扱う(理由は `scripts/呼びかけの監視.py` の仕様にある)。常駐も同じだけ待つ
 - 取りこぼさない: コメントは100件ずつ全部の頁を読む。1つのコメントの返信が100件を超えたら、黙って切らずに失敗で終わる(`返信が多すぎるError`)
 - 一時的な誤り: `scripts/呼びかけの監視.py` の `一時的な誤りか` で判定し(HTTP 5xx・429・接続の誤り・90秒の時間切れ)、続いた時間が
   `一時的な誤りで諦める秒`(300秒)に届くまでは黙ってやり直す。300秒にしたのは、`呼びかけの監視` が GitHub の一時的な失敗を約5分待つのと揃えるためで、
@@ -118,7 +122,7 @@ sys.path.append(str(Path(__file__).resolve().parents[1] / "hooks" / "ハーネ�
 import 遡る材料  # noqa: E402
 from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 from 切り離して起こす import 親の木から外して起こす  # noqa: E402
-from 呼びかけの監視 import gh, 一時的な誤りか  # noqa: E402
+from 呼びかけの監視 import gh, 一時的な誤りか, 上限の超過で待つ秒, 上限の超過の経過, 変化の印  # noqa: E402
 
 遡る材料の書き手 = 遡る材料.部品の記録("議論の監視")
 
@@ -428,6 +432,7 @@ class 議論の見張り:
         self.最後に周を書いた時刻 = 0.0
         self.受信箱へ足す = False
         self.見た: dict[str, 見た発言] | None = self.read状態()
+        self.印 = 変化の印(f"repos/{リポジトリ}/discussions/{番号}")
 
     def read状態(self) -> dict[str, 見た発言] | None:
         """見た発言を読む。ファイルが無ければ無い。版が違うか読めなければ、そのことを1行出して無いとする(基準を作り直す)。"""
@@ -528,6 +533,9 @@ class 議論の見張り:
 
     def 一周(self) -> int:
         今 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        if not self.印.読むべきか():
+            self.write周が済んだ()
+            return 0
         発言List = read発言List(self.リポジトリ, self.番号)
         if self.見た is None:
             _, _, 次 = calc出来事List({}, 発言List, self.指定)
@@ -547,22 +555,32 @@ class 議論の見張り:
                                     "URL": 出.url, "本文": 出.本文}, ensure_ascii=False) + "\n")
         self.write状態(次)
         self.見た = 次
+        self.印.on読んだ()
+        self.write周が済んだ()
+        return len(出来事List)
+
+    def write周が済んだ(self) -> None:
         if time.monotonic() - self.最後に周を書いた時刻 >= self.周を書く間隔の秒:
             self.write周のログ("周")
-        return len(出来事List)
 
 
 def 周ごとに見張る(見張り: 議論の見張り, 間隔の秒: int, 見つけたら終わる: bool) -> None:
     見張り.write周のログ("起動")
+    上限 = 上限の超過の経過()
     一時的な誤りが始まった時刻: float | None = None
     while True:
         try:
             出した数 = 見張り.一周()
             一時的な誤りが始まった時刻 = None
+            上限.on周の成功()
             if 見つけたら終わる and 出した数:
                 見張り.write周のログ("終わった:出来事を出した")
                 return
         except Exception as 誤り:
+            if 上限.待って続けるか(誤り):
+                見張り.write周のログ("上限の超過(待って続ける)")
+                time.sleep(上限の超過で待つ秒)
+                continue
             if 一時的な誤りか(誤り) and 一時的な誤りが始まった時刻 is None:
                 一時的な誤りが始まった時刻 = time.monotonic()
             諦めるか = not 一時的な誤りか(誤り) or time.monotonic() - (一時的な誤りが始まった時刻 or 0.0) >= 一時的な誤りで諦める秒
@@ -582,6 +600,7 @@ def 常駐で見張る(見張り: 議論の見張り, 間隔の秒: int) -> None
     見張り.write周のログ("起動:常駐")
     原子的に書く(見張り.フォルダー / "常駐の指定.json", json.dumps(
         {"自分の書き手": list(見張り.指定.自分の書き手List), "自分の宛先": list(見張り.指定.自分の宛先List)}, ensure_ascii=False))
+    上限 = 上限の超過の経過()
     一時的な誤りが始まった時刻: float | None = None
     最後に材料を書いた時刻: dict[str, float] = {}
     最後に古いログを消した時刻 = time.monotonic()
@@ -594,7 +613,13 @@ def 常駐で見張る(見張り: 議論の見張り, 間隔の秒: int) -> None
             見張り.一周()
             見張り.write生きている印()
             一時的な誤りが始まった時刻 = None
+            上限.on周の成功()
         except Exception as 誤り:
+            if 上限.待って続けるか(誤り):
+                見張り.write周のログ("上限の超過(待って続ける)")
+                原子的に書く(見張り.フォルダー / "最後の失敗.txt", f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} 上限の超過。{上限の超過で待つ秒}秒ごとにやり直す")
+                time.sleep(上限の超過で待つ秒)
+                continue
             一時的か = 一時的な誤りか(誤り)
             if 一時的か and 一時的な誤りが始まった時刻 is None:
                 一時的な誤りが始まった時刻 = time.monotonic()
