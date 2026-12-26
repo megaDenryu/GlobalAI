@@ -7,7 +7,7 @@
   <reads>
     <read>
       <path>~/.claude/規約/Codexを使うとき.md</path>
-      <when>大佐が将軍から Codex を使うよう指示されたとき。「sol の援軍兵士を使う大佐は1人に限る」を読む</when>
+      <when>大佐が将軍から Codex を使うよう指示されたとき。「援軍兵士を使う大佐は1人に限る」を読む</when>
     </read>
     <read>
       <path>{GlobalAI}/archive/commands/agy-review.md</path>
