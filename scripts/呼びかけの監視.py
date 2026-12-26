@@ -38,7 +38,9 @@
   続いた長さの実績は無い(3件とも、終わったので続きを見ていない)ので、実績が出たら数を書き換える
 - 呼び出しの上限の超過: GitHub の回数の枠は、同じアカウントのほかの PC・セッション・道具と共有で、この見張りが使わなくても尽きる。
   上限に当たった周は、終わらずに `上限の超過で待つ秒`(300秒)待ってやり直す。枠は1時間ごとに戻るので、`上限の超過で諦める秒`(2時間)続いたときだけ、
-  枠の戻りで直らない失敗と見て、一時的でない誤りと同じに終わって知らせる。戻る時刻は使わない(`gh api rate_limit` の答えが、
+  枠の戻りで直らない失敗と見て、一時的でない誤りと同じに終わって知らせる。
+  GraphQL(Discussions)と REST(issue と PR)の枠は別なので、GraphQL の枠だけが尽きたときは、Discussions だけを待たせ、issue と PR は毎周見続ける。
+  待ちに入ったときと戻ったときに、標準出力へ1行ずつ出す。REST の枠が尽きて周の全体が待った回は、`周.log` に `<時刻> 上限の超過(待って続ける)` を残す。戻る時刻は使わない(`gh api rate_limit` の答えが、
   実際に当たっている枠と違うことがあったため)
 - 回数の節約: Discussions の問い(GraphQL)は1回15点かかる(2026-12-27 に測った)。REST の一覧を ETag 付きで読み、変わっていなければ(HTTP 304。回数を使わない)
   問いを出さない。REST の更新の時刻は、古いコメントの書き直しで変わらないことがありうるので、`全部を読む間隔の秒`(300秒)に1回は、変わっていなくても読む。
@@ -53,10 +55,11 @@
   終わった知らせで起こされた回数のうち、一時的な誤りによるもの(GlobalAI の issue #37 の集計。HTTP 5xx の文のもの)は、少ないほど良い。
   `周.log` は成功した周だけ書くので、一時的な誤りでやり直した周の分だけ途切れが延びる。生きている間の途切れは、
   最大で(一時的な誤りで諦める周の数 + 1)周ぶん(約6分に、周の所要時間を足したもの)になる。それを超えて途切れたら、見張りが止まっていた。
+  ただし、`上限の超過(待って続ける)` の行の後の約5分は、止まっていたのではなく待っていた。
   一時的な誤りでやり直した回数は、残さない(読む者がいないため)。残す必要が出たら、ここに残す所と形を書いて足す
 - 終了コード: 0 は、`--見つけたら終わる` で呼びかけを見つけて終わった。2 は、リポジトリが渡されていない。3 は、別のセッションがもう見張っている。
   4 は、失敗で終わった(一時的でない誤りか、一時的な誤りが続いた)
-- ほかの道具から使われる部品: `scripts/議論の監視.py` が `gh`・`一時的な誤りか`・`上限の超過の経過`・`上限の超過か`・`上限の超過で待つ秒`・`変化の印` を import する。これらの形と意味を変えるときは、そちらも直す
+- ほかの道具から使われる部品: `scripts/議論の監視.py` が `gh`・`一時的な誤りか`・`上限の超過の経過`・`上限の超過で待つ秒`・`変化の印` を import する。これらの形と意味を変えるときは、そちらも直す
 使い方: python 呼びかけの監視.py [--見つけたら終わる] <owner/repo>...
 --見つけたら終わる: 1周で1件以上見つけたら、出してから終わる。Bash のバックグラウンドで走らせ、終わった知らせで起きるときに使う
 """
@@ -186,8 +189,26 @@ class Discussionsの見張り:
         self.リポジトリ = リポジトリ
         self.印 = 変化の印(f"repos/{リポジトリ}/discussions?per_page=30&sort=updated&direction=desc")
         self.使っているか: bool | None = None  # まだ見ていなければ None
+        self.上限 = 上限の超過の経過(f"呼びかけの監視: {リポジトリ} の Discussions")
+        self.次に読んでよい時刻 = 0.0
 
     def 読む(self) -> list[tuple[str, str, str, str, str]]:
+        """変わっていれば読む。上限に当たったら、ここで受けて空を返す(読めた issue と PR の呼びかけまで待たせないため)。"""
+        if time.monotonic() < self.次に読んでよい時刻:
+            return []
+        try:
+            一覧 = self.上限を受けずに読む()
+        except ghの呼び出しError as 誤り:
+            if self.上限.待って続けるか(誤り):
+                self.次に読んでよい時刻 = time.monotonic() + 上限の超過で待つ秒
+                return []
+            if 上限の超過か(誤り):
+                raise 上限の超過が続いたError(str(誤り)) from 誤り
+            raise
+        self.上限.on周の成功()
+        return 一覧
+
+    def 上限を受けずに読む(self) -> list[tuple[str, str, str, str, str]]:
         """読んだ文を返す。変わっていなければ空。Discussions を使っていないリポジトリでは、起動の後の最初の1回だけ確かめる(走らせ直すと見直す)。"""
         if self.使っているか is None:
             問い = "query($o:String!,$n:String!){repository(owner:$o,name:$n){hasDiscussionsEnabled}}"
@@ -312,9 +333,12 @@ class リポジトリの見張り:
         # 次の周は少し前から見る(GitHub の反映の遅れで取りこぼさないため)。見た文は中身の鍵で弾く
         self.状態["いつから"] = (datetime.now(timezone.utc) - timedelta(minutes=10)).strftime("%Y-%m-%dT%H:%M:%SZ")
         self.状態のファイル.write_text(json.dumps(self.状態, ensure_ascii=False), encoding="utf-8")
-        with open(self.周のログ, "a", encoding="utf-8") as f:
-            f.write(今 + "\n")
+        self.write周のログ()
         return 見つけた数
+
+    def write周のログ(self, 中身: str = "") -> None:
+        with open(self.周のログ, "a", encoding="utf-8") as f:
+            f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {中身}".rstrip() + "\n")
 
 
 HTTPの状態の行 = re.compile(r"^gh: .*?\bHTTP (\d{3})\)?$", re.MULTILINE)
@@ -357,13 +381,20 @@ def 上限の超過か(誤り: Exception) -> bool:
     return isinstance(誤り, ghの呼び出しError) and re.search(r"(?:API|secondary) rate limit", 誤り.標準エラー, re.IGNORECASE) is not None
 
 
-class 上限の超過の経過:
-    """上限の超過が続いている長さを持つ。周の失敗のたびに `待って続けるか` を聞き、周が成功したら `on周の成功` を呼ぶ。"""
+class 上限の超過が続いたError(RuntimeError):
+    """Discussions の上限の超過が `上限の超過で諦める秒` 続いた。周の側で、もう一度始めから待たせないために型を分ける。"""
 
-    def __init__(self) -> None:
+
+class 上限の超過の経過:
+    """上限の超過が続いている長さを持つ。失敗のたびに `待って続けるか` を聞き、成功したら `on周の成功` を呼ぶ。待ちに入ったときと戻ったときに1行出す。"""
+
+    def __init__(self, 見張るもの: str) -> None:
+        self.見張るもの = 見張るもの
         self.始まった時刻: float | None = None
 
     def on周の成功(self) -> None:
+        if self.始まった時刻 is not None:
+            print(f"[{self.見張るもの}] 回数の上限から戻った。見張りを続ける", flush=True)
         self.始まった時刻 = None
 
     def 待って続けるか(self, 誤り: Exception) -> bool:
@@ -371,6 +402,7 @@ class 上限の超過の経過:
             return False
         if self.始まった時刻 is None:
             self.始まった時刻 = time.monotonic()
+            print(f"[{self.見張るもの}] GitHub の回数の上限に当たった。{上限の超過で待つ秒}秒ごとにやり直す(そのあいだの書き込みは、戻ってから出す)", flush=True)
         return time.monotonic() - self.始まった時刻 < 上限の超過で諦める秒
 
 
@@ -418,7 +450,7 @@ class 失敗の経過:
 
 def 周ごとに見張る(見張りの一覧: list[リポジトリの見張り], 見つけたら終わる: bool) -> None:
     経過 = 失敗の経過(見つけたら終わる)
-    上限 = 上限の超過の経過()
+    上限 = 上限の超過の経過("呼びかけの監視")
     while True:
         見つけた数 = 0
         try:
@@ -432,6 +464,8 @@ def 周ごとに見張る(見張りの一覧: list[リポジトリの見張り],
             if 上限.待って続けるか(誤り):
                 if 見つけたら終わる and 見つけた数:
                     return
+                for 見張り in 見張りの一覧:
+                    見張り.write周のログ("上限の超過(待って続ける)")
                 time.sleep(上限の超過で待つ秒)
                 continue
             match 経過.on周の誤り(誤り, 見つけた数 > 0):
