@@ -9,7 +9,7 @@
   ビルドの結果を待つために終わる回でも合図は出る。要るかは機械で決まらないので、hook は止めず、見分けることをサブエージェントに任せる
 - 受け持つ範囲: `background_tasks` の種類が `shell` で動いているもののうち、`agent_transcript_path` の会話の記録に、起動した跡があるものだけ。
   起動した跡は2つの形があり、両方を読む: `toolUseResult.backgroundTaskId` の欄(対話のセッションで見た)と、道具の返事の文の中の ID(`claude -p` では欄が無かった)。`background_tasks` はセッション全体の一覧なので、跡の無いものは他の体のシェルとして扱い、指示に出さない。
-  Monitor は自分の上限で終わるので扱わない。サブエージェント自身がさらに起動した子のシェルは、子が終わるときに扱う
+  Monitor は、多くが自分の上限で終わるので扱わない(上限の無い persistent の Monitor が残る場面は漏れる)。サブエージェント自身がさらに起動した子のシェルは、子が終わるときに扱う
 - 差し戻しは、同じサブエージェントの同じシェルにつき1回。指示したシェルは `<設定フォルダ>/残ったシェルの指示/指示したシェル/<session_id>_<agent_id>.json` で覚える。
   `stop_hook_active` が真の回は差し戻さない(差し戻しが続くのを防ぐ)
 - 出力: 差し戻すときだけ、標準出力に `{"decision": "block", "reason": …}`。終了コードは常に0。例外が出たら差し戻さず、遡る材料に書く。
@@ -42,7 +42,7 @@ from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 記録を残す日数 = 14
 識別子の形 = re.compile(r"[A-Za-z0-9_-]+")
 コマンドを見せる長さ = 400
-背景で起動した返事の形 = re.compile(r"Command [^\n]*?background (?:with ID: |\(ID: )([A-Za-z0-9_-]+)")
+背景で起動した返事の形 = re.compile(r"(?m)^Command [^\n]*?background (?:with ID: |\(ID: )([A-Za-z0-9_-]+)")
 
 
 class 入力の形のError(Exception):
@@ -130,16 +130,20 @@ def read自分が起動したID(体: 終わろうとした体) -> set[str]:
             if isinstance(結果, dict) and isinstance(結果.get("backgroundTaskId"), str):
                 起動したID.add(結果["backgroundTaskId"])
             for 文 in read返事の文List(中身):
-                一致 = 背景で起動した返事の形.match(文)
-                if 一致 is not None:
-                    起動したID.add(一致.group(1))
+                起動したID.update(背景で起動した返事の形.findall(文))
     if 背景で起動した跡がある and not 起動したID:
         遡る材料.部品の記録(部品の名前).書く("起動したIDを読めない", f"体の型: {体.型}。背景で起動した跡はあるが、シェルの ID を1つも読めなかった")
     return 起動したID
 
 
-def calc指示の文(シェルList: list[動いているシェル], *, エージェント: str) -> str:
-    一覧 = "\n".join(f"- ID `{シェル.ID}`: {シェル.説明}\n  コマンド: {シェル.コマンド[:コマンドを見せる長さ]}" for シェル in シェルList)
+def calc一覧(シェルList: list[動いているシェル]) -> str:
+    return "\n".join(f"- ID `{シェル.ID}`: {シェル.説明}\n  コマンド: {シェル.コマンド[:コマンドを見せる長さ]}" for シェル in シェルList)
+
+
+def calc指示の文(シェルList: list[動いているシェル], *, 前に指示したシェルList: list[動いているシェル], エージェント: str) -> str:
+    一覧 = calc一覧(シェルList)
+    if 前に指示したシェルList:
+        一覧 += "\n\n次のシェルは、前の指示のときに残したものです。決め直さなくて構いません。残すシェルに数えてください。\n\n" + calc一覧(前に指示したシェルList)
     return f"""あなたが起動したシェルが、まだ動いています。
 
 {一覧}
@@ -149,11 +153,11 @@ def calc指示の文(シェルList: list[動いているシェル], *, エージ
 - 残す: まだ使う結果を出しているもの(ビルド・検査など)、結果を待っているもの、起動元に頼まれて動かし続けているもの(見張り・サーバーなど)。
 - 止める: 結果をもう受け取ったもの、待つ相手がもう終わっていて条件が満たされることのないもの、入力待ちで固まっているもの。TaskStop に ID を渡して止めます。
 
-長く動いていることだけを理由に止めないでください。要るか分からないものは、止めずに残してください。この一覧に無いシェルは、ほかの体のものなので、止めないでください。
+長く動いていることだけを理由に止めないでください。要るか分からないものは、止めずに残してください。この一覧に無いシェルは、止めないでください。
 
 止めるものがあるのに TaskStop を使えないときは、ほかの方法で止めず、起動元に頼んでください。報告に「要らないシェルが残っている。TaskStop に {エージェント} を渡すと止められる」と書きます。残すシェルが1つでもあれば、この頼みは書かないでください(残すシェルも一緒に止まるため)。
 
-まだ結果を待って作業を続けるなら、残すと決めて、そのまま待って構いません。作業を終えるなら、前の報告の中身を省かずに、残したシェルの ID と理由を足して報告してください。この指示は、同じシェルについては1回だけ出ます。"""
+まだ結果を待って作業を続けるなら、残すと決めて、そのまま待って構いません。直前に出した報告は、まだ起動元に届いていません。作業を終えるなら、その報告の中身を省かずに、残したシェルの ID と理由を足して報告してください。この指示は、同じシェルについては1回だけ出ます。"""
 
 
 def write出た回(置き場: Path, 体の型: str, 出来事: Literal["指示した", "指示の後"], シェルの数: int) -> None:
@@ -186,13 +190,14 @@ def 指示する(体: 終わろうとした体, 置き場: Path) -> None:
     指示するシェルList = [シェル for シェル in 体.セッションのシェルList if シェル.ID in 起動したID - 指示したID]
     if not 指示するシェルList:
         return
+    前に指示したシェルList = [シェル for シェル in 体.セッションのシェルList if シェル.ID in 指示したID]
     覚え.parent.mkdir(parents=True, exist_ok=True)
     覚え.write_text(json.dumps(sorted(指示したID | {シェル.ID for シェル in 指示するシェルList})), encoding="utf-8")
     write出た回(置き場, 体.型, "指示した", len(指示するシェルList))
     remove古い記録(置き場)
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
-    print(json.dumps({"decision": "block", "reason": calc指示の文(指示するシェルList, エージェント=体.エージェント)}, ensure_ascii=False))
+    print(json.dumps({"decision": "block", "reason": calc指示の文(指示するシェルList, 前に指示したシェルList=前に指示したシェルList, エージェント=体.エージェント)}, ensure_ascii=False))
 
 
 def main() -> None:
