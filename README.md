@@ -286,7 +286,7 @@ claude-dir = "~/.claude-personal"
 ### 別 PC での Gemini 連携セットアップ(フック・statusLine・注意点)
 
 - **モード維持フック**: `~/.gemini/config/hooks.json` の `PreInvocation` に `python <GlobalAI>/hooks/Geminiのモードの維持/入口.py` を登録する(既存のキーと別名で並べる)。各ターンの最初に `~/.gemini/config/active-modes/<会話ID>.json` を読んで現在のモードを 1 行だけ差し込み、最終更新から 1 週間以上経った状態ファイルを自動で削除する。
-- **statusLine**: `~/.gemini/antigravity-cli/settings.json` の `statusLine` に `python <GlobalAI>/hooks/Geminiの状態行/入口.py` を登録する。Claude Code と同じ 2 行構成(1 行目: モデル・モード・`ctx %`・非作業時の `idle xm/5m` / `idle xm/14m` / `timeout xm`・`5h %`/`7d %`(実スキーマ `quota.gemini-5h` / `quota.gemini-weekly` とリセット残り時間) / 2 行目: `~/...` パスと `[branch ↑先行 ↓遅れ]`)を表示し、入力 JSON を `~/.gemini/config/statusline/<会話ID>.json` へ書き出す(7 日以上古いものは自動削除)。
+- **statusLine**: `~/.gemini/antigravity-cli/settings.json` の `statusLine` に `python <GlobalAI>/hooks/gemini_statusline/入口.py` を登録する。Claude Code と同じ 2 行構成(1 行目: モデル・モード・`ctx %`・非作業時の `idle xm/5m` / `idle xm/14m` / `timeout xm`・`5h %`/`7d %`(実スキーマ `quota.gemini-5h` / `quota.gemini-weekly` とリセット残り時間) / 2 行目: `~/...` パスと `[branch ↑先行 ↓遅れ]`)を表示し、入力 JSON を `~/.gemini/config/statusline/<会話ID>.json` へ書き出す(7 日以上古いものは自動削除)。
 - **Windows の注意**: Antigravity CLI は `cmd /c` へ配列でコマンドを渡すため、パスに空白が無い場合はダブルクォートで囲まない(`python "C:\...\入口.py"` のように書くと `\"C:\...\入口.py\"` と誤認されて失敗する)。
 - **常時ルールの注意**: `~/.gemini/config/rules/` に `CLAUDE.md` 全文読込を強制するルールがあると、モードごとの読み込み方針と衝突する。YAML frontmatter(`trigger:`)が無いファイルは `Invalid rule trigger` エラーにもなるため置かない。
 
