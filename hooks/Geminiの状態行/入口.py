@@ -19,12 +19,14 @@ import re
 import subprocess
 import sys
 import time
+import traceback
 from pathlib import Path
 from typing import Any
 
 MODE_DIR_REL = Path(".gemini") / "config" / "active-modes"
 STATUSLINE_DUMP_DIR_REL = Path(".gemini") / "config" / "statusline"
 RETENTION_SECONDS = 7 * 24 * 60 * 60
+BRANCH_CACHE_TTL_SECONDS = 60
 SAFE_ID_PATTERN = re.compile(r"^[A-Za-z0-9._-]+$")
 COLORS = {
     "dim": 90,
@@ -112,6 +114,8 @@ def dump_payload(payload: dict[str, Any], conversation_id: str | None, dump_dir:
         dump_dir.mkdir(parents=True, exist_ok=True)
         cutoff = time.time() - RETENTION_SECONDS
         for old in dump_dir.glob("*.json"):
+            if old.name.startswith("_"):
+                continue
             try:
                 if old.is_file() and old.stat().st_mtime < cutoff:
                     old.unlink()
@@ -237,28 +241,96 @@ def run_git(args: list[str], cwd: str) -> str | None:
             text=True,
             encoding="utf-8",
             errors="replace",
-            timeout=1.5,
+            timeout=0.8,
         )
     except (OSError, subprocess.SubprocessError):
         return None
     return result.stdout.strip() if result.returncode == 0 else None
 
 
-def format_branch(cwd: str) -> str | None:
-    branch = run_git(["branch", "--show-current"], cwd)
-    if branch is None:
+def find_git_dir(cwd: str) -> Path | None:
+    current = Path(cwd)
+    for directory in (current, *current.parents):
+        dot_git = directory / ".git"
+        if dot_git.is_dir():
+            return dot_git
+        if dot_git.is_file():
+            try:
+                content = dot_git.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                return None
+            if content.startswith("gitdir:"):
+                raw_target = content[len("gitdir:") :].strip()
+                target = Path(raw_target)
+                return target if target.is_absolute() else (directory / target).resolve()
+            return None
+    return None
+
+
+def read_git_head(cwd: str) -> str | None:
+    git_dir = find_git_dir(cwd)
+    if git_dir is None:
         return None
-    display = branch or run_git(["rev-parse", "--short", "HEAD"], cwd) or "?"
+    head_file = git_dir / "HEAD"
+    try:
+        head = head_file.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        return None
+    if head.startswith("ref: refs/heads/"):
+        return head[len("ref: refs/heads/") :]
+    if head.startswith("ref: "):
+        return head[len("ref: ") :]
+    if len(head) >= 7:
+        return head[:7]
+    return "?"
+
+
+def read_ahead_behind(cwd: str, display: str, cache_dir: Path | None, now: float) -> tuple[int, int]:
+    cache_path = cache_dir / "_branch_cache.json" if cache_dir is not None else None
+    cache: dict[str, Any] = {}
+    if cache_path is not None and cache_path.is_file():
+        try:
+            loaded = json.loads(cache_path.read_text(encoding="utf-8"))
+            if isinstance(loaded, dict):
+                cache = loaded
+        except (OSError, json.JSONDecodeError):
+            cache = {}
+    key = f"{cwd}|{display}"
+    entry = cache.get(key)
+    if isinstance(entry, dict):
+        ts = as_float(entry.get("ts"))
+        ahead = entry.get("ahead")
+        behind = entry.get("behind")
+        if ts is not None and now - ts < BRANCH_CACHE_TTL_SECONDS and isinstance(ahead, int) and isinstance(behind, int):
+            return ahead, behind
     counts = run_git(["rev-list", "--left-right", "--count", "HEAD...@{u}"], cwd)
-    marks: list[str] = []
+    ahead, behind = 0, 0
     if counts:
         fields = counts.split()
         if len(fields) == 2 and fields[0].isdigit() and fields[1].isdigit():
             ahead, behind = int(fields[0]), int(fields[1])
-            if ahead > 0:
-                marks.append(colorize("green", f"↑{ahead}"))
-            if behind > 0:
-                marks.append(colorize("yellow", f"↓{behind}"))
+    if cache_path is not None:
+        try:
+            cache_dir.mkdir(parents=True, exist_ok=True)
+            cache[key] = {"ts": now, "ahead": ahead, "behind": behind}
+            tmp = cache_path.with_suffix(".json.tmp")
+            tmp.write_text(json.dumps(cache, ensure_ascii=False), encoding="utf-8")
+            tmp.replace(cache_path)
+        except OSError:
+            pass
+    return ahead, behind
+
+
+def format_branch(cwd: str, cache_dir: Path | None = None, now: float = 0.0) -> str | None:
+    display = read_git_head(cwd)
+    if display is None:
+        return None
+    ahead, behind = read_ahead_behind(cwd, display, cache_dir, now)
+    marks: list[str] = []
+    if ahead > 0:
+        marks.append(colorize("green", f"↑{ahead}"))
+    if behind > 0:
+        marks.append(colorize("yellow", f"↓{behind}"))
     styled = colorize("magenta", display)
     return f"{styled} {' '.join(marks)}" if marks else styled
 
@@ -271,7 +343,7 @@ def shorten_path(raw_path: str) -> str:
     return normalized
 
 
-def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path, last_active_at: float | None, now: float) -> str:
+def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path, last_active_at: float | None, now: float, dump_dir: Path | None = None) -> str:
     parts: list[str] = []
     model_text = format_model(payload)
     if model_text:
@@ -306,33 +378,53 @@ def render(payload: dict[str, Any], conversation_id: str | None, mode_dir: Path,
     if cwd is None:
         return line1
 
-    branch = format_branch(cwd)
+    branch = format_branch(cwd, dump_dir, now)
     place = colorize("blue", shorten_path(cwd))
     line2 = f"{place} {colorize('dim', '[')}{branch}{colorize('dim', ']')}" if branch else place
     return f"{line1}\n{line2}" if line1 else line2
 
 
+def log_error(dump_dir: Path, message: str) -> None:
+    try:
+        dump_dir.mkdir(parents=True, exist_ok=True)
+        log_path = dump_dir / "_errors.log"
+        stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+        with log_path.open("a", encoding="utf-8") as handle:
+            handle.write(f"[{stamp}] {message}\n")
+    except OSError:
+        return
+
+
 def main() -> int:
+    start = time.perf_counter()
+    home = Path.home()
+    dump_override = os.environ.get("GEMINI_STATUSLINE_DUMP_DIR")
+    dump_dir = Path(dump_override) if dump_override else home / STATUSLINE_DUMP_DIR_REL
     try:
         payload = read_payload()
         if payload is None:
+            log_error(dump_dir, "payload is None (empty or invalid JSON)")
             return 0
-        home = Path.home()
         mode_override = os.environ.get("GEMINI_ACTIVE_MODES_DIR")
-        dump_override = os.environ.get("GEMINI_STATUSLINE_DUMP_DIR")
         mode_dir = Path(mode_override) if mode_override else home / MODE_DIR_REL
-        dump_dir = Path(dump_override) if dump_override else home / STATUSLINE_DUMP_DIR_REL
         conversation_id = extract_conversation_id(payload)
         now = time.time()
         previous = read_previous_last_active(conversation_id, dump_dir)
         last_active_at = resolve_last_active(payload, previous, now)
         dump_payload(payload, conversation_id, dump_dir, last_active_at)
-        text = render(payload, conversation_id, mode_dir, last_active_at, now)
+        text = render(payload, conversation_id, mode_dir, last_active_at, now, dump_dir)
         if text:
             sys.stdout.buffer.write(text.encode("utf-8"))
             sys.stdout.buffer.flush()
     except Exception:
-        return 0
+        log_error(dump_dir, traceback.format_exc().rstrip())
+        sys.stderr.write(traceback.format_exc())
+        sys.stderr.flush()
+        return 1
+    finally:
+        elapsed_ms = (time.perf_counter() - start) * 1000.0
+        if elapsed_ms >= 500.0:
+            log_error(dump_dir, f"slow run: {elapsed_ms:.0f}ms")
     return 0
 
 
