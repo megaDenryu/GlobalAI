@@ -309,7 +309,7 @@ def read_ahead_behind(cwd: str, display: str, cache_dir: Path | None, now: float
         fields = counts.split()
         if len(fields) == 2 and fields[0].isdigit() and fields[1].isdigit():
             ahead, behind = int(fields[0]), int(fields[1])
-    if cache_path is not None:
+    if cache_dir is not None and cache_path is not None:
         try:
             cache_dir.mkdir(parents=True, exist_ok=True)
             cache[key] = {"ts": now, "ahead": ahead, "behind": behind}
