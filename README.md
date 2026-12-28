@@ -223,7 +223,7 @@ python .\tools\generate_agent_skills.py --claude-dir "$HOME\.claude-personal"
 
 ## Codex用のスキルと組になる設定フォルダ
 
-Codexと組になる設定フォルダとは、Codex用のスキルの中身の元にするClaudeの設定フォルダのことである。Codex用のスキルの置き場 `~/.agents/skills` はPCに1か所しかないが、Claudeの設定フォルダはPCに複数ありうる。そこで、Codexと組になる設定フォルダを、PCごとに1つ、`~/.agents/globalai-codex.toml` に書く。
+Codexと組になる設定フォルダとは、Codex用のスキルの中身の元にするClaudeの設定フォルダを指す。Codex用のスキルの置き場 `~/.agents/skills` はPCに1か所しかないが、Claudeの設定フォルダはPCに複数ありうる。そこで、Codexと組になる設定フォルダを、PCごとに1つ、`~/.agents/globalai-codex.toml` に書く。
 
 ```toml
 # Codex用のスキルと組になる設定フォルダ
@@ -251,7 +251,7 @@ Astra の主担当セッションは、ユーザーや対象リポジトリの�
 
 ## opencodeのエージェントと組になる設定フォルダ
 
-opencodeと組になる設定フォルダとは、opencodeのエージェントの中身の元にするClaudeの設定フォルダのことである。opencodeのグローバルの設定フォルダ(この生成器は `~/.config/opencode` を使う)はPCに1か所しかないが、Claudeの設定フォルダはPCに複数ありうる。そこで、opencodeと組になる設定フォルダを、PCごとに1つ、`~/.config/opencode/globalai-opencode.toml` に書く。
+opencodeと組になる設定フォルダとは、opencodeのエージェントの中身の元にするClaudeの設定フォルダを指す。opencodeのグローバルの設定フォルダ(この生成器は `~/.config/opencode` を使う)はPCに1か所しかないが、Claudeの設定フォルダはPCに複数ありうる。そこで、opencodeと組になる設定フォルダを、PCごとに1つ、`~/.config/opencode/globalai-opencode.toml` に書く。
 
 ```toml
 # opencodeのエージェントと組になる設定フォルダ
@@ -262,7 +262,7 @@ claude-dir = "~/.claude-personal"
 - 生成器は、組になる設定フォルダを生成するときだけ、`~/.config/opencode/agents` のエージェントを作り直す。生成した本文のパスは、その設定フォルダのファイルを指す。ほかの設定フォルダの生成と `--check` は、`~/.config/opencode` に触らない
 - 生成の印の無い手書きの定義が同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無い定義は、`STALE` の対象にもならず、削除されない
 - このファイルが無いPCは、opencodeを使わないものとして扱い、`~/.config/opencode` に何も作らない。このとき、生成の印のある定義が `agents` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
-- `update_claude_config.py` が、gitでない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.config/opencode/agents` を含めない。手書きの定義も入る場所であり、コピーから書き戻すと手書きの定義まで消えるためである。生成し直せば、opencodeのエージェントは作り直せる
+- `update_claude_config.py` が、gitでない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.config/opencode/agents` を含めない。手書きの定義も入る場所であり、コピーから書き戻すと手書きの定義まで消えるため。生成し直せば、opencodeのエージェントは作り直せる
 
 実装は `tools/opencode_pairing.py`(組)・`tools/opencode_agent.py`(定義の先頭の欄)・`tools/target_markers.py`(本文の実行先ごとの範囲)にある。
 
@@ -279,7 +279,7 @@ claude-dir = "~/.claude-personal"
 - 生成器は、組になる設定フォルダを生成するときで、かつ `agy` の目印がオンのときだけ、正本の `<targets>` に `gemini` を含むスキルを `~/.gemini/config/skills/<name>/SKILL.md` へ生成する。ほかの設定フォルダの生成と `--check` は、`~/.gemini/config` に触らない
 - 生成の印の無い手書きのスキルが同じ名前で既にあるときは、`--force` を付けるまで上書きしない。印の無いスキルは、`STALE` の対象にもならず、削除されない
 - このファイルが無い PC は、Gemini 用のスキルを自動生成しないものとして扱い、`~/.gemini/config` に何も作らない。このとき、生成の印のあるスキルが `~/.gemini/config/skills` に残っていると、どの実行もそれを更新しないため、生成器は毎回警告を出す
-- `update_claude_config.py` が、git でない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.gemini/config/skills` を含めない。手書きのスキルも入る場所であり、コピーから書き戻すと手書きのスキルまで消えるためである
+- `update_claude_config.py` が、git でない設定フォルダのために取るコピー(`globalai-backup/`)には、`~/.gemini/config/skills` を含めない。手書きのスキルも入る場所であり、コピーから書き戻すと手書きのスキルまで消えるため
 
 実装は `tools/gemini_pairing.py` にある。
 
@@ -349,7 +349,7 @@ hook `失敗を隠すパイプの拒み` は、`検査 | tail` のように前�
 codex = false
 ```
 
-`globalai-features.toml` と `globalai-codex.toml` は、どちらも人が手で書くので、注釈を書ける TOML にしている。前の書式の `globalai-features.txt` と `globalai-codex.txt` が残っていると、生成器は、TOML へ移すよう示して失敗する。黙って読み飛ばすと、切り替えがオンに戻るためである。
+`globalai-features.toml` と `globalai-codex.toml` は、どちらも人が手で書くので、注釈を書ける TOML にしている。前の書式の `globalai-features.txt` と `globalai-codex.txt` が残っていると、生成器は、TOML へ移すよう示して失敗する。黙って読み飛ばすと、切り替えがオンに戻るため。
 
 `codex` がオフのときは、次の2つが起きる。
 
@@ -360,7 +360,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 
 `opencode` がオフのときは、`opencode` の目印が付いた文書(スキル `opencode2の使い方`)を生成しない。`<opencode />` を持つエージェントのopencode用の定義(組になる設定フォルダだけ)も生成せず、前に生成したものを削除する。`--check` は、削除されていないものを `STALE` として報告する。
 
-`codex` をオフにしたときに、本文の側で必要になる分岐(「Codexが使えないときは…」)は、書かなくてよい。範囲ごと消えるためである。
+`codex` をオフにしたときに、本文の側で必要になる分岐(「Codexが使えないときは…」)は、書かなくてよい。範囲ごと消えるため。
 
 ## 生成器が埋める行(generated)
 
@@ -412,7 +412,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 
 ## 読むファイルの表
 
-本文の途中に「〇〇を読め」と書いてあるだけでは、読む側がそのファイルを読み飛ばすことがある。スキルは名前と「いつ使うか」が最初から見えるため読まれるが、規約・スキル・文書への指示は本文の奥にあるためである。そこで、読むべきファイルと条件を、本文から取り出して表にし、本体の先頭へ置く。
+本文の途中に「〇〇を読め」と書いてあるだけでは、読む側がそのファイルを読み飛ばすことがある。スキルは名前と「いつ使うか」が最初から見えるため読まれるが、規約・スキル・文書への指示は本文の奥にあるため。そこで、読むべきファイルと条件を、本文から取り出して表にし、本体の先頭へ置く。
 
 正本のルート要素(`<skill>`・`<agent>`・`<rule>`)に、任意の `<reads>` を書く。`<read>` の子は、`<path>`(`~/.claude/` で始まるパス)と、1行の `<when>`(いつ読むか。`|` は使えない)である。
 
@@ -434,7 +434,7 @@ Codex用のスキル(`~/.agents/skills`)を作るかは、この目印でなく�
 @~/.claude/reading-table.md
 ````
 
-- 表のファイルが、生成物にも実際の `~/.claude` にも無いときは、警告を出す(失敗にはしない)。ほかの規約とスキルを GlobalAI へ移している途中のためである
+- 表のファイルが、生成物にも実際の `~/.claude` にも無いときは、警告を出す(失敗にはしない)。ほかの規約とスキルを GlobalAI へ移している途中のため
 - 表を置いても、読むかどうかは読む側が決める。そのため、`<reads>` を持つエージェントの大佐・兵士は、報告に、条件に当たったファイルを読んだかどうかを書く
 
 ## CLAUDE.md
@@ -491,7 +491,7 @@ python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-personal"    
 5. 生成し、もう一度 `--check` を通す。失敗したら、生成物の配置場所の変更を `git stash` に退避して止まる(捨てない)。
 6. 成功したら、`GlobalAI <短いハッシュ> から生成物を更新する` というコミットを `~/.claude` に作る。戻すときは、そのコミットを `git revert` する。
 
-生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場を `<生成先>/globalai-backup/` へコピーする。生成先がCodexと組になる設定フォルダなら、`~/.agents/skills` もコピーする。組にならない設定フォルダのコピーに `~/.agents/skills` を含めると、書き戻したときに、組になる設定フォルダの生成が後から書いたCodex用のスキルを古いコピーで上書きしてしまうためである。コピー先は1か所だけで、実行するたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、このコピーから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、コピーにも書き戻しにも含めない。
+生成先が git リポジトリでないときは、警告を出して進める。コミットと `git stash` の代わりに、生成の前に、生成物の置き場を `<生成先>/globalai-backup/` へコピーする。生成先がCodexと組になる設定フォルダなら、`~/.agents/skills` もコピーする。組にならない設定フォルダのコピーに `~/.agents/skills` を含めると、書き戻したときに、組になる設定フォルダの生成が後から書いたCodex用のスキルを古いコピーで上書きしてしまうため。コピー先は1か所だけで、実行するたびに入れ替わるので増えない。戻せるのは直前の1回の更新だけである。生成に失敗したら、このコピーから自動で書き戻す。成功したあとで戻すときは、次を実行する。claude.ai から同期されるスキル(`skills/synced/`)は、コピーにも書き戻しにも含めない。
 
 ```powershell
 python .\tools\update_claude_config.py --claude-dir "$HOME\.claude-work" --restore
@@ -507,4 +507,4 @@ Linux のマシンで使うときの決めごとの例:
 
 - 機能の目印は、そのマシンに無い道具を外す。例えば Antigravity CLI(agy)が無いマシンでは、設定フォルダの `globalai-features.toml` に `agy = false` と書き、agy に関わる文書と、agy を使うスクリプト(`scripts/gemini-japanese-check.sh` など)を使わない。opencode を使うマシンでは、`~/.config/opencode/globalai-opencode.toml` に組を書き、opencode のエージェントを生成する。Codex を使わないマシンでは、Codex の組のファイルは置かない。
 - hooks は設定フォルダの `settings.json` に、そのマシンの GlobalAI のパスで `python3` を指して登録する。登録するものと順は、上の表の `hooks/` の行にある。
-- `自分のコンパクション` の hooks は登録しない。端末のアプリ(Orca など)のペインを操作する仕組みに依存するためである。自分のコンパクション・自分の再起動のスキルも、端末のアプリが無いマシンでは使えない。
+- `自分のコンパクション` の hooks は登録しない。端末のアプリ(Orca など)のペインを操作する仕組みに依存するため。自分のコンパクション・自分の再起動のスキルも、端末のアプリが無いマシンでは使えない。

@@ -10,7 +10,7 @@
 
 # SengenEgui 運用スキル
 
-SengenEgui とは、egui の上で画面を宣言的に組む Rust のライブラリのことである。リポジトリは GitHub の `megaDenryu/SengenEgui` である。
+SengenEgui とは、egui の上で画面を宣言的に組む Rust のライブラリを指す。リポジトリは GitHub の `megaDenryu/SengenEgui` である。
 
 ## 正本
 

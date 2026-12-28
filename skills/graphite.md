@@ -10,7 +10,7 @@
 
 # Graphite 運用スキル
 
-Graphite とは、型付きの図式グラフ(ノード種別・役割名つきの辺・多重度の制約)を Rust の型システムと所有権に乗せる proc-macro DSL とランタイムのことである。リポジトリは `C:\devs\Graphite`(GitHub: `megaDenryu/Graphite`)。正本の文書は同リポジトリの `README.md` と `docs/`(索引: `docs/README.md`)にあり、本スキルは AI が別リポジトリで Graphite を使うときの運用知識だけを持つ。
+Graphite とは、型付きの図式グラフ(ノード種別・役割名つきの辺・多重度の制約)を Rust の型システムと所有権に乗せる proc-macro DSL とランタイムを指す。リポジトリは `C:\devs\Graphite`(GitHub: `megaDenryu/Graphite`)。正本の文書は同リポジトリの `README.md` と `docs/`(索引: `docs/README.md`)にあり、本スキルは AI が別リポジトリで Graphite を使うときの運用知識だけを持つ。
 
 ## 1. 導入 (別リポジトリで使う)
 

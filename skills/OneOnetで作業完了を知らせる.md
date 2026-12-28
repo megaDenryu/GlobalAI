@@ -14,7 +14,7 @@
 
 ## OneOnetの起動と多重起動
 合成音声アプリはCevioAI, AIVoice, voicevox, coeiroinkの4種類が使える。
-CevioAIとAIVoiceは基本的に1つのスレッドと接続しているときは他のスレッドから接続できない。COMで接続するためである。
+CevioAIとAIVoiceは基本的に1つのスレッドと接続しているときは他のスレッドから接続できない。COMで接続するため。
 voicevoxとcoeiroinkはHTTP接続なので制約はない。
 したがって、合成音声ソフトの入り口になるアプリは1つにするべきである。利用者は、インストール済みの `OneOnet.exe` と開発用 `main_launcher.py` を接続用アプリの候補として示している。VoiroStudioの `tool.ps1 -Run 4` は開発用ランチャーのプロセスと待受状態を調べ、`tool.ps1 -Run 2` は開発用ランチャーを起動する。
 
