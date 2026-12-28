@@ -70,14 +70,14 @@ def 古い結果を消す(リポジトリの保存先: Path, 今日: datetime.da
     """保存先を読み直し、古いフォルダーを消す。消せなかったフォルダーは、理由つきで返す"""
     try:
         消す = 消すフォルダーを決める(保存済みの回を読む(リポジトリの保存先), 今日, 今回の名前, 今回の結末, 今回の落ちた工程)
-    except OSError as 誤り:
-        return 消した結果([], [f"{リポジトリの保存先.name}: 保存先を読めない({誤り})"])
+    except OSError as エラー:
+        return 消した結果([], [f"{リポジトリの保存先.name}: 保存先を読めない({エラー})"])
     消した: list[str] = []
     消せなかった: list[str] = []
     for 名前 in 消す:
         try:
             shutil.rmtree(リポジトリの保存先 / 名前)
             消した.append(名前)
-        except OSError as 誤り:
-            消せなかった.append(f"{名前}: {誤り}")
+        except OSError as エラー:
+            消せなかった.append(f"{名前}: {エラー}")
     return 消した結果(消した, 消せなかった)

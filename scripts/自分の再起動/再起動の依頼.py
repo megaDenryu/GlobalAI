@@ -32,8 +32,8 @@ from 再開のモデル import 再開のモデル, parse再開のモデル
 列挙の型 = TypeVar("列挙の型", bound=Enum)
 
 
-def parse列挙か無し(中身: dict[str, object], 鍵: str, 型: type[列挙の型]) -> 列挙の型 | None:
-    値 = 中身.get(鍵)
+def parse列挙か無し(内容: dict[str, object], 鍵: str, 型: type[列挙の型]) -> 列挙の型 | None:
+    値 = 内容.get(鍵)
     if 値 is None:
         return None
     for 候補 in 型:
@@ -64,21 +64,21 @@ class 再起動の依頼:
 
     バージョン: ClassVar[形式のバージョン] = バージョン
 
-    def to中身(self) -> dict[str, object]:
+    def to内容(self) -> dict[str, object]:
         return {"セッション": self.セッション, "ハンドル": self.ハンドル, "claudeのプロセス": self.claudeのプロセス, "作業場所": self.作業場所,
                 "再開の引数List": self.再開の引数List, "再開の指示のファイル": None if self.再開の指示のファイル is None else str(self.再開の指示のファイル), "時刻": self.時刻.isoformat(),
                 "試しか": self.試しか, "起動の引数List": self.起動の引数List, "入口のプロセス": self.入口のプロセス,
                 "再開のモデル": self.再開のモデル.モデル, "モデルの取得元": self.再開のモデル.取得元}
 
     @classmethod
-    def parse中身(cls, 中身: dict[str, object]) -> "再起動の依頼":
-        return cls(セッション=欄(中身, "セッション", str), ハンドル=欄(中身, "ハンドル", str), claudeのプロセス=欄(中身, "claudeのプロセス", int),
-                   作業場所=欄(中身, "作業場所", str), 再開の引数List=parse文字のList(中身.get("再開の引数List"), "再開の引数List"),
-                   再開の指示のファイル=None if 中身.get("再開の指示のファイル") is None else Path(欄(中身, "再開の指示のファイル", str)),
-                   時刻=時刻の欄(中身, "時刻"),
-                   試しか=真偽の欄(中身, "試しか"), 起動の引数List=None if 中身.get("起動の引数List") is None else parse文字のList(中身.get("起動の引数List"), "起動の引数List"),
-                   入口のプロセス=None if 中身.get("入口のプロセス") is None else 欄(中身, "入口のプロセス", int),
-                   再開のモデル=parse再開のモデル(中身))
+    def parse内容(cls, 内容: dict[str, object]) -> "再起動の依頼":
+        return cls(セッション=欄(内容, "セッション", str), ハンドル=欄(内容, "ハンドル", str), claudeのプロセス=欄(内容, "claudeのプロセス", int),
+                   作業場所=欄(内容, "作業場所", str), 再開の引数List=parse文字のList(内容.get("再開の引数List"), "再開の引数List"),
+                   再開の指示のファイル=None if 内容.get("再開の指示のファイル") is None else Path(欄(内容, "再開の指示のファイル", str)),
+                   時刻=時刻の欄(内容, "時刻"),
+                   試しか=真偽の欄(内容, "試しか"), 起動の引数List=None if 内容.get("起動の引数List") is None else parse文字のList(内容.get("起動の引数List"), "起動の引数List"),
+                   入口のプロセス=None if 内容.get("入口のプロセス") is None else 欄(内容, "入口のプロセス", int),
+                   再開のモデル=parse再開のモデル(内容))
 
     def to再開のコマンド(self) -> str:
         return " ".join(["claude", *self.再開の引数List])
@@ -87,7 +87,7 @@ class 再起動の依頼:
         return 短い再開の指示 if self.再開の指示のファイル is None else self.再開の指示のファイル.read_text(encoding="utf-8")
 
     def to手で戻す手順(self) -> str:
-        入力 = f"「{短い再開の指示}」" if self.再開の指示のファイル is None else f"{self.再開の指示のファイル.as_posix()} の中身"
+        入力 = f"「{短い再開の指示}」" if self.再開の指示のファイル is None else f"{self.再開の指示のファイル.as_posix()} の内容"
         return f"メインセッションのペインで `{self.to再開のコマンド()}` を打ち、{入力}を入力する"
 
 
@@ -101,17 +101,17 @@ class 出来事:
     文: str  # 何を見て、何をしたか
     画面の下の行List: list[str]  # 再起動係へ回した・再起動係がさばいた・打ち切った出来事だけが持つ。ほかは空
 
-    def to中身(self) -> dict[str, object]:
-        return {**バージョン.to中身(), "時刻": self.時刻.isoformat(), "段階": self.段階.value if self.段階 else None,
+    def to内容(self) -> dict[str, object]:
+        return {**バージョン.to内容(), "時刻": self.時刻.isoformat(), "段階": self.段階.value if self.段階 else None,
                 "種類": self.種類, "画面": self.画面.value if self.画面 else None, "理由": self.理由.value if self.理由 else None, "文": self.文,
                 "画面の下の行List": self.画面の下の行List}
 
     @classmethod
-    def parse中身(cls, 中身: dict[str, object]) -> "出来事":
-        return cls(時刻=時刻の欄(中身, "時刻"), 段階=parse列挙か無し(中身, "段階", 段階Kind),
-                   種類=parse区分(欄(中身, "種類", str), 出来事KindList, "出来事の種類"), 画面=parse列挙か無し(中身, "画面", 画面Kind),
-                   理由=parse列挙か無し(中身, "理由", 止まった理由Kind), 文=欄(中身, "文", str),
-                   画面の下の行List=parse文字のList(中身.get("画面の下の行List"), "画面の下の行List"))
+    def parse内容(cls, 内容: dict[str, object]) -> "出来事":
+        return cls(時刻=時刻の欄(内容, "時刻"), 段階=parse列挙か無し(内容, "段階", 段階Kind),
+                   種類=parse区分(欄(内容, "種類", str), 出来事KindList, "出来事の種類"), 画面=parse列挙か無し(内容, "画面", 画面Kind),
+                   理由=parse列挙か無し(内容, "理由", 止まった理由Kind), 文=欄(内容, "文", str),
+                   画面の下の行List=parse文字のList(内容.get("画面の下の行List"), "画面の下の行List"))
 
     def toJSONの行(self) -> str:
-        return json.dumps(self.to中身(), ensure_ascii=False)
+        return json.dumps(self.to内容(), ensure_ascii=False)

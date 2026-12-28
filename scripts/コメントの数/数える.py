@@ -32,7 +32,7 @@ class 行の種類(Enum):
 class 分類:
     種類: 行の種類
     印: str = ""
-    中身: str = ""
+    内容: str = ""
     塊の終わりの印: str = ""
     同じ行で閉じる: bool = False
 
@@ -43,16 +43,16 @@ def 行を分類する(行: str, 言語の定義: 言語) -> 分類:
         return 分類(行の種類.空)
     for 印 in 言語の定義.行コメントの印:
         if 前後を除いた行.startswith(印):
-            return 分類(行の種類.行コメント, 印=印, 中身=前後を除いた行[len(印):].strip())
+            return 分類(行の種類.行コメント, 印=印, 内容=前後を除いた行[len(印):].strip())
     for 開始, 終了 in 言語の定義.塊コメントの印:
         if 前後を除いた行.startswith(開始):
             残り = 前後を除いた行[len(開始):]
-            return 分類(行の種類.塊コメント, 印=開始, 中身=残り.lstrip("*! ").strip(), 塊の終わりの印=終了, 同じ行で閉じる=終了 in 残り)
+            return 分類(行の種類.塊コメント, 印=開始, 内容=残り.lstrip("*! ").strip(), 塊の終わりの印=終了, 同じ行で閉じる=終了 in 残り)
     return 分類(行の種類.コード)
 
 
-def コメントの頭のタグ(中身: str) -> list[str]:
-    一致 = タグの頭.match(中身)
+def コメントの頭のタグ(内容: str) -> list[str]:
+    一致 = タグの頭.match(内容)
     if 一致 is None:
         return []
     return list(dict.fromkeys(タグの語.findall(一致.group(1))))
@@ -72,9 +72,9 @@ class 数え途中:
         self.前の行コメントの印 = ""
         self.塊の終わりの印 = ""
 
-    def コメントを始める(self, 中身: str) -> None:
+    def コメントを始める(self, 内容: str) -> None:
         self.コメントの数 += 1
-        タグ一覧 = コメントの頭のタグ(中身)
+        タグ一覧 = コメントの頭のタグ(内容)
         if not タグ一覧:
             self.タグ無し += 1
             return
@@ -94,13 +94,13 @@ class 数え途中:
         if 一つ.種類 is 行の種類.行コメント:
             self.コメントの行 += 1
             if 一つ.印 != self.前の行コメントの印:
-                self.コメントを始める(一つ.中身)
+                self.コメントを始める(一つ.内容)
             self.前の行コメントの印 = 一つ.印
             return
         self.前の行コメントの印 = ""
         if 一つ.種類 is 行の種類.塊コメント:
             self.コメントの行 += 1
-            self.コメントを始める(一つ.中身)
+            self.コメントを始める(一つ.内容)
             self.塊の終わりの印 = "" if 一つ.同じ行で閉じる else 一つ.塊の終わりの印
         elif 一つ.種類 is 行の種類.コード:
             self.コードの行 += 1

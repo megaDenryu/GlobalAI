@@ -127,10 +127,10 @@ def parse入力(hookの入力: object) -> Stopの入力 | None:
     return Stopの入力(セッション=セッション, 会話の記録=Path(会話の記録), 続けさせている=続けさせている)
 
 
-def parse状態(中身: object) -> 読んだ状態 | None:
-    if not isinstance(中身, dict):
+def parse状態(内容: object) -> 読んだ状態 | None:
+    if not isinstance(内容, dict):
         return None
-    位置, 鍵list, 読めない = 中身.get("位置"), 中身.get("知らせた種類"), 中身.get("読めない行を知らせたか")
+    位置, 鍵list, 読めない = 内容.get("位置"), 内容.get("知らせた種類"), 内容.get("読めない行を知らせたか")
     if not isinstance(位置, int) or not isinstance(鍵list, list) or not all(isinstance(鍵, str) for 鍵 in 鍵list):
         return None
     if not isinstance(読めない, bool):
@@ -154,9 +154,9 @@ def read状態(ファイル: Path) -> 読んだ状態:
 
 def write状態(ファイル: Path, 状態: 読んだ状態) -> None:
     ファイル.parent.mkdir(parents=True, exist_ok=True)
-    中身 = {"位置": 状態.位置, "知らせた種類": list(状態.知らせた鍵list), "読めない行を知らせたか": 状態.読めない行を知らせたか}
+    内容 = {"位置": 状態.位置, "知らせた種類": list(状態.知らせた鍵list), "読めない行を知らせたか": 状態.読めない行を知らせたか}
     一時 = ファイル.with_name(f"{ファイル.name}.{os.getpid()}.tmp")
-    一時.write_text(json.dumps(中身, ensure_ascii=False), encoding="utf-8")
+    一時.write_text(json.dumps(内容, ensure_ascii=False), encoding="utf-8")
     os.replace(一時, ファイル)
 
 
@@ -176,11 +176,11 @@ def read新しい行(会話の記録: Path, 位置: int) -> tuple[list[bytes], i
         大きさ = ファイル.seek(0, io.SEEK_END)
         始め = 位置 if 位置 <= 大きさ else 0
         ファイル.seek(始め)
-        中身 = ファイル.read()
-    最後の改行 = 中身.rfind(b"\n")
+        内容 = ファイル.read()
+    最後の改行 = 内容.rfind(b"\n")
     if 最後の改行 < 0:
         return [], 始め
-    return 中身[:最後の改行].split(b"\n"), 始め + 最後の改行 + 1
+    return 内容[:最後の改行].split(b"\n"), 始め + 最後の改行 + 1
 
 
 def 空でない行(文: str) -> list[str]:
@@ -190,10 +190,10 @@ def 空でない行(文: str) -> list[str]:
 def 失敗を読む(行: bytes) -> 拾った失敗 | None:
     """失敗の行を読む。失敗の行でなければ None。失敗の行らしいのに読めなければ ValueError"""
     try:
-        中身 = json.loads(行.decode("utf-8"))
-    except (UnicodeDecodeError, json.JSONDecodeError) as 誤り:
-        raise ValueError("JSON として読めない") from 誤り
-    添付 = 中身.get("attachment") if isinstance(中身, dict) and 中身.get("type") == "attachment" else None
+        内容 = json.loads(行.decode("utf-8"))
+    except (UnicodeDecodeError, json.JSONDecodeError) as エラー:
+        raise ValueError("JSON として読めない") from エラー
+    添付 = 内容.get("attachment") if isinstance(内容, dict) and 内容.get("type") == "attachment" else None
     if not isinstance(添付, dict) or 添付.get("type") != 拾う行の種類:
         return None
     出来事, 標準エラー = 添付.get("hookEvent"), 添付.get("stderr")
@@ -281,22 +281,22 @@ def 遡る材料に書く(結果: 拾った結果) -> None:
         記録.書く("失敗の行が読めない", f"`{拾う行の種類}` を含む {結果.読めなかった行の数} 行を読めなかった")
 
 
-def 出力する(知らせの中身: 知らせ) -> None:
-    出力: dict[str, str] = {"systemMessage": 知らせの中身.画面への文}
-    if 知らせの中身.エージェントへの文 is not None:
-        出力 |= {"decision": "block", "reason": 知らせの中身.エージェントへの文}
+def 出力する(知らせの内容: 知らせ) -> None:
+    出力: dict[str, str] = {"systemMessage": 知らせの内容.画面への文}
+    if 知らせの内容.エージェントへの文 is not None:
+        出力 |= {"decision": "block", "reason": 知らせの内容.エージェントへの文}
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps(出力, ensure_ascii=False))
 
 
-def 次の状態(状態: 読んだ状態, 次の位置: int, 知らせの中身: 知らせ | None) -> 読んだ状態:
-    if 知らせの中身 is None:
+def 次の状態(状態: 読んだ状態, 次の位置: int, 知らせの内容: 知らせ | None) -> 読んだ状態:
+    if 知らせの内容 is None:
         return 読んだ状態(位置=次の位置, 知らせた鍵list=状態.知らせた鍵list, 読めない行を知らせたか=状態.読めない行を知らせたか)
-    if 知らせの中身.持ち越すか:
+    if 知らせの内容.持ち越すか:
         return 状態  # 位置を進めず、次の回に同じ行を読み直して、エージェントへ知らせる
-    return 読んだ状態(位置=次の位置, 知らせた鍵list=状態.知らせた鍵list + 知らせの中身.新しく知らせた鍵list,
-                  読めない行を知らせたか=状態.読めない行を知らせたか or 知らせの中身.読めない行を新しく知らせたか)
+    return 読んだ状態(位置=次の位置, 知らせた鍵list=状態.知らせた鍵list + 知らせの内容.新しく知らせた鍵list,
+                  読めない行を知らせたか=状態.読めない行を知らせたか or 知らせの内容.読めない行を新しく知らせたか)
 
 
 def main() -> None:
@@ -310,12 +310,12 @@ def main() -> None:
         状態 = read状態(状態のファイル)
         行list, 次の位置 = read新しい行(入力.会話の記録, 状態.位置)
         結果 = 拾う(行list)
-        知らせの中身 = 知らせを組む(結果, 状態, 入力.続けさせている, 入力.会話の記録)
-        if 知らせの中身 is not None:
-            if not 知らせの中身.持ち越すか:
+        知らせの内容 = 知らせを組む(結果, 状態, 入力.続けさせている, 入力.会話の記録)
+        if 知らせの内容 is not None:
+            if not 知らせの内容.持ち越すか:
                 遡る材料に書く(結果)  # 持ち越す回は、知らせる回に1回だけ書く
-            出力する(知らせの中身)
-        write状態(状態のファイル, 次の状態(状態, 次の位置, 知らせの中身))
+            出力する(知らせの内容)
+        write状態(状態のファイル, 次の状態(状態, 次の位置, 知らせの内容))
         古い状態を消す(状態のフォルダー)
     except Exception:
         記録.例外を書く()

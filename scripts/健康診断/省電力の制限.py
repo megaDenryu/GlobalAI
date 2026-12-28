@@ -109,8 +109,8 @@ class 子孫の省電力の制限の解除:
         if sys.platform == "win32":
             try:
                 self._始める()
-            except Exception as 誤り:  # @contract 準備が失敗しても診断は続ける
-                self.結果 = 解除できなかった(f"{type(誤り).__name__}: {誤り}")
+            except Exception as エラー:  # @contract 準備が失敗しても診断は続ける
+                self.結果 = 解除できなかった(f"{type(エラー).__name__}: {エラー}")
         return self
 
     def _始める(self) -> None:
@@ -144,8 +144,8 @@ class 子孫の省電力の制限の解除:
                 self._新しい子孫から外す(一覧(), 開く)
                 if self._やめる.wait(見る間隔の秒):
                     return
-        except Exception as 誤り:  # @contract 監視が止まっても診断は続け、止まった理由を結果に残す
-            self._止まった理由 = f"途中で止まった: {type(誤り).__name__}: {誤り}"
+        except Exception as エラー:  # @contract 監視が止まっても診断は続け、止まった理由を結果に残す
+            self._止まった理由 = f"途中で止まった: {type(エラー).__name__}: {エラー}"
 
     def _新しい子孫から外す(self, 今: set[int], 開く: "Callable[[int], 開いたプロセス | None]") -> None:
         開いた = [プロセス for pid in 今 - self._見たPID if (プロセス := 開く(pid)) is not None]
@@ -165,9 +165,9 @@ class 子孫の省電力の制限の解除:
         try:
             プロセス.省電力の制限を外す()
             self._外せた += 1
-        except (OSError, AttributeError) as 誤り:
+        except (OSError, AttributeError) as エラー:
             if プロセス.終わったか():
                 self._終わっていた += 1
             else:
                 self._失敗 += 1
-                self._最初の失敗 = self._最初の失敗 or str(誤り)
+                self._最初の失敗 = self._最初の失敗 or str(エラー)

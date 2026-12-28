@@ -101,7 +101,7 @@ Claudeの生成の印 = "Generated with [Claude Code]"
 完了の知らせの行 = re.compile(r"^議題の完了: @megaDenryuClaude AI連絡所 (\d{4})(?: \d{4}-\d{2}-\d{2})?[ \t]*$")
 コードブロックの囲み = re.compile(r"^[ ]{0,3}(`{3,}|~{3,})")
 間隔の秒 = 60
-一時的な誤りで諦める周の数 = 5
+一時的なエラーで諦める周の数 = 5
 上限の超過で待つ秒 = 300
 上限の超過で諦める秒 = 2 * 3600
 全部を読む間隔の秒 = 300
@@ -147,8 +147,8 @@ class 変化の印:
         印 = ["-H", f"If-None-Match: {self.読んだETag}"] if self.読んだETag is not None else []
         try:
             返事 = gh(["-i", self.パス, *印])
-        except ghの呼び出しError as 誤り:
-            if "HTTP 304" not in 誤り.標準エラー:
+        except ghの呼び出しError as エラー:
+            if "HTTP 304" not in エラー.標準エラー:
                 raise
             self.見たETag = self.読んだETag
             return self.読んだ時刻 is None or time.monotonic() - self.読んだ時刻 >= 全部を読む間隔の秒
@@ -182,7 +182,7 @@ def discussions(リポジトリ: str) -> list[tuple[str, str, str, str, str]]:
     return 一覧
 
 
-class Discussionsの見張り:
+class Discussionsの監視:
     """リポジトリ1つの Discussions を、変わったときと、決まった間隔でだけ読む。"""
 
     def __init__(self, リポジトリ: str) -> None:
@@ -198,12 +198,12 @@ class Discussionsの見張り:
             return []
         try:
             一覧 = self.上限を受けずに読む()
-        except ghの呼び出しError as 誤り:
-            if self.上限.待って続けるか(誤り):
+        except ghの呼び出しError as エラー:
+            if self.上限.待って続けるか(エラー):
                 self.次に読んでよい時刻 = time.monotonic() + 上限の超過で待つ秒
                 return []
-            if 上限の超過か(誤り):
-                raise 上限の超過が続いたError(str(誤り)) from 誤り
+            if 上限の超過か(エラー):
+                raise 上限の超過が続いたError(str(エラー)) from エラー
             raise
         self.上限.on周の成功()
         return 一覧
@@ -221,7 +221,7 @@ class Discussionsの見張り:
         return 一覧
 
 
-def 文の一覧(リポジトリ: str, いつから: str, Discussions: Discussionsの見張り) -> list[tuple[str, str, str, str, str]]:
+def 文の一覧(リポジトリ: str, いつから: str, Discussions: Discussionsの監視) -> list[tuple[str, str, str, str, str]]:
     """(鍵, 種類, URL, 本文, 書いた者)"""
     一覧 = []
     for c in gh_一覧(f"repos/{リポジトリ}/issues/comments?since={いつから}&per_page=100"):
@@ -288,12 +288,12 @@ def 呼びかけを数えるか(本文: str) -> bool:
     return not any(Claudeの生成の印 in l and not l.lstrip().startswith(">") for l in 行[-生成の印を探す末尾の行数:])
 
 
-class リポジトリの見張り:
+class リポジトリの監視:
     """リポジトリ1つ分の状態とロック。2つのセッションが同じリポジトリを見張らないよう、リポジトリごとにロックを取る。"""
 
     def __init__(self, リポジトリ: str):
         self.リポジトリ = リポジトリ
-        self.Discussions = Discussionsの見張り(リポジトリ)
+        self.Discussions = Discussionsの監視(リポジトリ)
         self.フォルダー = 設定フォルダのパス() / "呼びかけの監視" / リポジトリ.replace("/", "_")
         self.フォルダー.mkdir(parents=True, exist_ok=True)
         self.状態のファイル = self.フォルダー / "見た.json"
@@ -321,10 +321,10 @@ class リポジトリの見張り:
         今 = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
         見つけた数 = 0
         for 鍵, 種類, URL, 本文, 書いた者 in 文の一覧(self.リポジトリ, self.状態["いつから"], self.Discussions):
-            中身の鍵 = 鍵 + ":" + hashlib.sha256(本文.encode("utf-8")).hexdigest()[:16]
-            if not 呼びかけを数えるか(本文) or 中身の鍵 in self.状態["見た"]:
+            内容の鍵 = 鍵 + ":" + hashlib.sha256(本文.encode("utf-8")).hexdigest()[:16]
+            if not 呼びかけを数えるか(本文) or 内容の鍵 in self.状態["見た"]:
                 continue
-            self.状態["見た"][中身の鍵] = 今
+            self.状態["見た"][内容の鍵] = 今
             見つけた数 += 1
             印 = "".join(f"[議題の完了 {番号}] " for 番号 in 完了の知らせの番号(本文))
             print(f"[呼びかけ] {印}{self.リポジトリ} {種類} {URL} by {書いた者} | {' '.join(本文.split())[:400]}", flush=True)
@@ -336,20 +336,20 @@ class リポジトリの見張り:
         self.write周のログ()
         return 見つけた数
 
-    def write周のログ(self, 中身: str = "") -> None:
+    def write周のログ(self, 内容: str = "") -> None:
         with open(self.周のログ, "a", encoding="utf-8") as f:
-            f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {中身}".rstrip() + "\n")
+            f.write(f"{datetime.now(timezone.utc).strftime('%Y-%m-%dT%H:%M:%SZ')} {内容}".rstrip() + "\n")
 
 
 HTTPの状態の行 = re.compile(r"^gh: .*?\bHTTP (\d{3})\)?$", re.MULTILINE)
-接続の誤りの行 = re.compile(
+接続エラーの行 = re.compile(
     r"^(?:error connecting to .+"
     r"|(?:unexpected )?EOF"
     r'|(?:Get|Post|Put|Patch|Delete|Head|Options) ".*": .*(?:dial tcp|EOF|timeout|forcibly closed|connection reset).*)$',
     re.MULTILINE | re.IGNORECASE)
 
 
-def 標準エラーが一時的な誤りか(標準エラー: str) -> bool:
+def 標準エラーが一時的なエラーか(標準エラー: str) -> bool:
     """gh api の標準エラーが、あとでやり直せば通る失敗かを答える。外とやりとりせず、文だけで決める。
 
     前提: 実際の gh 2.96.0 の出力を採って決めたもの。
@@ -363,22 +363,22 @@ def 標準エラーが一時的な誤りか(標準エラー: str) -> bool:
     if 状態の行 is not None:
         状態 = int(状態の行.group(1))
         return 状態 == 429 or 500 <= 状態 <= 599
-    return 接続の誤りの行.search(標準エラー) is not None
+    return 接続エラーの行.search(標準エラー) is not None
 
 
-def 一時的な誤りか(誤り: Exception) -> bool:
+def 一時的なエラーか(エラー: Exception) -> bool:
     """1回の gh の呼び出しの失敗が、あとでやり直せば通る失敗かを答える。90秒の時間切れと、標準エラーが `標準エラーが一時的な誤りか` に当たる gh の失敗が当たる。"""
-    if isinstance(誤り, subprocess.TimeoutExpired):
+    if isinstance(エラー, subprocess.TimeoutExpired):
         return True
-    if isinstance(誤り, ghの呼び出しError):
-        return 標準エラーが一時的な誤りか(誤り.標準エラー)
+    if isinstance(エラー, ghの呼び出しError):
+        return 標準エラーが一時的なエラーか(エラー.標準エラー)
     return False
 
 
-def 上限の超過か(誤り: Exception) -> bool:
+def 上限の超過か(エラー: Exception) -> bool:
     """GitHub の回数の上限に当たった失敗かを答える。実際に採った文は `gh: API rate limit already exceeded for user ID …`。
     `secondary rate limit` は公式の説明の文で、実際の出力は採れていない。"""
-    return isinstance(誤り, ghの呼び出しError) and re.search(r"(?:API|secondary) rate limit", 誤り.標準エラー, re.IGNORECASE) is not None
+    return isinstance(エラー, ghの呼び出しError) and re.search(r"(?:API|secondary) rate limit", エラー.標準エラー, re.IGNORECASE) is not None
 
 
 class 上限の超過が続いたError(RuntimeError):
@@ -388,42 +388,42 @@ class 上限の超過が続いたError(RuntimeError):
 class 上限の超過の経過:
     """上限の超過が続いている長さを持つ。失敗のたびに `待って続けるか` を聞き、成功したら `on周の成功` を呼ぶ。待ちに入ったときと戻ったときに1行出す。"""
 
-    def __init__(self, 見張るもの: str) -> None:
-        self.見張るもの = 見張るもの
+    def __init__(self, 監視対象: str) -> None:
+        self.監視対象 = 監視対象
         self.始まった時刻: float | None = None
 
     def on周の成功(self) -> None:
         if self.始まった時刻 is not None:
-            print(f"[{self.見張るもの}] 回数の上限から戻った。見張りを続ける", flush=True)
+            print(f"[{self.監視対象}] 回数の上限から戻った。監視を続ける", flush=True)
         self.始まった時刻 = None
 
-    def 待って続けるか(self, 誤り: Exception) -> bool:
-        if not 上限の超過か(誤り):
+    def 待って続けるか(self, エラー: Exception) -> bool:
+        if not 上限の超過か(エラー):
             return False
         if self.始まった時刻 is None:
             self.始まった時刻 = time.monotonic()
-            print(f"[{self.見張るもの}] GitHub の回数の上限に当たった。{上限の超過で待つ秒}秒ごとにやり直す(そのあいだの書き込みは、戻ってから出す)", flush=True)
+            print(f"[{self.監視対象}] GitHub の回数の上限に当たった。{上限の超過で待つ秒}秒ごとにやり直す(そのあいだの書き込みは、戻ってから出す)", flush=True)
         return time.monotonic() - self.始まった時刻 < 上限の超過で諦める秒
 
 
-class 誤りへの動き(Enum):
+class エラー時の動作(Enum):
     知らせずに続ける = "知らせずに続ける"
     見つけたので終わる = "見つけたので終わる"
     書いて終わる = "書いて終わる"
     書いて続ける = "書いて続ける"
 
 
-def 誤りへの動きを判定する(*, 一時的か: bool, 一時的な誤りの続いた数: int, 見つけたら終わる: bool, 見つけた: bool, 前と同じ文か: bool) -> 誤りへの動き:
+def エラー時の動作を判定する(*, 一時的か: bool, 一時的なエラーの続いた数: int, 見つけたら終わる: bool, 見つけた: bool, 前と同じ文か: bool) -> エラー時の動作:
     """1周が失敗したときに、次にすることを決める。外とやりとりせず、渡された値だけで決める。"""
     if 一時的か and 見つけたら終わる and 見つけた:
-        return 誤りへの動き.見つけたので終わる
-    if 一時的か and 一時的な誤りの続いた数 < 一時的な誤りで諦める周の数:
-        return 誤りへの動き.知らせずに続ける
+        return エラー時の動作.見つけたので終わる
+    if 一時的か and 一時的なエラーの続いた数 < 一時的なエラーで諦める周の数:
+        return エラー時の動作.知らせずに続ける
     if 見つけたら終わる:
-        return 誤りへの動き.書いて終わる
+        return エラー時の動作.書いて終わる
     if 前と同じ文か:
-        return 誤りへの動き.知らせずに続ける
-    return 誤りへの動き.書いて続ける
+        return エラー時の動作.知らせずに続ける
+    return エラー時の動作.書いて続ける
 
 
 class 失敗の経過:
@@ -431,56 +431,56 @@ class 失敗の経過:
 
     def __init__(self, 見つけたら終わる: bool) -> None:
         self.見つけたら終わる = 見つけたら終わる
-        self.一時的な誤りの続いた数 = 0
+        self.一時的なエラーの続いた数 = 0
         self.前の失敗 = ""
 
     def on周の成功(self) -> None:
-        self.一時的な誤りの続いた数 = 0
+        self.一時的なエラーの続いた数 = 0
         self.前の失敗 = ""
 
-    def on周の誤り(self, 誤り: Exception, 見つけた: bool) -> 誤りへの動き:
-        一時的か = 一時的な誤りか(誤り)
-        self.一時的な誤りの続いた数 = self.一時的な誤りの続いた数 + 1 if 一時的か else 0
-        動き = 誤りへの動きを判定する(一時的か=一時的か, 一時的な誤りの続いた数=self.一時的な誤りの続いた数,
-                             見つけたら終わる=self.見つけたら終わる, 見つけた=見つけた, 前と同じ文か=str(誤り) == self.前の失敗)
-        if 動き is 誤りへの動き.書いて続ける:
-            self.前の失敗 = str(誤り)
+    def on周エラー(self, エラー: Exception, 見つけた: bool) -> エラー時の動作:
+        一時的か = 一時的なエラーか(エラー)
+        self.一時的なエラーの続いた数 = self.一時的なエラーの続いた数 + 1 if 一時的か else 0
+        動き = エラー時の動作を判定する(一時的か=一時的か, 一時的なエラーの続いた数=self.一時的なエラーの続いた数,
+                             見つけたら終わる=self.見つけたら終わる, 見つけた=見つけた, 前と同じ文か=str(エラー) == self.前の失敗)
+        if 動き is エラー時の動作.書いて続ける:
+            self.前の失敗 = str(エラー)
         return 動き
 
 
-def 周ごとに見張る(見張りの一覧: list[リポジトリの見張り], 見つけたら終わる: bool) -> None:
+def 周ごとに監視する(監視対象の一覧: list[リポジトリの監視], 見つけたら終わる: bool) -> None:
     経過 = 失敗の経過(見つけたら終わる)
     上限 = 上限の超過の経過("呼びかけの監視")
     while True:
         見つけた数 = 0
         try:
-            for 見張り in 見張りの一覧:
+            for 見張り in 監視対象の一覧:
                 見つけた数 += 見張り.一周()
             経過.on周の成功()
             上限.on周の成功()
             if 見つけたら終わる and 見つけた数:
                 return
-        except Exception as 誤り:
-            if 上限.待って続けるか(誤り):
+        except Exception as エラー:
+            if 上限.待って続けるか(エラー):
                 if 見つけたら終わる and 見つけた数:
                     return
-                for 見張り in 見張りの一覧:
+                for 見張り in 監視対象の一覧:
                     見張り.write周のログ("上限の超過(待って続ける)")
                 time.sleep(上限の超過で待つ秒)
                 continue
-            match 経過.on周の誤り(誤り, 見つけた数 > 0):
-                case 誤りへの動き.見つけたので終わる:
+            match 経過.on周エラー(エラー, 見つけた数 > 0):
+                case エラー時の動作.見つけたので終わる:
                     return
-                case 誤りへの動き.書いて終わる:
+                case エラー時の動作.書いて終わる:
                     遡る材料の書き手.例外を書く()
                     # バックグラウンドで実行しているときは、終わらないと起こす側に届かないので、失敗も終わって知らせる
-                    print(f"[呼びかけの監視] 終わった: 失敗 {誤り}。次にすること: 原因を見て、走らせ直す。"
+                    print(f"[呼びかけの監視] 終わった: 失敗 {エラー}。次にすること: 原因を見て、再実行する。"
                           f"GitHub の側の不調が続いているなら(https://www.githubstatus.com)、直るまで待つ", flush=True)
                     sys.exit(4)
-                case 誤りへの動き.書いて続ける:
+                case エラー時の動作.書いて続ける:
                     遡る材料の書き手.例外を書く()
-                    print(f"[呼びかけの監視] 失敗(続けて見張る): {誤り}", flush=True)
-                case 誤りへの動き.知らせずに続ける:
+                    print(f"[呼びかけの監視] 失敗(監視を継続): {エラー}", flush=True)
+                case エラー時の動作.知らせずに続ける:
                     pass
         time.sleep(間隔の秒)
 
@@ -493,12 +493,12 @@ def main() -> None:
     if not リポジトリの一覧:
         print("[呼びかけの監視] 終わった: リポジトリが渡されていない。次にすること: いま触っているリポジトリを owner/repo の形で渡す", flush=True)
         sys.exit(2)
-    見張りの一覧 = [リポジトリの見張り(r) for r in リポジトリの一覧]
-    取れなかった = [m.リポジトリ for m in 見張りの一覧 if not m.ロックを取る()]
+    監視対象の一覧 = [リポジトリの監視(r) for r in リポジトリの一覧]
+    取れなかった = [m.リポジトリ for m in 監視対象の一覧 if not m.ロックを取る()]
     if 取れなかった:
         print(f"[呼びかけの監視] 終わった: {', '.join(取れなかった)} は、別のセッションがもう見張っている。次にすること: このリポジトリはこのセッションでは見張らない(ほかのリポジトリだけを渡して走らせ直す)", flush=True)
         sys.exit(3)
-    周ごとに見張る(見張りの一覧, 見つけたら終わる)
+    周ごとに監視する(監視対象の一覧, 見つけたら終わる)
 
 
 if __name__ == "__main__":

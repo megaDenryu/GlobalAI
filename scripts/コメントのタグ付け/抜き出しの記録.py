@@ -21,8 +21,8 @@ def write抜き出し(パス: Path, 塊List: list[コメントの塊]) -> None:
 def read抜き出し(パス: Path) -> list[コメントの塊]:
     try:
         本文 = パス.read_text(encoding="utf-8")
-    except OSError as 誤り:
-        raise 読めなかった(f"抜き出しのファイル {パス.as_posix()} を読めない: {誤り}") from 誤り
+    except OSError as エラー:
+        raise 読めなかった(f"抜き出しのファイル {パス.as_posix()} を読めない: {エラー}") from エラー
     塊List: list[コメントの塊] = []
     見た番号: set[int] = set()
     for 行番号, 行 in enumerate(本文.split("\n"), start=1):
@@ -30,8 +30,8 @@ def read抜き出し(パス: Path) -> list[コメントの塊]:
             continue
         try:
             塊 = fromコメントの塊の欄(json.loads(行))
-        except (json.JSONDecodeError, ValueError) as 誤り:
-            raise 読めなかった(f"抜き出しのファイル {パス.as_posix()} の {行番号} 行目を読めない: {誤り}") from 誤り
+        except (json.JSONDecodeError, ValueError) as エラー:
+            raise 読めなかった(f"抜き出しのファイル {パス.as_posix()} の {行番号} 行目を読めない: {エラー}") from エラー
         if 塊.番号 in 見た番号:
             raise 読めなかった(f"抜き出しのファイル {パス.as_posix()} の {行番号} 行目の番号 {塊.番号} が、前の行と重なっている")
         見た番号.add(塊.番号)

@@ -60,7 +60,7 @@ import 遡る材料  # noqa: E402
 コミットの名前 = NewType("コミットの名前", str)
 
 既定の間隔の秒 = 90
-一時的な誤りで諦める周の数 = 5
+一時的なエラーで諦める周の数 = 5
 呼び出しの時間切れの秒 = 60
 表示するコミットの桁数 = 12
 
@@ -107,7 +107,7 @@ def mainの先頭を読む(クローンのパス: Path) -> コミットの名前
 途中の切断の行 = re.compile(r"early EOF|RPC failed", re.IGNORECASE)
 
 
-def 標準エラーが一時的な誤りか(標準エラー: str) -> bool:
+def 標準エラーが一時的なエラーか(標準エラー: str) -> bool:
     """git の標準エラーが、あとでやり直せば通る失敗かを答える。外とやりとりせず、文だけで決める。
 
     前提と、実際の出力を採れたものは、ファイルの説明文の「一時的な誤り」にある。
@@ -116,24 +116,24 @@ def 標準エラーが一時的な誤りか(標準エラー: str) -> bool:
     return 接続の失敗の行.search(標準エラー) is not None or 途中の切断の行.search(標準エラー) is not None
 
 
-def 一時的な誤りか(誤り: Exception) -> bool:
-    if isinstance(誤り, subprocess.TimeoutExpired):
+def 一時的なエラーか(エラー: Exception) -> bool:
+    if isinstance(エラー, subprocess.TimeoutExpired):
         return True
-    if isinstance(誤り, リモートの読み取りError):
-        return 標準エラーが一時的な誤りか(誤り.標準エラー)
+    if isinstance(エラー, リモートの読み取りError):
+        return 標準エラーが一時的なエラーか(エラー.標準エラー)
     return False
 
 
-class 誤りへの動き(Enum):
+class エラー時の動作(Enum):
     知らせずに続ける = "知らせずに続ける"
     書いて終わる = "書いて終わる"
 
 
-def 誤りへの動きを判定する(*, 一時的か: bool, 一時的な誤りの続いた周の数: int) -> 誤りへの動き:
+def エラー時の動作を判定する(*, 一時的か: bool, 一時的なエラーの続いた周の数: int) -> エラー時の動作:
     """1周が失敗したときに、次にすることを決める。外とやりとりせず、渡された値だけで決める。"""
-    if 一時的か and 一時的な誤りの続いた周の数 < 一時的な誤りで諦める周の数:
-        return 誤りへの動き.知らせずに続ける
-    return 誤りへの動き.書いて終わる
+    if 一時的か and 一時的なエラーの続いた周の数 < 一時的なエラーで諦める周の数:
+        return エラー時の動作.知らせずに続ける
+    return エラー時の動作.書いて終わる
 
 
 def 手元のoriginのmainを読む(クローンのパス: Path) -> コミットの名前:
@@ -165,7 +165,7 @@ def 次にすること(種類: クローンの種類) -> str:
             return f"`git fetch` して main を取り込む。{取り込んだ後}"
 
 
-class クローンの見張り:
+class クローンの監視:
     """クローン1つ分。手元の origin/main と、origin の main の先頭を比べる。"""
 
     def __init__(self, クローンのパス: Path) -> None:
@@ -188,35 +188,35 @@ def 進みを知らせる(進みの一覧: list[先頭の進み]) -> None:
         print(f"[mainの進みの監視] 次にすること({進み.クローンのパス}): {次にすること(進み.種類)}", flush=True)
 
 
-def 周ごとに見張る(見張りの一覧: list[クローンの見張り], 間隔の秒: int) -> None:
-    一時的な誤りの続いた周の数 = 0
+def 周ごとに監視する(監視対象の一覧: list[クローンの監視], 間隔の秒: int) -> None:
+    一時的なエラーの続いた周の数 = 0
     while True:
         進みの一覧: list[先頭の進み] = []
-        誤りの一覧: list[Exception] = []
-        for 見張り in 見張りの一覧:
+        エラー一覧: list[Exception] = []
+        for 見張り in 監視対象の一覧:
             try:
                 進み = 見張り.一周()
-            except Exception as 誤り:
-                誤りの一覧.append(誤り)
+            except Exception as エラー:
+                エラー一覧.append(エラー)
                 continue
             if 進み is not None:
                 進みの一覧.append(進み)
         if 進みの一覧:
             進みを知らせる(進みの一覧)
             return
-        if 誤りの一覧:
-            一時的か = all(一時的な誤りか(誤り) for 誤り in 誤りの一覧)
-            一時的な誤りの続いた周の数 = 一時的な誤りの続いた周の数 + 1 if 一時的か else 0
-            if 誤りへの動きを判定する(一時的か=一時的か, 一時的な誤りの続いた周の数=一時的な誤りの続いた周の数) is 誤りへの動き.書いて終わる:
+        if エラー一覧:
+            一時的か = all(一時的なエラーか(エラー) for エラー in エラー一覧)
+            一時的なエラーの続いた周の数 = 一時的なエラーの続いた周の数 + 1 if 一時的か else 0
+            if エラー時の動作を判定する(一時的か=一時的か, 一時的なエラーの続いた周の数=一時的なエラーの続いた周の数) is エラー時の動作.書いて終わる:
                 try:
-                    raise 誤りの一覧[0]
+                    raise エラー一覧[0]
                 except Exception:
                     遡る材料の書き手.例外を書く()
-                print(f"[mainの進みの監視] 終わった: 失敗 {誤りの一覧[0]}。次にすること: 原因を見て、走らせ直す。"
-                      f"一時的な誤りが続いたなら、ネットワークと GitHub の状態(https://www.githubstatus.com)を見る", flush=True)
+                print(f"[mainの進みの監視] 終わった: 失敗 {エラー一覧[0]}。次にすること: 原因を見て、再実行する。"
+                      f"一時的なエラーが続いたなら、ネットワークと GitHub の状態(https://www.githubstatus.com)を見る", flush=True)
                 sys.exit(4)
         else:
-            一時的な誤りの続いた周の数 = 0
+            一時的なエラーの続いた周の数 = 0
         time.sleep(間隔の秒)
 
 
@@ -229,14 +229,14 @@ def main() -> None:
     引数 = 解析器.parse_args()
     パスの一覧 = [Path(p).resolve() for p in 引数.クローン]
     if not パスの一覧 or 引数.間隔 <= 0:
-        print("[mainの進みの監視] 終わった: クローンのパスが渡されていないか、間隔が正でない。次にすること: 見張るクローンのパスを1つ以上渡す", flush=True)
+        print("[mainの進みの監視] 終わった: クローンのパスが渡されていないか、間隔が正でない。次にすること: 監視するクローンのパスを1つ以上渡す", flush=True)
         sys.exit(2)
     gitでない = [p for p in パスの一覧 if not (p / ".git").exists()]
     if gitでない:
         print(f"[mainの進みの監視] 終わった: {', '.join(map(str, gitでない))} は git のクローンでない。次にすること: パスを直して走らせ直す", flush=True)
         sys.exit(2)
-    見張りの一覧 = [クローンの見張り(p) for p in パスの一覧]
-    周ごとに見張る(見張りの一覧, 引数.間隔)
+    監視対象の一覧 = [クローンの監視(p) for p in パスの一覧]
+    周ごとに監視する(監視対象の一覧, 引数.間隔)
 
 
 if __name__ == "__main__":

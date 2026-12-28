@@ -23,7 +23,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from 合図 import セッションの合図フォルダー, 待っていること, 古いフォルダーを消す
-from 保存先 import UTCの今, 状態のファイルのreadError, 置き換えて書く, read組のそろった中身, parse組のそろったJSON
+from 保存先 import UTCの今, 状態のファイルのreadError, 置き換えて書く, read組のそろった内容, parse組のそろったJSON
 from 待つ側の席 import 席を取る, 別の待つ側がいる, 待っているファイルを読めない
 from 再起動の依頼 import 再起動の依頼, 出来事, 出来事Kind, バージョン
 from 再起動のフォルダー import 依頼のフォルダー
@@ -59,7 +59,7 @@ class 進行中の再起動:
         """依頼が無ければ(終えた後か、書かれていない) None を返す。あっても読めなければ 状態のファイルのreadError を出す"""
         if not self.依頼のパス.is_file():
             return None
-        return 再起動の依頼.parse中身(read組のそろった中身(self.依頼のパス, バージョン))
+        return 再起動の依頼.parse内容(read組のそろった内容(self.依頼のパス, バージョン))
 
     def まだあるか(self) -> bool:
         return self.依頼のパス.is_file()
@@ -90,7 +90,7 @@ class 進行中の再起動:
             if not 生の行.strip():
                 continue
             try:
-                出来事List.append(出来事.parse中身(parse組のそろったJSON(生の行, バージョン, "進み具合の行")))
+                出来事List.append(出来事.parse内容(parse組のそろったJSON(生の行, バージョン, "進み具合の行")))
             except 状態のファイルのreadError:
                 読めなかった数 += 1
         return 出来事List, 読めなかった数
@@ -121,8 +121,8 @@ def 作る(依頼: 再起動の依頼) -> 進行中の再起動 | 作れなか�
     再起動 = 進行中の再起動(依頼.セッション)
     try:
         前の依頼 = 再起動.read依頼()
-    except 状態のファイルのreadError as 誤り:
-        return 作れなかった(理由=f"同じセッションの前の依頼を読めなかった(別のコミットの GlobalAI が書いたか、壊れている): {誤り}",
+    except 状態のファイルのreadError as エラー:
+        return 作れなかった(理由=f"同じセッションの前の依頼を読めなかった(別のコミットの GlobalAI が書いたか、壊れている): {エラー}",
                       次にすること=f"その再起動係のタブがもう無いと分かっていれば、{再起動.依頼のパス.as_posix()} を消して走らせ直す")
     if 前の依頼 is not None:
         return 作れなかった(理由=f"同じセッションの再起動が {前の依頼.時刻.isoformat()} から進んでいる",
@@ -136,7 +136,7 @@ def 作る(依頼: 再起動の依頼) -> 進行中の再起動 | 作れなか�
                       次にすること=f"待つ側がいないと分かっていれば {再起動.合図のフォルダー.パス.as_posix()} を消して走らせ直す")
     try:
         再起動.進み具合のパス.unlink(missing_ok=True)
-        置き換えて書く(再起動.依頼のパス, バージョン, 依頼.to中身())
+        置き換えて書く(再起動.依頼のパス, バージョン, 依頼.to内容())
     except BaseException:
         再起動.合図のフォルダー.消す()
         raise

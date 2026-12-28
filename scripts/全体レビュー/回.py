@@ -103,7 +103,7 @@ class 回の保存先:
             条件 = 回の条件(範囲=表["範囲"], 作業ツリー=Path(表["作業ツリー"]), モデル=表["モデル"], effort=表["effort"], 組の名前ごとの観点の名前={名前: list(観点list) for 名前, 観点list in 表["観点の組"].items()})
             return 回の情報(条件, 表["コミット"], tuple(区画(番号=k["番号"], 名前=k["名前"], ファイルlist=tuple(k["ファイルlist"]), バイト=k["バイト"]) for k in 表["区画list"]))
         except (OSError, ValueError, KeyError, TypeError, AttributeError) as 理由:
-            raise 止めた(f"止めた: {ファイル} を読めない: {理由!r}\n次にすること: 中身を見て直すか、別の `--回` の名前で始める。") from 理由
+            raise 止めた(f"止めた: {ファイル} を読めない: {理由!r}\n次にすること: 内容を見て直すか、別の `--回` の名前で始める。") from 理由
 
     def 指摘を書く(self, 番号: int, 組の名前: str, 指摘list: list[dict[str, object]], ドル: float, 秒: float, 読み終わりのトークン: int | None, 会話の最大トークン: int | None) -> None:
         self._置き換える(self.指摘のファイル(番号, 組の名前), {"指摘list": 指摘list, "ドル": round(ドル, 4), "秒": round(秒), "読み終わりのトークン": 読み終わりのトークン, "会話の最大トークン": 会話の最大トークン})

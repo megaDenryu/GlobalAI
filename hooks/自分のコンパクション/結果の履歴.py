@@ -35,7 +35,7 @@ from 保存先 import 形式のバージョン, 時刻の欄, 欄, 結果の履�
 class 履歴の行:
     """種類ごとの型に読み替える前の1行。種類ごとの型の parse が、内容を1回だけ読み替える"""
     種類: str
-    中身: dict[str, object]
+    内容: dict[str, object]
 
 
 @dataclass(frozen=True)
@@ -54,21 +54,21 @@ class 知らせた回:
 
     バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=2)
 
-    def to中身(self) -> dict[str, object]:
-        return {**self.バージョン.to中身(), "時刻": self.時刻.isoformat(timespec="seconds"), "セッション": self.セッション,
+    def to内容(self) -> dict[str, object]:
+        return {**self.バージョン.to内容(), "時刻": self.時刻.isoformat(timespec="seconds"), "セッション": self.セッション,
                 "コンテキストの大きさ": self.コンテキストの大きさ, "目安": self.目安}
 
     @classmethod
-    def parse中身(cls, 中身: dict[str, object]) -> "知らせた回":
+    def parse内容(cls, 内容: dict[str, object]) -> "知らせた回":
         """読めなければ 状態のファイルのreadError を出す"""
-        cls.バージョン.checkそろっているか(中身, "「知らせ」の行")
-        return cls(時刻=時刻の欄(中身, "時刻"), セッション=欄(中身, "セッション", str),
-                   コンテキストの大きさ=欄(中身, "コンテキストの大きさ", int), 目安=欄(中身, "目安", int))
+        cls.バージョン.checkそろっているか(内容, "「知らせ」の行")
+        return cls(時刻=時刻の欄(内容, "時刻"), セッション=欄(内容, "セッション", str),
+                   コンテキストの大きさ=欄(内容, "コンテキストの大きさ", int), 目安=欄(内容, "目安", int))
 
 
 @dataclass(frozen=True)
-class 読んだ中身:
-    中身List: list[dict[str, object]]  # 古い順
+class 読んだ内容:
+    内容List: list[dict[str, object]]  # 古い順
     読めなかった行の数: int  # JSON のオブジェクトとして読めなかった行
 
 
@@ -87,13 +87,13 @@ class 月ごとの履歴:
     def __init__(self, フォルダー: Path) -> None:
         self.フォルダー = フォルダー
 
-    def write中身(self, 時刻: datetime, 中身: dict[str, object]) -> None:
+    def write内容(self, 時刻: datetime, 内容: dict[str, object]) -> None:
         self.フォルダー.mkdir(parents=True, exist_ok=True)
         with open(self.フォルダー / f"{時刻:%Y-%m}.jsonl", "a", encoding="utf-8") as ファイル:
-            ファイル.write(json.dumps(中身, ensure_ascii=False) + "\n")
+            ファイル.write(json.dumps(内容, ensure_ascii=False) + "\n")
 
-    def read中身(self) -> 読んだ中身:
-        中身List: list[dict[str, object]] = []
+    def read内容(self) -> 読んだ内容:
+        内容List: list[dict[str, object]] = []
         読めなかった数 = 0
         for パス in sorted(self.フォルダー.glob("*.jsonl")) if self.フォルダー.is_dir() else []:
             for 生の行 in パス.read_text(encoding="utf-8", errors="replace").splitlines():
@@ -104,10 +104,10 @@ class 月ごとの履歴:
                 except ValueError:
                     行 = None
                 if isinstance(行, dict):
-                    中身List.append(行)
+                    内容List.append(行)
                 else:
                     読めなかった数 += 1
-        return 読んだ中身(中身List=中身List, 読めなかった行の数=読めなかった数)
+        return 読んだ内容(内容List=内容List, 読めなかった行の数=読めなかった数)
 
     def 古いファイルを消す(self, 今: datetime) -> int:
         """月の終わりから 残す日数 を超えたファイルを消し、消した数を返す。名前が `<年-月>.jsonl` でないファイルは、この部品が書いたものでないので触らない"""
@@ -125,18 +125,18 @@ class 月ごとの履歴:
 コンパクションの履歴 = 月ごとの履歴(結果の履歴のフォルダー)
 
 
-def write行(種類: 履歴Kind, 時刻: datetime, 中身: dict[str, object]) -> None:
-    コンパクションの履歴.write中身(時刻, {"種類": 種類, **中身})
+def write行(種類: 履歴Kind, 時刻: datetime, 内容: dict[str, object]) -> None:
+    コンパクションの履歴.write内容(時刻, {"種類": 種類, **内容})
 
 
 def read履歴() -> 読んだ履歴:
-    読んだ = コンパクションの履歴.read中身()
+    読んだ = コンパクションの履歴.read内容()
     行List: list[履歴の行] = []
     読めなかった数 = 読んだ.読めなかった行の数
-    for 中身 in 読んだ.中身List:
-        種類 = 中身.get("種類")
+    for 内容 in 読んだ.内容List:
+        種類 = 内容.get("種類")
         if isinstance(種類, str):
-            行List.append(履歴の行(種類=種類, 中身=中身))
+            行List.append(履歴の行(種類=種類, 内容=内容))
         else:
             読めなかった数 += 1
     return 読んだ履歴(行List=行List, 読めなかった行の数=読めなかった数)

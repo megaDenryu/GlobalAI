@@ -76,7 +76,7 @@ def 会話の大きさの節(答えlist: list[済んだ答え]) -> str:
     return f"<h2>会話が{トークンの文(会話の目標トークン)}を超えた体({len(超えた)})</h2><p class='小'>目標なので、超えても止めない</p>{注意の文}" + (表(("区画と仕事", "読み終わり", "最大"), 行list) if 行list else "<p>なし</p>")
 
 
-def 中身を組む(題: str, 材料: 画面の材料) -> list[str]:
+def 内容を組む(題: str, 材料: 画面の材料) -> list[str]:
     文 = html.escape
     進み, 跡 = 材料.進み, まだ取れていない跡(材料)
     体の全部の数, 済んだ数 = 材料.区画の全部の数 * len(材料.組の名前list), len(材料.新しい順の答えlist)
@@ -97,7 +97,7 @@ def 中身を組む(題: str, 材料: 画面の材料) -> list[str]:
 
 
 def 画面を書く(フォルダー: Path, 材料: 画面の材料) -> None:
-    中身 = "".join(中身を組む(f"{フォルダー.parent.name} / {フォルダー.name}", 材料))
+    内容 = "".join(内容を組む(f"{フォルダー.parent.name} / {フォルダー.name}", 材料))
     仮 = フォルダー / "様子.書きかけ"
-    仮.write_text(f"<!DOCTYPE html><html lang='ja'><meta charset='utf-8'><title>全体レビューの様子</title><style>{飾り}</style><body data-w='{time.time()}' data-e='{int(材料.終わったか)}'>{中身}<script>{動き}</script></body></html>", encoding="utf-8")
+    仮.write_text(f"<!DOCTYPE html><html lang='ja'><meta charset='utf-8'><title>全体レビューの様子</title><style>{飾り}</style><body data-w='{time.time()}' data-e='{int(材料.終わったか)}'>{内容}<script>{動き}</script></body></html>", encoding="utf-8")
     仮.replace(フォルダー / "様子.html")

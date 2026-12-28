@@ -93,7 +93,7 @@ class 検問の材料Error(Exception):
     """材料を作れない理由(終了コード 2)。標準エラーに1行で出す。"""
 
 
-class 依頼の誤りError(Exception):
+class 依頼Error(Exception):
     """依頼かリポジトリの書き方の誤り(終了コード 3)。標準エラーに1行で出す。"""
 
 
@@ -305,10 +305,10 @@ def 必ず読むパスを拾う(固有の事情の本文: str, 作業フォル�
             continue
         for 書いたパス in バッククォートの囲み.findall(行):
             if not パスの形か(書いたパス):
-                raise 依頼の誤りError(f"{ファイル} の {番号} 行目の `{書いたパス}` はパスの形でない")
+                raise 依頼Error(f"{ファイル} の {番号} 行目の `{書いたパス}` はパスの形でない")
             パス = 生成器.localize(書いたパス, 設定フォルダの書き方, global_root) if 書いたパス.startswith("~/") else (作業フォルダ / 書いたパス).as_posix()
             if not Path(パス).expanduser().exists():
-                raise 依頼の誤りError(f"{ファイル} の {番号} 行目が挙げたファイルが無い: {パス}")
+                raise 依頼Error(f"{ファイル} の {番号} 行目が挙げたファイルが無い: {パス}")
             結果.append(閉包の行(パス, 固有の事情が挙げるファイルのいつ読むか, (生成器.WholeFile(),)))
     return 結果
 
@@ -317,7 +317,7 @@ def リポジトリ側の行を読む(役: str, 作業フォルダ: Path, 設定
     """作業フォルダの、役の固有の事情のファイル(メインセッションの役は `メインセッション.md` も)と、それが `## 必ず読む` に挙げたファイルを、閉包の行にする。
     ファイルが無ければ、そのファイルの分の足す行は無い。"""
     if not 作業フォルダ.is_dir():
-        raise 依頼の誤りError(f"--作業フォルダのフォルダが無い: {作業フォルダ.as_posix()}")
+        raise 依頼Error(f"--作業フォルダのフォルダが無い: {作業フォルダ.as_posix()}")
     結果: list[閉包の行] = []
     for 名前 in 固有の事情の名前[役]:
         ファイル = 作業フォルダ / 固有の事情の置き場 / f"{名前}.md"
@@ -351,11 +351,11 @@ def main() -> int:
     設定フォルダ = (引数.claude_dir or 設定フォルダのパス()).expanduser().resolve()
     try:
         出す材料 = 材料を作る(引数.役, 設定フォルダ, 引数.作業フォルダ and 引数.作業フォルダ.expanduser().resolve(), Path(__file__).resolve().parents[1], random.Random())
-    except 依頼の誤りError as 誤り:
-        print(f"検問の材料: {誤り}", file=sys.stderr)
+    except 依頼Error as エラー:
+        print(f"検問の材料: {エラー}", file=sys.stderr)
         return 3
-    except (検問の材料Error, ValueError, OSError) as 誤り:
-        print(f"検問の材料: {誤り}", file=sys.stderr)
+    except (検問の材料Error, ValueError, OSError) as エラー:
+        print(f"検問の材料: {エラー}", file=sys.stderr)
         return 2
     print(材料をJSONにする(出す材料), end="")
     return 0

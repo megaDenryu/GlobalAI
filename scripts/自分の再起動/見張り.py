@@ -44,7 +44,7 @@ from 打ち切る import 打ち切って知らせる  # noqa: E402
 遡る材料の書き手 = 遡る材料.部品の記録("自分の再起動の見張り")
 
 
-def 決める見張り(依頼の時刻: datetime, 出来事List: list[出来事], 今: datetime, 起きるまでの上限秒: float,
+def 決める監視プロセス(依頼の時刻: datetime, 出来事List: list[出来事], 今: datetime, 起きるまでの上限秒: float,
            黙っている上限秒: float) -> tuple[止まった理由Kind, str] | None:
     """打ち切る理由と文。まだ打ち切らないなら None"""
     if not any(出来事_.種類 == "進め始めた" for 出来事_ in 出来事List):
@@ -78,13 +78,13 @@ def main() -> int:
     while True:
         try:
             依頼 = 再起動.read依頼()
-        except 状態のファイルのreadError as 誤り:
-            遡る材料の書き手.書く("依頼を読めなかった", str(誤り))
+        except 状態のファイルのreadError as エラー:
+            遡る材料の書き手.書く("依頼を読めなかった", str(エラー))
             return 2
         if 依頼 is None:
             return 0
         出来事List, _ = 再起動.read出来事List()
-        打ち切る理由 = 決める見張り(依頼.時刻, 出来事List, UTCの今(), 引数.起きるまでの上限秒, 引数.黙っている上限秒)
+        打ち切る理由 = 決める監視プロセス(依頼.時刻, 出来事List, UTCの今(), 引数.起きるまでの上限秒, 引数.黙っている上限秒)
         if 打ち切る理由 is None:
             time.sleep(引数.見る間隔秒)
             continue

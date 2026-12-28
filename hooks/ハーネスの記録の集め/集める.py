@@ -78,9 +78,9 @@ from 道具の置き場の出た回 import 古いファイルを消す as 古い
                   "hooks/検問の強制/拒みの入口.py", "hooks/検問の強制/判定の入口.py", "hooks/検問の強制/コンパクションの入口.py"]
 VMで登録しなくてよい_hook接頭辞 = "hooks/自分のコンパクション/"
 次にすること = ("本文(例外の文と相手の返事)を読み、原因がこちらの要求かコードにあるなら、その部品を直してこの issue を閉じる。"
-              "型の誤り(None の属性を読んだ・型の合わない引数を渡したなど)で起きた例外なら、型の検査(`tools/型の検査.py`)で"
+              "型エラー(None の属性を読んだ・型の合わない引数を渡したなど)で起きた例外なら、型の検査(`tools/型の検査.py`)で"
               "なぜ見つからなかったかも見て、`pyproject.toml` の [tool.mypy] を厳しくすれば防げたなら、同じ PR で厳しくする。"
-              "接続の誤りのように外の都合で、もう起きていなければ、そう書いて閉じてよい。")
+              "接続エラーのように外の都合で、もう起きていなければ、そう書いて閉じてよい。")
 
 
 def ロックを取る() -> IO[str] | None:
@@ -136,9 +136,9 @@ def 登録の抜けを書く(状態: dict, 書き込まない: bool) -> None:
     設定フォルダ = 設定フォルダのパス()
     設定 = 設定フォルダ / "settings.json"
     本文 = 設定.read_text(encoding="utf-8-sig") if 設定.is_file() else ""
-    中身 = 本文.replace("\\\\", "/").replace("\\", "/")
+    内容 = 本文.replace("\\\\", "/").replace("\\", "/")
     必要なhookList = 登録すべき_hookList(設定フォルダ)
-    抜け = [h for h in 必要なhookList if h not in 中身]
+    抜け = [h for h in 必要なhookList if h not in 内容]
     if クリアの合図のhook in 必要なhookList:
         抜け.extend(calcクリアの登録の抜け(本文))
     if 書き込まない:
@@ -249,8 +249,8 @@ def コメントの数を記録する() -> None:
         自分の記録.例外を書く("コメントの数の道具を走らせられなかった: ")
 
 
-def 記録書き込みの失敗(誤り: Exception, *, 前回の理由: str, 書き込まない: bool) -> str:
-    理由 = f"{type(誤り).__name__}: {str(誤り)[:300]}"
+def 記録書き込みの失敗(エラー: Exception, *, 前回の理由: str, 書き込まない: bool) -> str:
+    理由 = f"{type(エラー).__name__}: {str(エラー)[:300]}"
     if not 書き込まない and 理由 != 前回の理由:
         自分の記録.書く("書き込めなかった", 理由)
     return 理由
@@ -260,8 +260,8 @@ def write置き場の外(保存した値: object, *, 前回の理由: str, 書�
     try:
         前 = 置き場の外の候補.parse状態(保存した値)
         次 = 置き場の外の候補.集める(前, 書き込まない)
-    except (RuntimeError, subprocess.TimeoutExpired) as 誤り:
-        return None, 記録書き込みの失敗(誤り, 前回の理由=前回の理由, 書き込まない=書き込まない)
+    except (RuntimeError, subprocess.TimeoutExpired) as エラー:
+        return None, 記録書き込みの失敗(エラー, 前回の理由=前回の理由, 書き込まない=書き込まない)
     except OSError:
         write置き場の外の例外("置き場の外のファイル操作で例外", 書き込まない=書き込まない)
         return None, ""
@@ -292,8 +292,8 @@ def write遡る材料(状態: dict[str, object], 書き込まない: bool) -> st
     for 部品, 読んだ分 in 増えた分を読む(状態).items():
         try:
             書き込む(部品, [行 for _, _, 行 in 読んだ分], 状態, 書き込まない)
-        except (RuntimeError, subprocess.TimeoutExpired, OSError) as 誤り:
-            この回の理由 = 記録書き込みの失敗(誤り, 前回の理由=前回の理由, 書き込まない=書き込まない)
+        except (RuntimeError, subprocess.TimeoutExpired, OSError) as エラー:
+            この回の理由 = 記録書き込みの失敗(エラー, 前回の理由=前回の理由, 書き込まない=書き込まない)
             continue
         except Exception:
             if not 書き込まない:

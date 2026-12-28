@@ -168,10 +168,10 @@ def 送る(本文: dict, キー: str, 待つ秒: float = 通信を待つ秒) -> 
     try:
         with urllib.request.urlopen(要求, timeout=待つ秒) as 応答:
             return json.loads(応答.read().decode("utf-8"))["answers"]
-    except urllib.error.HTTPError as 誤り:
+    except urllib.error.HTTPError as エラー:
         # 返事の本文に、Jev が要求を拒んだ理由が書かれる。本文が無いと、後から原因を特定できない(2026-11-26 の HTTP 400)
-        返事 = 誤り.read().decode("utf-8", "replace")[:2000]
-        raise RuntimeError(f"Jev が HTTP {誤り.code} を返した。返事の本文: {返事}") from 誤り
+        返事 = エラー.read().decode("utf-8", "replace")[:2000]
+        raise RuntimeError(f"Jev が HTTP {エラー.code} を返した。返事の本文: {返事}") from エラー
 
 
 def 判定する(出現: 語の出現, 応答の全文: str, キー: str, 全文の見出し: str = "応答の全文",

@@ -22,7 +22,7 @@ from datetime import datetime
 from pathlib import Path
 from typing import Literal
 
-from 保存先 import UTCの今, 合図のフォルダー, 形式のバージョン, 時刻の欄, 欄, 置き換えて書く, read組のそろった中身, 状態のファイルのreadError
+from 保存先 import UTCの今, 合図のフォルダー, 形式のバージョン, 時刻の欄, 欄, 置き換えて書く, read組のそろった内容, 状態のファイルのreadError
 
 バージョン = 形式のバージョン(リリース=0, 開発=2)
 待っているファイルの名前 = "待っている.json"
@@ -67,10 +67,10 @@ class セッションの合図フォルダー:
     def write待っていることを無ければ(self, 書く: 待っていること) -> bool:
         """待っているファイルが無ければ作って True を返す。既にあれば何も書かずに False を返す"""
         self.パス.mkdir(parents=True, exist_ok=True)
-        中身 = {**バージョン.to中身(), "時刻": 書く.時刻.isoformat(), "プロセス": 書く.プロセス}
+        内容 = {**バージョン.to内容(), "時刻": 書く.時刻.isoformat(), "プロセス": 書く.プロセス}
         try:
             with open(self.パス / 待っているファイルの名前, "x", encoding="utf-8") as ファイル:
-                ファイル.write(json.dumps(中身, ensure_ascii=False))
+                ファイル.write(json.dumps(内容, ensure_ascii=False))
         except FileExistsError:
             return False
         return True
@@ -80,8 +80,8 @@ class セッションの合図フォルダー:
         パス = self.パス / 待っているファイルの名前
         if not パス.is_file():
             return None
-        中身 = read組のそろった中身(パス, バージョン)
-        return 待っていること(時刻=時刻の欄(中身, "時刻"), プロセス=欄(中身, "プロセス", int))
+        内容 = read組のそろった内容(パス, バージョン)
+        return 待っていること(時刻=時刻の欄(内容, "時刻"), プロセス=欄(内容, "プロセス", int))
 
     def write合図(self, 種類: 合図Kind, 書く合図: 合図) -> None:
         置き換えて書く(self.パス / f"{種類}.json", バージョン,
@@ -93,11 +93,11 @@ class セッションの合図フォルダー:
         if not パス.is_file():
             return None
         try:
-            中身 = read組のそろった中身(パス, バージョン)
-        except UnicodeError as 誤り:
-            raise 状態のファイルのreadError(f"{パス} を UTF-8 として読めなかった: {誤り}") from 誤り
-        時刻 = 時刻の欄(中身, "時刻")
-        トランスクリプト = 欄(中身, "トランスクリプト", str)
+            内容 = read組のそろった内容(パス, バージョン)
+        except UnicodeError as エラー:
+            raise 状態のファイルのreadError(f"{パス} を UTF-8 として読めなかった: {エラー}") from エラー
+        時刻 = 時刻の欄(内容, "時刻")
+        トランスクリプト = 欄(内容, "トランスクリプト", str)
         if 種類 == "SessionEnd" and (時刻.utcoffset() is None or not トランスクリプト):
             raise 状態のファイルのreadError("SessionEnd の合図に時差付きの時刻またはトランスクリプトのパスが無い")
         return 合図(時刻=時刻, トランスクリプト=Path(トランスクリプト))
@@ -113,12 +113,12 @@ class セッションの合図フォルダー:
         パス = self.パス / "クリアの後.json"
         if not パス.is_file():
             return None
-        中身 = read組のそろった中身(パス, バージョン)
-        新しいセッション = 欄(中身, "新しいセッション", str)
-        トランスクリプト = 欄(中身, "トランスクリプト", str)
+        内容 = read組のそろった内容(パス, バージョン)
+        新しいセッション = 欄(内容, "新しいセッション", str)
+        トランスクリプト = 欄(内容, "トランスクリプト", str)
         if not トランスクリプト or not セッションのIDか(新しいセッション) or 新しいセッション == self.パス.name:
             raise 状態のファイルのreadError("「クリアの後」の合図の新しいセッションの ID またはトランスクリプトが正しくない")
-        return クリアの後の合図(時刻=時刻の欄(中身, "時刻"), トランスクリプト=Path(トランスクリプト), 新しいセッション=新しいセッション)
+        return クリアの後の合図(時刻=時刻の欄(内容, "時刻"), トランスクリプト=Path(トランスクリプト), 新しいセッション=新しいセッション)
 
     def 消す(self) -> None:
         shutil.rmtree(self.パス, ignore_errors=True)

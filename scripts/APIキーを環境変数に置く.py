@@ -34,7 +34,7 @@ class 終わり方(Enum):
 
 @dataclass(frozen=True)
 class 受け取った値:
-    中身: str | None  # None はオーナーが取り消した
+    内容: str | None  # None はオーナーが取り消した
 
 
 環境変数の名前の形 = re.compile(r"^[A-Z][A-Z0-9_]*$")
@@ -62,7 +62,7 @@ def 窓で値を受け取る(名前: str) -> 受け取った値:
     tkinter.Button(根, text="取り消す", command=根.destroy).pack(side="right", padx=12, pady=12)
     根.bind("<Return>", lambda _出来事: 置く())
     根.mainloop()
-    return 受け取った値(中身=結果[0])
+    return 受け取った値(内容=結果[0])
 
 
 def 利用者の環境変数へ書く(名前: str, 値: str) -> None:
@@ -74,7 +74,7 @@ def 利用者の環境変数へ書く(名前: str, 値: str) -> None:
 
 
 def 終わり方を決める(受け取り: 受け取った値) -> 終わり方:
-    if 受け取り.中身 is None or 受け取り.中身 == "":
+    if 受け取り.内容 is None or 受け取り.内容 == "":
         return 終わり方.置かなかった
     return 終わり方.置いた
 
@@ -89,8 +89,8 @@ def main(引数: list[str]) -> int:
     名前 = 引数[0]
     受け取り = 窓で値を受け取る(名前)
     終わり = 終わり方を決める(受け取り)
-    if 終わり is 終わり方.置いた and 受け取り.中身 is not None:
-        利用者の環境変数へ書く(名前, 受け取り.中身)
+    if 終わり is 終わり方.置いた and 受け取り.内容 is not None:
+        利用者の環境変数へ書く(名前, 受け取り.内容)
         print(f"置いた: {名前}")
     else:
         print(f"置かなかった: {名前}(取り消したか、空のまま閉じた)")

@@ -49,12 +49,12 @@ from 道具の置き場の出た回 import write出た回, 出た回, 置き場�
     "(`.claude/リポジトリ固有の事情/repo-tools.md`)。"
 )
 知らせの尾 = (
-    "作る前に、索引で同じ道具がもう無いかを確かめる。次にも使う道具なら、一時フォルダーでなく道具の置き場に作り、索引に登録する。"
-    "一時フォルダーに作った道具を片付けで消す前にも、次にも使うかを確かめる。探し方はスキル `repo-tools` にある。この知らせは、このエージェントに1回だけ出る。"
+    "作る前に、索引で同じ道具がもう無いかを確認する。次にも使う道具なら、一時フォルダーでなく道具の置き場に作り、索引に登録する。"
+    "一時フォルダーに作った道具を片付けで消す前にも、次にも使うかを確認する。探し方はスキル `repo-tools` にある。この知らせは、このエージェントに1回だけ出る。"
 )
 節が無いときの知らせ = (
     "いまスクリプトのファイルを新しく作ろうとしている。このリポジトリの `.claude/リポジトリ固有の事情/repo-tools.md` に節「置き場と索引」が無いので、"
-    "道具の置き場を示せない。ファイルを開いて置き場を確かめ、次にも使う道具なら一時フォルダーでなく置き場に作る。節が無いことは、作業の報告に1行書く。"
+    "道具の置き場を示せない。ファイルを開いて置き場を確認し、次にも使う道具なら一時フォルダーでなく置き場に作る。節が無いことは、作業の報告に1行書く。"
 )
 
 
@@ -110,13 +110,13 @@ def find置き場の節(固有の事情の本文: str) -> list[str] | None:
     if 置き場の節の見出し not in 見出しList:
         return None
     始め = 見出しList.index(置き場の節の見出し) + 1
-    中身: list[str] = []
+    内容: list[str] = []
     for 行 in 行List[始め:]:
         if 行.lstrip().startswith(("## ", "# ")):
             break
         if 行.strip():
-            中身.append(行.rstrip())
-    return 中身
+            内容.append(行.rstrip())
+    return 内容
 
 
 def parse置き場のフォルダーList(置き場の行List: list[str] | None) -> list[Path]:
@@ -187,7 +187,7 @@ def write知らせ済み(済み: Path) -> None:
 
 def print知らせ(置き場の行List: list[str] | None, 固有の事情: Path) -> None:
     if not 置き場の行List:
-        遡る材料.部品の記録("道具の置き場の知らせ").書く("節が無い", f"{固有の事情} に節「置き場と索引」が無いか、中身が空である")
+        遡る材料.部品の記録("道具の置き場の知らせ").書く("節が無い", f"{固有の事情} に節「置き場と索引」が無いか、内容が空である")
     if isinstance(sys.stdout, io.TextIOWrapper):
         sys.stdout.reconfigure(encoding="utf-8")
     print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "additionalContext": calc知らせ(置き場の行List)}}, ensure_ascii=False))

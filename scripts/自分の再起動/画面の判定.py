@@ -123,8 +123,8 @@ def 動いている表示の画面(下: list[str], 行List: list[str]) -> 画面
 def 罫線か(行: str) -> bool:
     """名前を付けたセッションでは、入力欄の上の罫線にセッションの名前が埋め込まれる(`──── <名前> ─`。2026-12-07、マイドライブ)。
     両端が `─` で、`─` が10個以上あれば罫線と見なす"""
-    中身 = 行.strip()
-    return 中身.startswith("─") and 中身.endswith("─") and 中身.count("─") >= 10
+    内容 = 行.strip()
+    return 内容.startswith("─") and 内容.endswith("─") and 内容.count("─") >= 10
 
 
 def find入力欄の下の行(行List: list[str]) -> list[str] | None:
@@ -145,10 +145,10 @@ def 終わる前の確認の作業List(行List: list[str]) -> list[str] | None:
         if 含むか(行, "The following will stop when you exit"):
             作業List: list[str] = []
             for 続き in 行List[位置 + 1:]:
-                中身 = 続き.strip().lstrip("❯").strip()
-                if re.match(r"^\d+\.", 中身):
+                内容 = 続き.strip().lstrip("❯").strip()
+                if re.match(r"^\d+\.", 内容):
                     return 作業List
-                作業List.append(中身)
+                作業List.append(内容)
             return 作業List
     return None
 

@@ -42,8 +42,8 @@ from 設定フォルダ import 設定フォルダのパス  # noqa: E402
 )
 GlobalAIのときの知らせ = (
     "書き換えたのは GlobalAI のファイルである。PR をマージする前に、GlobalAI の作業ツリーのルートで "
-    "`python tools/generate_agent_skills.py --check` と `python tools/型の検査.py` を走らせ、出た誤りをその PR の中で直す。"
-    "どの終了コードが誤りかは、規約 `メインセッションの仕事` の「ハーネスを変えるとき」の手順2にある。"
+    "`python tools/generate_agent_skills.py --check` と `python tools/型の検査.py` を実行し、出たエラーをその PR の中で直す。"
+    "どの終了コードがエラーかは、規約 `メインセッションの仕事` の「ハーネスを変えるとき」の手順2にある。"
 )
 
 

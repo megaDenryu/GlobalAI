@@ -49,8 +49,8 @@ def 囲みを読む(フォルダー名: str, 文: str) -> 読んだ前の回 | �
         return 前の回を読めなかった("toml の囲みが無い")
     try:
         表 = tomllib.loads(見つけた.group(1))
-    except tomllib.TOMLDecodeError as 誤り:
-        return 前の回を読めなかった(f"toml の囲みを読めない({誤り})")
+    except tomllib.TOMLDecodeError as エラー:
+        return 前の回を読めなかった(f"toml の囲みを読めない({エラー})")
     組 = (表.get("リリースバージョン"), 表.get("開発バージョン"))
     if 組 != (リリースバージョン, 開発バージョン):
         return 前の回を読めなかった(f"形式のバージョンが違う(前の回 {組[0]}.{組[1]}・今 {リリースバージョン}.{開発バージョン})")
@@ -66,8 +66,8 @@ def 回を読む(フォルダー: Path, 日付: datetime.date) -> 保存済み�
         return 保存済みの回(フォルダー.name, 日付, 結果なし())
     try:
         文 = 結果.read_text(encoding="utf-8")
-    except (OSError, UnicodeDecodeError) as 誤り:
-        return 保存済みの回(フォルダー.name, 日付, 前の回を読めなかった(f"`結果.md` を読めない({誤り})"))
+    except (OSError, UnicodeDecodeError) as エラー:
+        return 保存済みの回(フォルダー.name, 日付, 前の回を読めなかった(f"`結果.md` を読めない({エラー})"))
     return 保存済みの回(フォルダー.name, 日付, 囲みを読む(フォルダー.name, 文))
 
 

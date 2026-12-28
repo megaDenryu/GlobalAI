@@ -38,8 +38,8 @@ def 行末の復帰(行: str) -> str:
 def readファイル本文(パス: Path) -> ファイル本文:
     try:
         文字列 = パス.read_bytes().decode("utf-8")
-    except (OSError, UnicodeDecodeError) as 誤り:
-        raise 読めなかった(f"{パス.as_posix()} を UTF-8 として読めない: {誤り}") from 誤り
+    except (OSError, UnicodeDecodeError) as エラー:
+        raise 読めなかった(f"{パス.as_posix()} を UTF-8 として読めない: {エラー}") from エラー
     BOM付き = 文字列.startswith(BOM)
     return ファイル本文(BOM付き, tuple(文字列.removeprefix(BOM).split("\n")))
 
@@ -49,6 +49,6 @@ def writeファイル本文(パス: Path, 本文: ファイル本文) -> None:
     try:
         一時のパス.write_bytes(本文.to文字列().encode("utf-8"))
         os.replace(一時のパス, パス)
-    except OSError as 誤り:
+    except OSError as エラー:
         一時のパス.unlink(missing_ok=True)
-        raise 読めなかった(f"{パス.as_posix()} へ書けない: {誤り}") from 誤り
+        raise 読めなかった(f"{パス.as_posix()} へ書けない: {エラー}") from エラー

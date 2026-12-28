@@ -79,8 +79,8 @@ def print拒みか通す(入力: bytes) -> None:
             sys.stdout.reconfigure(encoding="utf-8")
         print(json.dumps({"hookSpecificOutput": {"hookEventName": "PreToolUse", "permissionDecision": "deny",
                                                  "permissionDecisionReason": 理由}}, ensure_ascii=False))
-    except 解析できないError as 誤り:
-        記録.書く("解析できない", str(誤り))  # 通す。何が読めなかったかだけを残し、コマンドの本文は残さない
+    except 解析できないError as エラー:
+        記録.書く("解析できない", str(エラー))  # 通す。何が読めなかったかだけを残し、コマンドの本文は残さない
     except Exception:
         記録.例外を書く()
 

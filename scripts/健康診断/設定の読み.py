@@ -26,7 +26,7 @@ from 健康診断.例外 import 止めた, 設定が無い
 定期の鍵の一覧 = ("リポジトリの名前", "工程の時間の履歴")
 
 
-def 設定の誤り(場所: str, 理由: str) -> 止めた:
+def 設定エラー(場所: str, 理由: str) -> 止めた:
     return 止めた(f"止めた: 設定{場所}が{理由}。\n次にすること: 設定のファイルの該当の行を書き換える。")
 
 
@@ -41,33 +41,33 @@ def 知らない鍵で止める(場所: str, 値: dict[str, object], 鍵の一�
 
 def 文字列を読む(場所: str, 値: object) -> str:
     if not isinstance(値, str):
-        raise 設定の誤り(場所, f"文字列でない({値!r})")
+        raise 設定エラー(場所, f"文字列でない({値!r})")
     return 値
 
 
 def 文字列のリストを読む(場所: str, 値: object) -> list[str]:
     if not isinstance(値, list) or not all(isinstance(語, str) for 語 in 値):
-        raise 設定の誤り(場所, f"文字列のリストでない({値!r})")
+        raise 設定エラー(場所, f"文字列のリストでない({値!r})")
     return list(値)
 
 
 def 文字列の表を読む(場所: str, 値: object) -> dict[str, str]:
-    if not isinstance(値, dict) or not all(isinstance(中身, str) for 中身 in 値.values()):
-        raise 設定の誤り(場所, f"文字列の表でない({値!r})")
-    return {str(鍵): 中身 for 鍵, 中身 in 値.items()}
+    if not isinstance(値, dict) or not all(isinstance(内容, str) for 内容 in 値.values()):
+        raise 設定エラー(場所, f"文字列の表でない({値!r})")
+    return {str(鍵): 内容 for 鍵, 内容 in 値.items()}
 
 
 def 表を読む(場所: str, 値: object) -> dict[str, object]:
     if not isinstance(値, dict):
-        raise 設定の誤り(場所, f"表でない({値!r})")
-    return {str(鍵): 中身 for 鍵, 中身 in 値.items()}
+        raise 設定エラー(場所, f"表でない({値!r})")
+    return {str(鍵): 内容 for 鍵, 内容 in 値.items()}
 
 
 def 正規表現を読む(場所: str, 型: str) -> re.Pattern[str]:
     try:
         return re.compile(型)
-    except re.error as 誤り:
-        raise 設定の誤り(場所, f"正規表現として読めない({誤り})") from 誤り
+    except re.error as エラー:
+        raise 設定エラー(場所, f"正規表現として読めない({エラー})") from エラー
 
 
 def ログの行の規則を読む(値: dict[str, object]) -> ログの行の規則:
@@ -96,7 +96,7 @@ def 準備の項目を読む(値: dict[str, object]) -> 準備の項目:
 
 def 読み方の名前を検査する(場所: str, 名前: str, 許す名前: list[str]) -> str:
     if 名前 not in 許す名前:
-        raise 設定の誤り(場所, f"知らない読み方の名前「{名前}」を指している(使える名前: {', '.join(許す名前)})")
+        raise 設定エラー(場所, f"知らない読み方の名前「{名前}」を指している(使える名前: {', '.join(許す名前)})")
     return 名前
 
 
@@ -117,7 +117,7 @@ def 回し方の設定を読む(場所: str, 値: object) -> 回し方の設定:
     表 = 表を読む(場所, 値)
     知らない鍵で止める(場所, 表, 回し方の鍵の一覧)
     if "コマンド" not in 表:
-        raise 設定の誤り(場所, "に、必須の鍵「コマンド」が無い")
+        raise 設定エラー(場所, "に、必須の鍵「コマンド」が無い")
     環境変数 = 文字列の表を読む(f"{場所}の「環境変数」", 表["環境変数"]) if "環境変数" in 表 else None
     return 回し方の設定(
         コマンド=文字列のリストを読む(f"{場所}の「コマンド」", 表["コマンド"]),
@@ -129,14 +129,14 @@ def 回し方の設定を読む(場所: str, 値: object) -> 回し方の設定:
 
 def 回し方の表を読む(値: object) -> dict[str, 回し方の設定]:
     表 = 表を読む("の「回し方」", 値)
-    return {名前: 回し方の設定を読む(f"の「回し方」の「{名前}」", 中身) for 名前, 中身 in 表.items()}
+    return {名前: 回し方の設定を読む(f"の「回し方」の「{名前}」", 内容) for 名前, 内容 in 表.items()}
 
 
 def 定期の設定を読む(値: object) -> 定期の設定:
     表 = 表を読む("の「定期」", 値)
     知らない鍵で止める("の「定期」", 表, 定期の鍵の一覧)
     if "リポジトリの名前" not in 表:
-        raise 設定の誤り("の「定期」", "に、必須の鍵「リポジトリの名前」が無い")
+        raise 設定エラー("の「定期」", "に、必須の鍵「リポジトリの名前」が無い")
     return 定期の設定(
         リポジトリの名前=文字列を読む("の「定期」の「リポジトリの名前」", 表["リポジトリの名前"]),
         工程の時間の履歴=文字列か無しを読む("の「定期」の「工程の時間の履歴」", 表.get("工程の時間の履歴")),
@@ -147,7 +147,7 @@ def 設定の表から読む(値: dict[str, object]) -> 設定:
     知らない鍵で止める("の最上位", 値, 設定の鍵の一覧)
     準備の表 = 値.get("準備", [])
     if not isinstance(準備の表, list):
-        raise 設定の誤り("の「準備」", f"表のリストでない({準備の表!r})")
+        raise 設定エラー("の「準備」", f"表のリストでない({準備の表!r})")
     return 設定(
         ビルド専用フォルダー=文字列か無しを読む("の「ビルド専用フォルダー」", 値.get("ビルド専用フォルダー")),
         コマンド=文字列のリストを読む("の「コマンド」", 値.get("コマンド", [])),
@@ -168,24 +168,24 @@ def 設定の表から読む(値: dict[str, object]) -> 設定:
     )
 
 
-def 設定の表を囲みから取る(中身: str, 出所: str) -> dict[str, object]:
+def 設定の表を囲みから取る(内容: str, 出所: str) -> dict[str, object]:
     """内容の最初の toml の囲みを、表に読む。囲みが無ければ `設定が無い`、読めなければ「止めた」を出す"""
-    見つけた = re.search(r"^```toml[ \t]*\n(.*?)^```", 中身, re.S | re.M)
+    見つけた = re.search(r"^```toml[ \t]*\n(.*?)^```", 内容, re.S | re.M)
     if not 見つけた:
         raise 設定が無い(f"止めた: 設定のファイル {出所} に toml の囲み(```toml)が無い。")
     try:
         return tomllib.loads(見つけた.group(1))
-    except tomllib.TOMLDecodeError as 誤り:
-        raise 設定の誤り("の toml の囲み", f"読めない({誤り})") from 誤り
+    except tomllib.TOMLDecodeError as エラー:
+        raise 設定エラー("の toml の囲み", f"読めない({エラー})") from エラー
 
 
-def 設定を文字列から読む(中身: str, 出所: str) -> 設定:
+def 設定を文字列から読む(内容: str, 出所: str) -> 設定:
     """設定のファイルの内容(Markdown。最初の ```toml の囲みを読む)から設定を読む。
 
     `出所` は、エラーの文に出すファイルの名前(例: `origin/main の設定`)。git を打たず、ファイルも読まない(保存した内容だけから読み直せる)。
     ビルド専用フォルダーは、書かれたままの相対の文字列で返る。
     """
-    return 設定の表から読む(設定の表を囲みから取る(中身, 出所))
+    return 設定の表から読む(設定の表を囲みから取る(内容, 出所))
 
 
 def 設定をファイルから読む(設定のパス: Path) -> 設定:

@@ -29,18 +29,18 @@ class 声で知らせられなかった:
     理由: str
 
 
-def 呼ぶ(経路: str, 送る中身: dict[str, str] | None, 上限秒: float) -> dict[str, object] | 声で知らせられなかった:
-    本文 = None if 送る中身 is None else json.dumps(送る中身, ensure_ascii=False).encode("utf-8")
+def 呼ぶ(経路: str, 送る内容: dict[str, str] | None, 上限秒: float) -> dict[str, object] | 声で知らせられなかった:
+    本文 = None if 送る内容 is None else json.dumps(送る内容, ensure_ascii=False).encode("utf-8")
     要求 = urllib.request.Request(入口 + 経路, data=本文, method="GET" if 本文 is None else "POST",
                                 headers={"Content-Type": "application/json; charset=utf-8"})
     try:
         with urllib.request.urlopen(要求, timeout=上限秒) as 返事:
-            中身: object = json.loads(返事.read().decode("utf-8"))
-    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as 誤り:
-        return 声で知らせられなかった(理由=f"ONE.O.NET の {経路} を呼べなかった: {誤り}")
-    if not isinstance(中身, dict):
+            内容: object = json.loads(返事.read().decode("utf-8"))
+    except (urllib.error.URLError, http.client.HTTPException, OSError, ValueError) as エラー:
+        return 声で知らせられなかった(理由=f"ONE.O.NET の {経路} を呼べなかった: {エラー}")
+    if not isinstance(内容, dict):
         return 声で知らせられなかった(理由=f"ONE.O.NET の {経路} の返事が JSON のオブジェクトでない")
-    return 中身
+    return 内容
 
 
 def find声の使えるキャラクター(返事: dict[str, object]) -> str | None:

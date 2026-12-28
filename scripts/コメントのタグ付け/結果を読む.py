@@ -67,8 +67,8 @@ def read結果の行(フォルダー: Path, 表: タグの表, 弾く先: list[�
     for パス in list結果のファイル(フォルダー):
         try:
             本文 = パス.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as 誤り:
-            raise 読めなかった(f"結果のファイル {パス.as_posix()} を読めない: {誤り}") from 誤り
+        except (OSError, UnicodeDecodeError) as エラー:
+            raise 読めなかった(f"結果のファイル {パス.as_posix()} を読めない: {エラー}") from エラー
         for 行番号, 行 in enumerate(本文.splitlines(), start=1):
             if 行.strip():
                 読んだ = parse結果の1行(パス.name, 行番号, 行, 表, 弾く先)

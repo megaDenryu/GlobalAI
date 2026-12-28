@@ -115,8 +115,8 @@ def read日付のファイル(ファイル: Path, 読んだ行数: int) -> Itera
             continue
         try:
             一回 = parse出た回(json.loads(行))
-        except (ValueError, RecursionError) as 誤り:
-            yield 読めない行(行番号=行番号, 生の行=行.decode("utf-8", errors="replace").rstrip("\r\n"), 理由=str(誤り))
+        except (ValueError, RecursionError) as エラー:
+            yield 読めない行(行番号=行番号, 生の行=行.decode("utf-8", errors="replace").rstrip("\r\n"), 理由=str(エラー))
         else:
             yield 行番号, 一回
 

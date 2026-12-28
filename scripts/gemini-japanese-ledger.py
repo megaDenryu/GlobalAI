@@ -90,8 +90,8 @@ class 閉じても続ける出力(io.TextIOWrapper):
             return 捨てた長さ
         try:
             return 書く操作() or 0
-        except OSError as 誤り:  # BrokenPipeError は OSError の一種
-            if 誤り.errno not in 出力の受け取り側の閉鎖を表すerrno:
+        except OSError as エラー:  # BrokenPipeError は OSError の一種
+            if エラー.errno not in 出力の受け取り側の閉鎖を表すerrno:
                 raise
             self.閉じた = True
             捨て先 = os.open(os.devnull, os.O_WRONLY)  # 終わるときの flush が、閉じた先へまた書いて失敗しないようにする

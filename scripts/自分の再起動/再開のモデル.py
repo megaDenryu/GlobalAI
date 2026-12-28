@@ -29,10 +29,10 @@ class 再開のモデル:
     取得元: モデルの取得元Kind
 
 
-def parse再開のモデル(中身: dict[str, object]) -> 再開のモデル:
+def parse再開のモデル(内容: dict[str, object]) -> 再開のモデル:
     """依頼と結果の履歴の行の、欄 `再開のモデル` と `モデルの取得元` を読む"""
-    return 再開のモデル(モデル=None if 中身.get("再開のモデル") is None else 欄(中身, "再開のモデル", str),
-                   取得元=parse区分(欄(中身, "モデルの取得元", str), モデルの取得元List, "モデルの取得元"))
+    return 再開のモデル(モデル=None if 内容.get("再開のモデル") is None else 欄(内容, "再開のモデル", str),
+                   取得元=parse区分(欄(内容, "モデルの取得元", str), モデルの取得元List, "モデルの取得元"))
 
 
 @dataclass(frozen=True)
@@ -55,15 +55,15 @@ def read最後のモデル(記録: Path) -> str | 読めなかった:
         with open(記録, encoding="utf-8") as ファイル:
             for 行 in ファイル:
                 try:
-                    中身: object = json.loads(行)
+                    内容: object = json.loads(行)
                 except ValueError:
                     読めなかった行の数 += 1
                     continue
-                モデル = find助手の行のモデル(中身)
+                モデル = find助手の行のモデル(内容)
                 if モデル is not None:
                     最後のモデル = モデル
-    except OSError as 誤り:
-        return 読めなかった(理由=f"会話の記録 {記録.as_posix()} を読めなかった: {誤り}")
+    except OSError as エラー:
+        return 読めなかった(理由=f"会話の記録 {記録.as_posix()} を読めなかった: {エラー}")
     if 最後のモデル is None:
         return 読めなかった(理由=f"会話の記録 {記録.as_posix()} に、モデルを持つ assistant の行が無い(JSON として読めなかった行 {読めなかった行の数})")
     return 最後のモデル

@@ -112,14 +112,14 @@ class 読んだ出力:
         return していることの文(出来事)
 
 
-def 体を走らせる(決まり: 体の決まり, 依頼: str, 続き: 続ける会話 | None = None, 動いた: Callable[[str], None] | None = None, 記録を残すか: bool = True, 上限の秒: float | None = None) -> 体の答え:
+def エージェントを実行する(決まり: 体の決まり, 依頼: str, 続き: 続ける会話 | None = None, 動いた: Callable[[str], None] | None = None, 記録を残すか: bool = True, 上限の秒: float | None = None) -> 体の答え:
     """`動いた` は、体が出来事を1つ出すたびに、していることの短い文で呼ぶ(動いている途中の様子を見せるため)。答えが取れなければ `体が失敗した` を出す"""
     始め = time.time()
     実行ファイル = shutil.which("claude")
     if 実行ファイル is None:
         raise 体が失敗した("claude のコマンドが見つからない。次にすること: Claude Code が入っていて PATH にあるかを見る")
     try:
-        出力, 終わり方 = 子を走らせる(命令を組む(実行ファイル, 決まり, 続き, 記録を残すか), 決まり.作業フォルダー, 依頼, 動いた, 上限の秒)
+        出力, 終わり方 = 子を実行する(命令を組む(実行ファイル, 決まり, 続き, 記録を残すか), 決まり.作業フォルダー, 依頼, 動いた, 上限の秒)
     except OSError as 理由:
         raise 体が失敗した(f"claude を起動できないか、出力を読めない: {理由}") from 理由
     return 答えにする(出力, 終わり方, time.time() - 始め)
@@ -135,12 +135,12 @@ def 命令を組む(実行ファイル: str, 決まり: 体の決まり, 続き:
     return 命令
 
 
-def 子を走らせる(命令: list[str], 作業フォルダー: Path, 依頼: str, 動いた: Callable[[str], None] | None, 上限の秒: float | None) -> tuple[読んだ出力, str]:
+def 子を実行する(命令: list[str], 作業フォルダー: Path, 依頼: str, 動いた: Callable[[str], None] | None, 上限の秒: float | None) -> tuple[読んだ出力, str]:
     """出力と、終わり方の文(終了コード・時間切れ・エラーの出力の頭)を返す"""
     出力 = 読んだ出力()
     時間切れ = threading.Event()
-    with tempfile.TemporaryFile() as 誤りの出力, subprocess.Popen(
-        命令, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=誤りの出力, cwd=作業フォルダー, env={**os.environ, "FORCE_PROMPT_CACHING_5M": "1"},
+    with tempfile.TemporaryFile() as エラー出力, subprocess.Popen(
+        命令, stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=エラー出力, cwd=作業フォルダー, env={**os.environ, "FORCE_PROMPT_CACHING_5M": "1"},
         creationflags=ウインドウを作らない指定, start_new_session=上限の秒 is not None and 子を新しいセッションにするか,
     ) as 子:
         番人 = threading.Timer(上限の秒 or 0, 時間切れで終わらせる, args=(子, 時間切れ))
@@ -162,10 +162,10 @@ def 子を走らせる(命令: list[str], 作業フォルダー: Path, 依頼: s
             raise
         finally:
             番人.cancel()
-        誤りの出力.seek(0)
-        誤り = 誤りの出力.read().decode("utf-8", "replace")
+        エラー出力.seek(0)
+        エラー = エラー出力.read().decode("utf-8", "replace")
     終わり方 = f"{上限の秒:.0f}秒で答えなかったので止めた" if 時間切れ.is_set() else f"終了コード {終了コード}"
-    return 出力, f"{終わり方} {出力.やり直しの文} {誤り[:400]}".strip()
+    return 出力, f"{終わり方} {出力.やり直しの文} {エラー[:400]}".strip()
 
 
 def 時間切れで終わらせる(子: "subprocess.Popen[bytes]", 時間切れ: threading.Event) -> None:
@@ -225,6 +225,6 @@ def 使用率を読む(情報: object) -> 使用率の返事:
 def 使用率だけを聞く(決まり: 体の決まり, 空の指示: Path, モデル: str) -> 使用率の返事:
     """1語だけ答えさせ、使用率を受け取る(安いモデルで1回 約0.0007ドル)。会話の記録は残さない"""
     try:
-        return 体を走らせる(replace(決まり, システムの指示=空の指示, モデル=モデル, effort="low"), "「はい」とだけ答える。", 記録を残すか=False, 上限の秒=問い合わせの上限の秒).使用率
+        return エージェントを実行する(replace(決まり, システムの指示=空の指示, モデル=モデル, effort="low"), "「はい」とだけ答える。", 記録を残すか=False, 上限の秒=問い合わせの上限の秒).使用率
     except 体が失敗した as 失敗:
         return 聞けない(str(失敗))

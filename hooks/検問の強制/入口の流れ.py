@@ -28,12 +28,12 @@ class 入力の受け皿:
 
 def read入力() -> dict[str, object]:
     try:
-        中身 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
-    except ValueError as 誤り:
-        raise 入力のreadError(f"標準入力が UTF-8 の JSON でない: {type(誤り).__name__}") from 誤り
-    if not isinstance(中身, dict):
+        内容 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
+    except ValueError as エラー:
+        raise 入力のreadError(f"標準入力が UTF-8 の JSON でない: {type(エラー).__name__}") from エラー
+    if not isinstance(内容, dict):
         raise 入力のreadError("標準入力の JSON がオブジェクトでない")
-    return 中身
+    return 内容
 
 
 def 拒みを出力する(理由: str) -> None:
@@ -78,9 +78,9 @@ def 例外を受ける(入口の名前: str) -> Iterator[入力の受け皿]:
     受け皿 = 入力の受け皿()
     try:
         yield 受け皿
-    except 入力のreadError as 誤り:
+    except 入力のreadError as エラー:
         try:
-            入力が読めなかったと記す(入口の名前, 受け皿.入力, str(誤り))
+            入力が読めなかったと記す(入口の名前, 受け皿.入力, str(エラー))
         except Exception:
             検問の強制の材料().例外を書く(入口の名前)
     except Exception:

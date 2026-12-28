@@ -96,10 +96,10 @@ def parse入力(入力: object) -> 終わろうとした体:
     return 体
 
 
-def read返事の文List(中身: object) -> list[str]:
+def read返事の文List(内容: object) -> list[str]:
     """会話の記録の user の行の内容から、道具の返事の文だけを取り出す"""
     文List: list[str] = []
-    for 部分 in 中身 if isinstance(中身, list) else []:
+    for 部分 in 内容 if isinstance(内容, list) else []:
         if not isinstance(部分, dict) or 部分.get("type") != "tool_result":
             continue
         返事 = 部分.get("content")
@@ -122,14 +122,14 @@ def read自分が起動したID(体: 終わろうとした体) -> set[str]:
             if 出来事.get("agentId") != 体.エージェント:
                 continue
             本文 = 出来事.get("message")
-            中身 = 本文.get("content") if isinstance(本文, dict) else None
-            for 部分 in 中身 if isinstance(中身, list) else []:
+            内容 = 本文.get("content") if isinstance(本文, dict) else None
+            for 部分 in 内容 if isinstance(内容, list) else []:
                 if isinstance(部分, dict) and 部分.get("type") == "tool_use" and 部分.get("name") in ("Bash", "PowerShell"):
                     背景で起動した跡がある |= 部分.get("input", {}).get("run_in_background") is True
             結果 = 出来事.get("toolUseResult")
             if isinstance(結果, dict) and isinstance(結果.get("backgroundTaskId"), str):
                 起動したID.add(結果["backgroundTaskId"])
-            for 文 in read返事の文List(中身):
+            for 文 in read返事の文List(内容):
                 起動したID.update(背景で起動した返事の形.findall(文))
     if 背景で起動した跡がある and not 起動したID:
         遡る材料.部品の記録(部品の名前).書く("起動したIDを読めない", f"体の型: {体.型}。背景で起動した跡はあるが、シェルの ID を1つも読めなかった")

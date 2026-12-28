@@ -64,7 +64,7 @@ class 人が見る:
     pass
 
 
-機械の確かめ方 = パスがある | gitignoreの行がある | ファイルに語がある | 宣言に語がある
+機械の確認方法 = パスがある | gitignoreの行がある | ファイルに語がある | 宣言に語がある
 
 
 @dataclass(frozen=True)
@@ -72,7 +72,7 @@ class 口:
     区分: str
     名前: str
     必須か: bool
-    確かめ: tuple[機械の確かめ方, ...] | 人が見る
+    確認: tuple[機械の確認方法, ...] | 人が見る
 
 
 class 結果Kind(Enum):
@@ -120,7 +120,7 @@ def parse空でない値(値: str, 部分: str) -> str:
     return 値.strip()
 
 
-def parse確かめ方の1つ(部分: str) -> 機械の確かめ方:
+def parse確認方法の1つ(部分: str) -> 機械の確認方法:
     if 部分.startswith("パス:"):
         return パスがある(相対パス(parse空でない値(部分.removeprefix("パス:"), 部分)))
     if 部分.startswith("gitignore:"):
@@ -135,13 +135,13 @@ def parse確かめ方の1つ(部分: str) -> 機械の確かめ方:
     raise 走らせられないError(f"確かめ方を解析できない: {部分!r}")
 
 
-def parse確かめ方のセル(セル: str) -> tuple[機械の確かめ方, ...] | 人が見る:
+def parse確認方法のセル(セル: str) -> tuple[機械の確認方法, ...] | 人が見る:
     部分List = [部分.strip() for 部分 in セル.split("、")]
     if "人" in 部分List:
         if len(部分List) != 1:
             raise 走らせられないError(f"`人` とほかの確かめ方が混ざっている: {セル!r}")
         return 人が見る()
-    return tuple(parse確かめ方の1つ(部分) for 部分 in 部分List)
+    return tuple(parse確認方法の1つ(部分) for 部分 in 部分List)
 
 
 def parse必須か(セル: str) -> bool:
@@ -158,8 +158,8 @@ def parse表の行(行: str, 区分: str) -> 口:
         raise 走らせられないError(f"表の行の列の数が6でない: {行}")
     if not 区分:
         raise 走らせられないError(f"区分の見出し(###)より前に表の行がある: {行}")
-    対象 = 口(区分, セルList[0], parse必須か(セルList[1]), parse確かめ方のセル(セルList[5]))
-    if 対象.必須か and isinstance(対象.確かめ, 人が見る):
+    対象 = 口(区分, セルList[0], parse必須か(セルList[1]), parse確認方法のセル(セルList[5]))
+    if 対象.必須か and isinstance(対象.確認, 人が見る):
         raise 走らせられないError(f"必須の口の確かめ方が `人` で、道具が見られない: {対象.名前}")
     return 対象
 
@@ -194,8 +194,8 @@ def parse口の一覧(本文: str) -> list[口]:
 def calc読む本文のパスList(口List: list[口]) -> list[相対パス]:
     パスList = [相対パス("CLAUDE.md")]
     for 対象 in 口List:
-        if not isinstance(対象.確かめ, 人が見る):
-            パスList.extend(確かめ.パス for 確かめ in 対象.確かめ if isinstance(確かめ, ファイルに語がある))
+        if not isinstance(対象.確認, 人が見る):
+            パスList.extend(確認.パス for 確認 in 対象.確認 if isinstance(確認, ファイルに語がある))
     return list(dict.fromkeys(パスList))
 
 
@@ -210,8 +210,8 @@ def readファイルの本文(ルート: Path, パス: 相対パス) -> str | �
 
 
 def readリポジトリの様子(ルート: Path, 口List: list[口]) -> リポジトリの様子:
-    確かめList = [確かめ for 対象 in 口List if not isinstance(対象.確かめ, 人が見る) for 確かめ in 対象.確かめ]
-    有るパスSet = frozenset(確かめ.パス for 確かめ in 確かめList if isinstance(確かめ, パスがある) and (ルート / 確かめ.パス).exists())
+    確認List = [確認 for 対象 in 口List if not isinstance(対象.確認, 人が見る) for 確認 in 対象.確認]
+    有るパスSet = frozenset(確認.パス for 確認 in 確認List if isinstance(確認, パスがある) and (ルート / 確認.パス).exists())
     宣言のパスList = tuple(
         相対パス(パス.relative_to(ルート).as_posix())
         for フォルダー in 宣言のフォルダーList
@@ -230,9 +230,9 @@ def readリポジトリの様子(ルート: Path, 口List: list[口]) -> リポ�
     return リポジトリの様子(有るパスSet, 本文Map, 行Set, (相対パス("CLAUDE.md"), *宣言のパスList))
 
 
-def calc当たった場所(確かめ: 機械の確かめ方, 様子: リポジトリの様子) -> list[str] | None | 読めなかった:
+def calc当たった場所(確認: 機械の確認方法, 様子: リポジトリの様子) -> list[str] | None | 読めなかった:
     """当たったら場所を返し、外れたら None を、読めなければ 読めなかった を返す。"""
-    match 確かめ:
+    match 確認:
         case パスがある(パス):
             return [パス] if パス in 様子.有るパスSet else None
         case gitignoreの行がある(行):
@@ -250,11 +250,11 @@ def calc当たった場所(確かめ: 機械の確かめ方, 様子: リポジ�
 
 
 def 口の結果を判定する(対象: 口, 様子: リポジトリの様子) -> 口の結果:
-    if isinstance(対象.確かめ, 人が見る):
+    if isinstance(対象.確認, 人が見る):
         return 口の結果(対象, 結果Kind.人が見る, ())
     場所List: list[str] = []
-    for 確かめ in 対象.確かめ:
-        当たり = calc当たった場所(確かめ, 様子)
+    for 確認 in 対象.確認:
+        当たり = calc当たった場所(確認, 様子)
         if isinstance(当たり, 読めなかった):
             return 口の結果(対象, 結果Kind.読めない, ())
         if 当たり is None:

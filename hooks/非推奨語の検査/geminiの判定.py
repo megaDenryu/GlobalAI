@@ -77,8 +77,8 @@ def 送る(本文: dict, キー: str, 待つ秒: float = 20) -> dict:
     try:
         with urllib.request.urlopen(要求, timeout=待つ秒) as 応答:
             答えの表 = json.loads(応答.read().decode("utf-8"))["answers"]
-    except urllib.error.HTTPError as 誤り:
+    except urllib.error.HTTPError as エラー:
         # 返事の本文に、拒まれた理由が書かれる。本文が無いと、後から原因を特定できない
-        返事 = 誤り.read().decode("utf-8", "replace")[:2000]
-        raise RuntimeError(f"Gemini Decisions が HTTP {誤り.code} を返した。返事の本文: {返事}") from 誤り
+        返事 = エラー.read().decode("utf-8", "replace")[:2000]
+        raise RuntimeError(f"Gemini Decisions が HTTP {エラー.code} を返した。返事の本文: {返事}") from エラー
     return {問いの名前の写し[識別子]: 答え for 識別子, 答え in 答えの表.items()}

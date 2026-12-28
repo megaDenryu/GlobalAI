@@ -20,21 +20,21 @@ def 設定を読む(ファイル: Path) -> リポジトリの設定:
     try:
         表 = tomllib.loads(ファイル.read_text(encoding="utf-8"))
     except (OSError, ValueError) as 理由:
-        raise 設定の誤り(ファイル, f"読めない: {理由}") from 理由
+        raise 設定エラー(ファイル, f"読めない: {理由}") from 理由
 
     def 文のlist(鍵: str) -> tuple[str, ...]:
         値 = 表.get(鍵)
         if not isinstance(値, list) or not all(isinstance(v, str) for v in 値):
-            raise 設定の誤り(ファイル, f"`{鍵}` が無いか、文字列の配列でない")
+            raise 設定エラー(ファイル, f"`{鍵}` が無いか、文字列の配列でない")
         return tuple(値)
 
     説明 = 表.get("説明")
     if not isinstance(説明, str):
-        raise 設定の誤り(ファイル, "`説明` が無いか、文字列でない")
+        raise 設定エラー(ファイル, "`説明` が無いか、文字列でない")
     return リポジトリの設定(拡張子=文のlist("拡張子"), 除く=文のlist("除く"), 規約list=文のlist("規約"), 説明=説明)
 
 
-def 設定の誤り(ファイル: Path, 事実: str) -> 止めた:
+def 設定エラー(ファイル: Path, 事実: str) -> 止めた:
     return 止めた(f"止めた: 設定 {ファイル}: {事実}\n次にすること: `全体レビュー/設計.md` の「リポジトリが用意するもの」を見て書く。")
 
 

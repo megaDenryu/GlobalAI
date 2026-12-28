@@ -54,7 +54,7 @@ from 体 import 体, 体の鍵, 分かる深さ, 分からない深さ, 素性�
 
 
 @dataclass(frozen=True)
-class 合格の中身:
+class 合格の内容:
     判定: 合格の判定
     警察官: str  # 合格を出した警察官の agent_id
     時刻: datetime
@@ -138,13 +138,13 @@ class 検問の保存先:
     def 止めるファイルがあるか(self) -> bool:
         return self.止めるファイルのパス().exists()
 
-    def write合格(self, 鍵: 体の鍵, 中身: 合格の中身) -> None:
+    def write合格(self, 鍵: 体の鍵, 内容: 合格の内容) -> None:
         self.置き換えて書く(self.体のファイルのパス(鍵, "json"), {
-            **バージョンの欄(合格のバージョン), "判定": 中身.判定, "警察官": 中身.警察官, "時刻": 中身.時刻.isoformat(timespec="seconds")})
+            **バージョンの欄(合格のバージョン), "判定": 内容.判定, "警察官": 内容.警察官, "時刻": 内容.時刻.isoformat(timespec="seconds")})
         self.体のファイルのパス(鍵, "拒んだ回数.json").unlink(missing_ok=True)
         self.体のファイルのパス(鍵, "読み残しで拒んだ回数.json").unlink(missing_ok=True)
 
-    def read合格(self, 鍵: 体の鍵) -> 合格の中身 | 壊れた合格 | None:
+    def read合格(self, 鍵: 体の鍵) -> 合格の内容 | 壊れた合格 | None:
         パス = self.体のファイルのパス(鍵, "json")
         if not パス.exists():
             return None
@@ -158,9 +158,9 @@ class 検問の保存先:
             判定 = next((候補 for 候補 in 合格の判定List if 候補 == 判定の文), None)
             if 判定 is None or not isinstance(警察官, str) or not isinstance(時刻, str):
                 return 壊れた合格("合格のファイルの欄の型が違う")
-            return 合格の中身(判定=判定, 警察官=警察官, 時刻=datetime.fromisoformat(時刻))
-        except (OSError, ValueError) as 誤り:
-            return 壊れた合格(f"合格のファイルを読めなかった: {type(誤り).__name__}")
+            return 合格の内容(判定=判定, 警察官=警察官, 時刻=datetime.fromisoformat(時刻))
+        except (OSError, ValueError) as エラー:
+            return 壊れた合格(f"合格のファイルを読めなかった: {type(エラー).__name__}")
 
     def delete合格(self, 鍵: 体の鍵) -> None:
         """合格を消す(コンパクションの後)。拒んだ回数も、検問を受け直す回の数え直しのために消す"""

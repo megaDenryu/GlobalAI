@@ -144,12 +144,12 @@ def 問う(問い: str, **値: object) -> dict[str, Any]:
 
 
 def to依頼(生: dict[str, Any]) -> 依頼:
-    中身, 欄 = 生["content"], {}
+    内容, 欄 = 生["content"], {}
     for 値 in 生["fieldValues"]["nodes"]:
         if 値:
             欄[値["field"]["name"]] = 値.get("text") or 値.get("name") or ""
-    コメントlist = [コメント(一つ["body"], 一つ["url"]) for 一つ in 中身.get("comments", {"nodes": []})["nodes"]]
-    return 依頼(生["id"], 中身["id"], 中身["title"], 中身["body"] or "", 欄, 中身.get("url"), コメントlist)
+    コメントlist = [コメント(一つ["body"], 一つ["url"]) for 一つ in 内容.get("comments", {"nodes": []})["nodes"]]
+    return 依頼(生["id"], 内容["id"], 内容["title"], 内容["body"] or "", 欄, 内容.get("url"), コメントlist)
 
 
 def ボードを読む() -> ボード:
@@ -269,7 +269,7 @@ def 着手する(引数: argparse.Namespace) -> None:
     if 一つ.calcタグ() in (返事を読む, 決めてほしい, 後で):
         raise しなかったError(f"オーナーの答えを待っているか、返事を読んでいない: {一つ.calcタグ()}")
     if 一つ.欄.get("Status") == "In Progress" and 一つ.欄.get("担当") and not 引数.引き取る:
-        raise しなかったError(f"もう着手されている。担当が終わっていると確かめたら --引き取る を付ける: {一つ.欄['担当']}")
+        raise しなかったError(f"もう着手されている。担当が終わっていると確認したら --引き取る を付ける: {一つ.欄['担当']}")
     to_issue(一つ, 引数.リポジトリ)
     for 名前, 値 in (("Status", "In Progress"), ("担当", 引数.担当), ("次にすること", 引数.次)):
         if 値:
@@ -327,7 +327,7 @@ def 引数を読む() -> argparse.Namespace:
     for 名前 in ("着手する", "聞く", "答えを付ける", "次", "終える"):
         命令map[名前].add_argument("依頼", help="題の一部か、issue の URL")
     for 名前 in ("着手する", "聞く"):
-        命令map[名前].add_argument("--リポジトリ", help="下書きを issue に変えるときの置き場(例: GlobalAI)")
+        命令map[名前].add_argument("--リポジトリ", help="下書きを issue に変えるときの作成先リポジトリ(例: GlobalAI)")
     for 名前 in ("足す", "載せる", "着手する"):
         命令map[名前].add_argument("--次", default="", help="次にすること。1行")
     命令map["足す"].add_argument("--題", required=True)

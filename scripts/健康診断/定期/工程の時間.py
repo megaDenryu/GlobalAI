@@ -75,6 +75,6 @@ def 工程の時間を読む(履歴のパス: Path | None, 先端: str | None) -
         return 時間の記録が無い()
     try:
         行一覧 = 履歴のパス.read_text(encoding="utf-8").splitlines()
-    except (OSError, UnicodeDecodeError) as 誤り:
-        return 時間の記録を読めなかった(f"履歴のファイルを読めない({誤り})")
+    except (OSError, UnicodeDecodeError) as エラー:
+        return 時間の記録を読めなかった(f"履歴のファイルを読めない({エラー})")
     return 履歴の行から読む(行一覧, 先端)

@@ -92,9 +92,9 @@ def 体の会話の記録のパス(トランスクリプト: Path, 鍵: 体の�
     return トランスクリプト.with_suffix("") / "subagents" / f"agent-{鍵.エージェント}.jsonl"
 
 
-def 中身の項目List(行: dict[str, object]) -> list[dict[str, object]]:
-    中身 = 行.get("message")
-    項目List = 中身.get("content") if isinstance(中身, dict) else None
+def 内容の項目List(行: dict[str, object]) -> list[dict[str, object]]:
+    内容 = 行.get("message")
+    項目List = 内容.get("content") if isinstance(内容, dict) else None
     return [項目 for 項目 in 項目List if isinstance(項目, dict)] if isinstance(項目List, list) else []
 
 
@@ -142,7 +142,7 @@ def 行を拾う(途中: 拾う途中, 行: dict[str, object]) -> None:
         途中.読めなかった結果の数 = 0
         途中.行の無い結果の数 = 0
         return
-    for 項目 in 中身の項目List(行):
+    for 項目 in 内容の項目List(行):
         if 項目.get("type") == "tool_use" and 項目.get("name") == "Read" and isinstance(項目.get("id"), str):
             引数 = 項目.get("input")
             パス = 引数.get("file_path") if isinstance(引数, dict) else None

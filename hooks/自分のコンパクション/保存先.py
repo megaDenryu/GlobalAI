@@ -39,11 +39,11 @@ class 形式のバージョン:
     リリース: int
     開発: int
 
-    def to中身(self) -> dict[str, object]:
+    def to内容(self) -> dict[str, object]:
         return {"リリースバージョン": self.リリース, "開発バージョン": self.開発}
 
-    def checkそろっているか(self, 中身: dict[str, object], 名前: str) -> None:
-        組 = (中身.get("リリースバージョン"), 中身.get("開発バージョン"))
+    def checkそろっているか(self, 内容: dict[str, object], 名前: str) -> None:
+        組 = (内容.get("リリースバージョン"), 内容.get("開発バージョン"))
         if 組 != (self.リリース, self.開発):
             raise 状態のファイルのreadError(
                 f"{名前} のバージョンの組 {組} が、読む側の ({self.リリース}, {self.開発}) と違う。"
@@ -54,59 +54,59 @@ def UTCの今() -> datetime:
     return datetime.now(timezone.utc)
 
 
-def 置き換えて書く(パス: Path, バージョン: 形式のバージョン, 中身: dict[str, object]) -> None:
+def 置き換えて書く(パス: Path, バージョン: 形式のバージョン, 内容: dict[str, object]) -> None:
     パス.parent.mkdir(parents=True, exist_ok=True)
     一時 = パス.with_name(パス.name + ".書きかけ")
-    一時.write_text(json.dumps({**バージョン.to中身(), **中身}, ensure_ascii=False), encoding="utf-8")
+    一時.write_text(json.dumps({**バージョン.to内容(), **内容}, ensure_ascii=False), encoding="utf-8")
     os.replace(一時, パス)
 
 
 def parse組のそろったJSON(文: str, バージョン: 形式のバージョン, 名前: str) -> dict[str, object]:
     try:
-        中身 = json.loads(文)
-    except ValueError as 誤り:
-        raise 状態のファイルのreadError(f"{名前} を JSON として読めなかった: {誤り}") from 誤り
-    if not isinstance(中身, dict):
+        内容 = json.loads(文)
+    except ValueError as エラー:
+        raise 状態のファイルのreadError(f"{名前} を JSON として読めなかった: {エラー}") from エラー
+    if not isinstance(内容, dict):
         raise 状態のファイルのreadError(f"{名前} が JSON のオブジェクトでない")
-    バージョン.checkそろっているか(中身, 名前)
-    return 中身
+    バージョン.checkそろっているか(内容, 名前)
+    return 内容
 
 
-def read組のそろった中身(パス: Path, バージョン: 形式のバージョン) -> dict[str, object]:
+def read組のそろった内容(パス: Path, バージョン: 形式のバージョン) -> dict[str, object]:
     try:
         文 = パス.read_text(encoding="utf-8")
-    except OSError as 誤り:
-        raise 状態のファイルのreadError(f"{パス} を読めなかった: {誤り}") from 誤り
+    except OSError as エラー:
+        raise 状態のファイルのreadError(f"{パス} を読めなかった: {エラー}") from エラー
     return parse組のそろったJSON(文, バージョン, str(パス))
 
 
-def 欄(中身: dict[str, object], 鍵: str, 型: type[欄の型]) -> 欄の型:
-    値 = 中身.get(鍵)
+def 欄(内容: dict[str, object], 鍵: str, 型: type[欄の型]) -> 欄の型:
+    値 = 内容.get(鍵)
     if not isinstance(値, 型) or (型 is int and isinstance(値, bool)):
         raise 状態のファイルのreadError(f"欄 `{鍵}` が {型.__name__} でない: {値!r}")
     return 値
 
 
-def 真偽の欄(中身: dict[str, object], 鍵: str) -> bool:
-    値 = 中身.get(鍵)
+def 真偽の欄(内容: dict[str, object], 鍵: str) -> bool:
+    値 = 内容.get(鍵)
     if not isinstance(値, bool):
         raise 状態のファイルのreadError(f"欄 `{鍵}` が真偽でない: {値!r}")
     return 値
 
 
-def 数の欄(中身: dict[str, object], 鍵: str) -> float:
+def 数の欄(内容: dict[str, object], 鍵: str) -> float:
     """JSON の数は整数でも小数でもよい"""
-    値 = 中身.get(鍵)
+    値 = 内容.get(鍵)
     if isinstance(値, bool) or not isinstance(値, (int, float)):
         raise 状態のファイルのreadError(f"欄 `{鍵}` が数でない: {値!r}")
     return float(値)
 
 
-def 時刻の欄(中身: dict[str, object], 鍵: str) -> datetime:
+def 時刻の欄(内容: dict[str, object], 鍵: str) -> datetime:
     try:
-        return datetime.fromisoformat(欄(中身, 鍵, str))
-    except ValueError as 誤り:
-        raise 状態のファイルのreadError(f"欄 `{鍵}` を時刻として読めなかった: {誤り}") from 誤り
+        return datetime.fromisoformat(欄(内容, 鍵, str))
+    except ValueError as エラー:
+        raise 状態のファイルのreadError(f"欄 `{鍵}` を時刻として読めなかった: {エラー}") from エラー
 
 
 def parse区分(文字: str, 候補List: tuple[区分の型, ...], 名前: str) -> 区分の型:

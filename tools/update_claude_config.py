@@ -80,7 +80,7 @@ def main() -> int:
         raise SystemExit("GlobalAI にコミットしていない変更がある。先にコミットするか退避する")
     dirty = git(claude_dir, "status", "--porcelain", "--", *paths) if tracked else ""
     if dirty:
-        raise SystemExit(f"{claude_dir} の生成物の置き場に、コミットしていない変更がある。先にコミットするか退避する:\n{dirty}")
+        raise SystemExit(f"{claude_dir} の生成物の保存先に、コミットしていない変更がある。先にコミットするか退避する:\n{dirty}")
 
     git(GLOBALAI, "fetch", "--quiet")
     behind = git(GLOBALAI, "rev-list", "--count", "HEAD..@{u}")

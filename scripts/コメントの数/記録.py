@@ -88,19 +88,19 @@ def write記録の行(パス: Path, 行: 記録の行) -> None:
         ファイル.write(json.dumps(行.to欄(), ensure_ascii=False) + "\n")
 
 
-def 今日の行があるか(履歴の中身: 履歴, 今日: date) -> bool:
-    return any(行.日付 == 今日 for 行 in 履歴の中身.行一覧)
+def 今日の行があるか(履歴の内容: 履歴, 今日: date) -> bool:
+    return any(行.日付 == 今日 for 行 in 履歴の内容.行一覧)
 
 
-def find比べる相手(履歴の中身: 履歴, 今日: date) -> 記録の行 | None:
+def find比べる相手(履歴の内容: 履歴, 今日: date) -> 記録の行 | None:
     """比べる日数より前の、最後の行"""
     境目 = 今日 - timedelta(days=比べる日数)
-    前の行 = [行 for 行 in 履歴の中身.行一覧 if 行.日付 <= 境目]
+    前の行 = [行 for 行 in 履歴の内容.行一覧 if 行.日付 <= 境目]
     return 前の行[-1] if 前の行 else None
 
 
-def calc比べた結果(今回: 数, 履歴の中身: 履歴, 今日: date) -> 比べた結果:
-    相手 = find比べる相手(履歴の中身, 今日)
+def calc比べた結果(今回: 数, 履歴の内容: 履歴, 今日: date) -> 比べた結果:
+    相手 = find比べる相手(履歴の内容, 今日)
     今回の割合 = 今回.コメントの行の割合()
     前の割合 = 相手.全部().コメントの行の割合() if 相手 else None
     if 今回の割合 is None or 前の割合 is None:
@@ -108,6 +108,6 @@ def calc比べた結果(今回: 数, 履歴の中身: 履歴, 今日: date) -> �
     return 比べた結果.下がった if 今回の割合 < 前の割合 else 比べた結果.下がっていない
 
 
-def 知らせるか(今回の結果: 比べた結果, 履歴の中身: 履歴) -> bool:
-    直前 = 履歴の中身.行一覧[-1].前との比べ if 履歴の中身.行一覧 else None
+def 知らせるか(今回の結果: 比べた結果, 履歴の内容: 履歴) -> bool:
+    直前 = 履歴の内容.行一覧[-1].前との比べ if 履歴の内容.行一覧 else None
     return 今回の結果 is 比べた結果.下がっていない and 直前 is not 比べた結果.下がっていない

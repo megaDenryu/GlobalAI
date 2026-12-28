@@ -82,8 +82,8 @@ class Orcaの端末:
         try:
             結果 = subprocess.run([self.orcaのパス, *引数List, "--json"], capture_output=True, text=True, encoding="utf-8",
                                 errors="replace", timeout=操作の時間の上限秒)
-        except (OSError, subprocess.TimeoutExpired) as 誤り:
-            return 操作できなかった(理由=f"orca を起動できなかったか、{操作の時間の上限秒}秒で終わらなかった: {誤り}", 返事の本文="")
+        except (OSError, subprocess.TimeoutExpired) as エラー:
+            return 操作できなかった(理由=f"orca を起動できなかったか、{操作の時間の上限秒}秒で終わらなかった: {エラー}", 返事の本文="")
         本文 = f"引数: {' '.join(引数List[:2])}\n終了コード: {結果.returncode}\n標準出力:\n{結果.stdout}\n標準エラー:\n{結果.stderr}"
         try:
             返事: object = json.loads(結果.stdout)

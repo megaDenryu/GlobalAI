@@ -34,7 +34,7 @@ import 遡る材料  # noqa: E402
 空のコミット = "0" * 40
 
 
-class 引数の誤りError(Exception):
+class 引数Error(Exception):
     pass
 
 
@@ -63,13 +63,13 @@ def 既定のブランチを断る(リポジトリ: Path, ブランチ: str) -> 
     if 当たり is None:
         raise gitの失敗Error("origin の既定のブランチを読めない")
     if ブランチ in (当たり.group(1), "main", "master"):
-        raise 引数の誤りError(f"{ブランチ} には画像を置かない。画像専用のブランチを指す")
+        raise 引数Error(f"{ブランチ} には画像を置かない。画像専用のブランチを指す")
 
 
 def read先頭(リポジトリ: Path, ブランチ: str) -> str:
     行 = git(リポジトリ, "ls-remote", "origin", f"refs/heads/{ブランチ}")
     if not 行:
-        raise 引数の誤りError(f"origin にブランチ {ブランチ} が無い")
+        raise 引数Error(f"origin にブランチ {ブランチ} が無い")
     先頭 = 行.split()[0]
     if not re.fullmatch(r"[0-9a-f]{40}", 先頭) or 先頭 == 空のコミット:
         raise gitの失敗Error(f"先頭のコミットを読めない: {行}")
@@ -81,20 +81,20 @@ def readリポジトリの名前(リポジトリ: Path) -> str:
     url = git(リポジトリ, "config", "--get", "remote.origin.url")
     当たり = re.search(r"github\.com[:/]([^/]+/[^/]+?)(?:\.git)?/?$", url)
     if 当たり is None:
-        raise 引数の誤りError("origin が GitHub のリポジトリでない")
+        raise 引数Error("origin が GitHub のリポジトリでない")
     return 当たり.group(1)
 
 
 def from引数(元list: list[Path], フォルダー: str) -> list[置くファイル]:
     if not re.fullmatch(r"[A-Za-z0-9._-]+(/[A-Za-z0-9._-]+)*", フォルダー) or ".." in フォルダー:
-        raise 引数の誤りError(f"フォルダーの名前は英数字と . _ - / だけにする: {フォルダー}")
+        raise 引数Error(f"フォルダーの名前は英数字と . _ - / だけにする: {フォルダー}")
     for 元 in 元list:
         if not 元.is_file():
-            raise 引数の誤りError(f"ファイルが無い: {元}")
+            raise 引数Error(f"ファイルが無い: {元}")
         if not re.fullmatch(r"[A-Za-z0-9._-]+", 元.name):
-            raise 引数の誤りError(f"ファイルの名前は英数字と . _ - だけにする: {元.name}")
+            raise 引数Error(f"ファイルの名前は英数字と . _ - だけにする: {元.name}")
     if len({元.name for 元 in 元list}) != len(元list):
-        raise 引数の誤りError("同じ名前のファイルが2つある")
+        raise 引数Error("同じ名前のファイルが2つある")
     return [置くファイル(元=元, 先=f"{フォルダー}/{元.name}") for 元 in 元list]
 
 
@@ -103,13 +103,13 @@ def 足したコミットを作る(リポジトリ: Path, 先頭: str, 置くlis
     git(リポジトリ, "read-tree", 先頭, 索引=索引)
     足す先: set[str] = set()
     for 一つ in 置くlist:
-        中身 = git(リポジトリ, "hash-object", "-w", "--no-filters", str(一つ.元.resolve()))
+        内容 = git(リポジトリ, "hash-object", "-w", "--no-filters", str(一つ.元.resolve()))
         今 = git(リポジトリ, "ls-tree", "--full-tree", 先頭, "--", 一つ.先).split()
-        if 今 and 今[2] == 中身:
+        if 今 and 今[2] == 内容:
             continue
         if 今:
-            raise 引数の誤りError(f"同じ場所に違う中身がある。名前を変える: {一つ.先}")
-        git(リポジトリ, "update-index", "--add", "--cacheinfo", f"100644,{中身},{一つ.先}", 索引=索引)
+            raise 引数Error(f"同じ場所に異なる内容がある。名前を変える: {一つ.先}")
+        git(リポジトリ, "update-index", "--add", "--cacheinfo", f"100644,{内容},{一つ.先}", 索引=索引)
         足す先.add(一つ.先)
     if not 足す先:
         return None
@@ -152,8 +152,8 @@ def main() -> int:
         名前 = readリポジトリの名前(引数.リポジトリ)
         既定のブランチを断る(引数.リポジトリ, 引数.ブランチ)
         置く(引数.リポジトリ, 引数.ブランチ, 置くlist)
-    except 引数の誤りError as 誤り:
-        print(誤り, file=sys.stderr)
+    except 引数Error as エラー:
+        print(エラー, file=sys.stderr)
         return 2
     except gitの失敗Error as 失敗:
         print(失敗, file=sys.stderr)

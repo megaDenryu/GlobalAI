@@ -62,10 +62,10 @@ def 起点を検査する(ルート: Path, 起点: Path) -> bool:
 def main() -> int:
     ルート = Path(__file__).resolve().parent.parent
     if shutil.which("uvx") is None:
-        print("型の検査を走らせられない: uv が無い(uvx が PATH に見つからない)。uv を入れてから走らせる。")
+        print("型の検査を実行できない: uv が無い(uvx が PATH に見つからない)。uv を入れてから実行する。")
         return 2
     落ちた = [起点.relative_to(ルート).as_posix() for 起点 in 起点の一覧(ルート) if not 起点を検査する(ルート, 起点)]
-    print(f"型の検査: 誤りの出た起点 {', '.join(落ちた)}" if 落ちた else "型の検査: 全部通った")
+    print(f"型の検査: エラーの出た起点 {', '.join(落ちた)}" if 落ちた else "型の検査: 全部通った")
     return 1 if 落ちた else 0
 
 

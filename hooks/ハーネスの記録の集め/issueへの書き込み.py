@@ -51,8 +51,8 @@ def gh(*引数: str, 入力: str | None = None) -> str:
     操作 = " ".join(引数[:3])
     try:
         結果 = subprocess.run(["gh", *引数], input=入力, capture_output=True, text=True, encoding="utf-8", timeout=60, creationflags=ウインドウを出さない)
-    except OSError as 誤り:
-        raise ghの失敗(操作, str(誤り)) from 誤り
+    except OSError as エラー:
+        raise ghの失敗(操作, str(エラー)) from エラー
     if 結果.returncode != 0:
         raise ghの失敗(操作, 結果.stderr)
     return 結果.stdout
@@ -96,8 +96,8 @@ def write集計コメント(本文: str, *, issue番号: int, 前: コメント�
     if 前 is not None:
         try:
             gh("api", "-X", "PATCH", f"repos/{リポジトリ}/issues/comments/{前.コメント}", "--input", "-", 入力=入力)
-        except ghの失敗 as 誤り:
-            if re.search(r"\bHTTP\s+404\b", 誤り.標準エラー, re.IGNORECASE) is None:
+        except ghの失敗 as エラー:
+            if re.search(r"\bHTTP\s+404\b", エラー.標準エラー, re.IGNORECASE) is None:
                 raise
         else:
             return 前
@@ -149,8 +149,8 @@ def findまたは作るissue(題: str, 本文: str, 開いた一覧: list[開い
     try:
         gh("label", "create", ラベル, "-R", リポジトリ, "--color", "BFD4F2",
            "--description", "ハーネスの記録の集め(hooks/ハーネスの記録の集め)が作った issue")
-    except ghの失敗 as 誤り:
-        if "already exists" not in 誤り.標準エラー.casefold():
+    except ghの失敗 as エラー:
+        if "already exists" not in エラー.標準エラー.casefold():
             raise
     url = gh("issue", "create", "-R", リポジトリ, "--title", 題, "--label", ラベル, "--body", 伏せる(本文)).strip()
     return int(url.rstrip("/").split("/")[-1])

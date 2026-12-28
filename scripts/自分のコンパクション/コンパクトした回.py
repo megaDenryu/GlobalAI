@@ -46,25 +46,25 @@ class コンパクトした回:
 
     バージョン: ClassVar[形式のバージョン] = 形式のバージョン(リリース=0, 開発=3)
 
-    def to中身(self) -> dict[str, object]:
-        return {**self.バージョン.to中身(), **asdict(self), "時刻": self.時刻.isoformat(timespec="seconds")}
+    def to内容(self) -> dict[str, object]:
+        return {**self.バージョン.to内容(), **asdict(self), "時刻": self.時刻.isoformat(timespec="seconds")}
 
     @classmethod
-    def parse中身(cls, 中身: dict[str, object]) -> "コンパクトした回":
+    def parse内容(cls, 内容: dict[str, object]) -> "コンパクトした回":
         """読めなければ 状態のファイルのreadError を出す"""
-        cls.バージョン.checkそろっているか(中身, "「コンパクト」の行")
-        return cls(時刻=時刻の欄(中身, "時刻"), セッション=parse文字か無し(中身, "セッション"),
-                   終わり方=parse区分(欄(中身, "終わり方", str), 終わり方List, "終わり方"), 送り手=parse文字か無し(中身, "送り手"),
-                   応答の終わり=parse応答の終わり(中身.get("応答の終わり")),
-                   コンパクションを待った秒=None if 中身.get("コンパクションを待った秒") is None else 数の欄(中身, "コンパクションを待った秒"),
-                   秒数の設定=parse秒数の設定(中身.get("秒数の設定")))
+        cls.バージョン.checkそろっているか(内容, "「コンパクト」の行")
+        return cls(時刻=時刻の欄(内容, "時刻"), セッション=parse文字か無し(内容, "セッション"),
+                   終わり方=parse区分(欄(内容, "終わり方", str), 終わり方List, "終わり方"), 送り手=parse文字か無し(内容, "送り手"),
+                   応答の終わり=parse応答の終わり(内容.get("応答の終わり")),
+                   コンパクションを待った秒=None if 内容.get("コンパクションを待った秒") is None else 数の欄(内容, "コンパクションを待った秒"),
+                   秒数の設定=parse秒数の設定(内容.get("秒数の設定")))
 
 
-def parse文字か無し(中身: dict[str, object], 鍵: str) -> str | None:
-    return None if 中身.get(鍵) is None else 欄(中身, 鍵, str)
+def parse文字か無し(内容: dict[str, object], 鍵: str) -> str | None:
+    return None if 内容.get(鍵) is None else 欄(内容, 鍵, str)
 
 
-def 入れ子の中身(値: object, 名前: str) -> dict[str, object]:
+def 入れ子の内容(値: object, 名前: str) -> dict[str, object]:
     if not isinstance(値, dict):
         raise 状態のファイルのreadError(f"欄 `{名前}` が JSON のオブジェクトでない")
     return 値
@@ -73,22 +73,22 @@ def 入れ子の中身(値: object, 名前: str) -> dict[str, object]:
 def parse応答の終わり(値: object) -> 応答の終わりの待ち | None:
     if 値 is None:
         return None
-    中身 = 入れ子の中身(値, "応答の終わり")
-    return 応答の終わりの待ち(待った秒=数の欄(中身, "待った秒"), 待ち直しの回数=欄(中身, "待ち直しの回数", int),
-                       読めなかった行の数=欄(中身, "読めなかった行の数", int),
-                       根拠=None if 中身.get("根拠") is None else parse区分(欄(中身, "根拠", str), 根拠List, "終わりの根拠"))
+    内容 = 入れ子の内容(値, "応答の終わり")
+    return 応答の終わりの待ち(待った秒=数の欄(内容, "待った秒"), 待ち直しの回数=欄(内容, "待ち直しの回数", int),
+                       読めなかった行の数=欄(内容, "読めなかった行の数", int),
+                       根拠=None if 内容.get("根拠") is None else parse区分(欄(内容, "根拠", str), 根拠List, "終わりの根拠"))
 
 
 def parse秒数の設定(値: object) -> 秒数の設定:
-    中身 = 入れ子の中身(値, "秒数の設定")
-    return 秒数の設定(応答の終わり=parse応答の終わりの秒数(中身.get("応答の終わり")),
-                 コンパクションの上限=数の欄(中身, "コンパクションの上限"), 見る間隔=数の欄(中身, "見る間隔"))
+    内容 = 入れ子の内容(値, "秒数の設定")
+    return 秒数の設定(応答の終わり=parse応答の終わりの秒数(内容.get("応答の終わり")),
+                 コンパクションの上限=数の欄(内容, "コンパクションの上限"), 見る間隔=数の欄(内容, "見る間隔"))
 
 
 def parse応答の終わりの秒数(値: object) -> 応答の終わりの秒数:
     """履歴の待ち時間の設定から、応答の終わりを待つ設定を読む"""
-    応答 = 入れ子の中身(値, "秒数の設定.応答の終わり")
-    静か = 入れ子の中身(応答.get("静か"), "秒数の設定.応答の終わり.静か")
+    応答 = 入れ子の内容(値, "秒数の設定.応答の終わり")
+    静か = 入れ子の内容(応答.get("静か"), "秒数の設定.応答の終わり.静か")
     return 応答の終わりの秒数(静か=静かな秒数(
         turn_durationの後=数の欄(静か, "turn_durationの後"), turn_durationが無いとき=数の欄(静か, "turn_durationが無いとき")),
         上限=数の欄(応答, "上限"))
@@ -102,7 +102,7 @@ class 読み替えた履歴:
 
 
 def read直近の履歴() -> 読み替えた履歴:
-    回List, 知らせList, 読めなかった数 = read道具の履歴("コンパクト", コンパクトした回.parse中身)
+    回List, 知らせList, 読めなかった数 = read道具の履歴("コンパクト", コンパクトした回.parse内容)
     return 読み替えた履歴(コンパクトList=回List, 知らせList=知らせList, 読めなかった行の数=読めなかった数)
 
 
@@ -117,9 +117,9 @@ def read道具の履歴(
     for 行 in 履歴.行List:
         try:
             if 行.種類 == 種類:
-                回List.append(parse回(行.中身))
+                回List.append(parse回(行.内容))
             elif 行.種類 == "知らせ":
-                知らせList.append(結果の履歴.知らせた回.parse中身(行.中身))
+                知らせList.append(結果の履歴.知らせた回.parse内容(行.内容))
             elif 行.種類 not in ("コンパクト", "クリア"):
                 読めなかった数 += 1
         except 状態のファイルのreadError:

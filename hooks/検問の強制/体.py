@@ -136,19 +136,19 @@ def read付帯情報(トランスクリプト: Path | None, 鍵: 体の鍵) -> �
     パス = トランスクリプト.with_suffix("") / "subagents" / f"agent-{鍵.エージェント}.meta.json"
     try:
         文 = パス.read_text(encoding="utf-8")
-    except OSError as 誤り:
-        return 付帯情報が読めない(f"{パス.name} を読めなかった: {type(誤り).__name__}")
+    except OSError as エラー:
+        return 付帯情報が読めない(f"{パス.name} を読めなかった: {type(エラー).__name__}")
     return parse付帯情報(文, 鍵.セッション)
 
 
 def parse付帯情報(文: str, セッション: str) -> 付帯情報 | 付帯情報が読めない:
     try:
-        中身 = json.loads(文)
+        内容 = json.loads(文)
     except ValueError:
         return 付帯情報が読めない("JSON として読めなかった")
-    if not isinstance(中身, dict):
+    if not isinstance(内容, dict):
         return 付帯情報が読めない("JSON のオブジェクトでない")
-    型, 深さの値, 親 = 中身.get("agentType"), 中身.get("spawnDepth"), 中身.get("parentAgentId")
+    型, 深さの値, 親 = 内容.get("agentType"), 内容.get("spawnDepth"), 内容.get("parentAgentId")
     if not isinstance(型, str) or not 型:
         return 付帯情報が読めない("agentType が無いか文字列でない")
     if not isinstance(深さの値, int) or isinstance(深さの値, bool) or 深さの値 < 1:

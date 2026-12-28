@@ -69,11 +69,11 @@ def 時刻を読む(文字: str) -> datetime:
 規約のパスの印 = (".claude/規約", ".claude\\規約", "skills", ".claude/リポジトリ固有の事情", ".claude\\リポジトリ固有の事情", "GlobalAI/rules")
 
 
-def 結果の文(中身: object) -> str:
-    if isinstance(中身, str):
-        return 中身
-    if isinstance(中身, list):
-        return "".join(str(部分.get("text", "")) for 部分 in 中身 if isinstance(部分, dict))
+def 結果の文(内容: object) -> str:
+    if isinstance(内容, str):
+        return 内容
+    if isinstance(内容, list):
+        return "".join(str(部分.get("text", "")) for 部分 in 内容 if isinstance(部分, dict))
     return ""
 
 
@@ -85,15 +85,15 @@ def 測る(体のID: str, 型: str, 記録: Path, 合格の時刻: str) -> 体�
     字 = {"命令": 0, "規約": 0, "ほかのRead": 0, "道具の出力": 0}
     for 生の行 in 記録.read_text(encoding="utf-8").splitlines():
         行 = json.loads(生の行) if 生の行.strip() else {}
-        中身 = 行.get("message")
-        if not isinstance(中身, dict) or "timestamp" not in 行:
+        内容 = 行.get("message")
+        if not isinstance(内容, dict) or "timestamp" not in 行:
             continue
         時刻 = 時刻を読む(行["timestamp"])
-        if 行.get("type") == "assistant" and isinstance(中身.get("usage"), dict):
-            使用量 = 中身["usage"]
+        if 行.get("type") == "assistant" and isinstance(内容.get("usage"), dict):
+            使用量 = 内容["usage"]
             大きさ = sum(int(使用量.get(鍵, 0)) for 鍵 in ("input_tokens", "cache_creation_input_tokens", "cache_read_input_tokens"))
-            応答Map[str(中身.get("id", 行.get("uuid")))] = 応答(時刻, 大きさ, str(中身.get("model", "?")))
-        本体 = 中身.get("content")
+            応答Map[str(内容.get("id", 行.get("uuid")))] = 応答(時刻, 大きさ, str(内容.get("model", "?")))
+        本体 = 内容.get("content")
         部分List: list[object] = 本体 if isinstance(本体, list) else []
         for 部分 in 部分List:
             if isinstance(部分, dict) and 部分.get("type") == "tool_use":

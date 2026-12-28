@@ -46,16 +46,16 @@ def readWindowsのプロセスList(絞り込み: str) -> list[claudeのプロセ
     try:
         結果 = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", スクリプト], capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=問い合わせの上限秒)
-    except (OSError, subprocess.TimeoutExpired) as 誤り:
-        return 問い合わせられなかった(理由=f"PowerShell を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {誤り}")
+    except (OSError, subprocess.TimeoutExpired) as エラー:
+        return 問い合わせられなかった(理由=f"PowerShell を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {エラー}")
     if 結果.returncode != 0:
         return 問い合わせられなかった(理由=f"PowerShell の終了コードが {結果.returncode}: {結果.stderr.strip()[:500]}")
     try:
-        中身: object = json.loads(結果.stdout) if 結果.stdout.strip() else []
-    except ValueError as 誤り:
-        return 問い合わせられなかった(理由=f"PowerShell の返事を JSON として読めなかった: {誤り}")
+        内容: object = json.loads(結果.stdout) if 結果.stdout.strip() else []
+    except ValueError as エラー:
+        return 問い合わせられなかった(理由=f"PowerShell の返事を JSON として読めなかった: {エラー}")
     プロセスList = []
-    for 行 in 中身 if isinstance(中身, list) else [中身]:
+    for 行 in 内容 if isinstance(内容, list) else [内容]:
         if not isinstance(行, dict) or not isinstance(行.get("ProcessId"), int):
             return 問い合わせられなかった(理由=f"PowerShell の返事に ProcessId の無い行がある: {str(行)[:200]}")
         コマンドライン = 行.get("CommandLine")
@@ -67,8 +67,8 @@ def readWindowsのプロセスList(絞り込み: str) -> list[claudeのプロセ
 def readPOSIXのプロセスList() -> list[claudeのプロセス] | 問い合わせられなかった:
     try:
         結果 = subprocess.run(["ps", "-eo", "pid=,args="], capture_output=True, text=True, timeout=問い合わせの上限秒)
-    except (OSError, subprocess.TimeoutExpired) as 誤り:
-        return 問い合わせられなかった(理由=f"ps を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {誤り}")
+    except (OSError, subprocess.TimeoutExpired) as エラー:
+        return 問い合わせられなかった(理由=f"ps を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {エラー}")
     if 結果.returncode != 0:
         return 問い合わせられなかった(理由=f"ps の終了コードが {結果.returncode}")
     プロセスList = []

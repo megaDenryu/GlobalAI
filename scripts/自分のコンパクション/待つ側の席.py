@@ -66,8 +66,8 @@ def 席を取る(フォルダー: セッションの合図フォルダー, 自�
             return 席を取れた()
         try:
             前 = フォルダー.read待っていること()
-        except 状態のファイルのreadError as 誤り:
-            return 待っているファイルを読めない(理由=str(誤り))
+        except 状態のファイルのreadError as エラー:
+            return 待っているファイルを読めない(理由=str(エラー))
         if 前 is None:
             continue  # 作れなかった直後に消えた(前の待つ側が後片付けをした)。もう一度作る
         if 回 > 0 or プロセスが生きているか(前.プロセス):

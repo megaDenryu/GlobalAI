@@ -38,11 +38,11 @@ from 設定フォルダ import 設定フォルダのパス
 移し中の接尾辞 = ".移し中"
 
 
-def 書く(名前: str, 中身: dict) -> None:
+def 書く(名前: str, 内容: dict) -> None:
     今 = datetime.now()
     フォルダー = 記録のフォルダー / 名前
     フォルダー.mkdir(parents=True, exist_ok=True)
-    行 = {"時刻": 今.isoformat(timespec="seconds"), **中身}
+    行 = {"時刻": 今.isoformat(timespec="seconds"), **内容}
     with open(フォルダー / f"{今.date().isoformat()}.jsonl", "a", encoding="utf-8") as ファイル:
         ファイル.write(json.dumps(行, ensure_ascii=False) + "\n")
 

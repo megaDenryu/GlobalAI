@@ -18,9 +18,9 @@ def git(フォルダー: Path, *引数: str, 失敗で止める: bool = True, �
         raise 止めた(f"止めた: git {' '.join(引数)} が {時間の上限の秒} 秒で終わらなかった({フォルダー})。\n次にすること: 認証の画面やネットワークで待っていないかを見てから打ち直す。") from 期限切れ
     出力 = 結果.stdout.decode("utf-8", "replace")
     if 結果.returncode != 0 and 失敗で止める:
-        誤り = 結果.stderr.decode("utf-8", "replace").strip()
+        エラー = 結果.stderr.decode("utf-8", "replace").strip()
         raise 止めた(
-            f"止めた: git {' '.join(引数)} が終了コード {結果.returncode} で失敗した({フォルダー})。\n{誤り}\n"
+            f"止めた: git {' '.join(引数)} が終了コード {結果.returncode} で失敗した({フォルダー})。\n{エラー}\n"
             "次にすること: git の出力を読み、index.lock の残りや上書きされる未追跡のファイルなら、その持ち主へ伝えて片付いてから打ち直す。"
         )
     return 出力

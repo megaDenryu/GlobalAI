@@ -76,7 +76,7 @@ def read本文(リポジトリ: Path, blobのID一覧: list[str]) -> dict[str, b
     if 結果.returncode != 0:
         raise 読めなかった(f"git cat-file が終了コード {結果.returncode} で失敗した: {結果.stderr.decode('utf-8', 'replace').strip()}")
     出力 = 結果.stdout
-    中身: dict[str, bytes] = {}
+    内容: dict[str, bytes] = {}
     位置 = 0
     for ID in 重ならない一覧:
         見出しの終わり = 出力.index(b"\n", 位置)
@@ -84,9 +84,9 @@ def read本文(リポジトリ: Path, blobのID一覧: list[str]) -> dict[str, b
         if len(見出し) != 3 or 見出し[0].decode("ascii") != ID:
             raise 読めなかった(f"git cat-file の見出しを読めない(blob {ID}): {出力[位置:見出しの終わり]!r}")
         大きさ = int(見出し[2])
-        中身[ID] = 出力[見出しの終わり + 1:見出しの終わり + 1 + 大きさ]
+        内容[ID] = 出力[見出しの終わり + 1:見出しの終わり + 1 + 大きさ]
         位置 = 見出しの終わり + 1 + 大きさ + 1
-    return 中身
+    return 内容
 
 
 def リポジトリを数える(リポジトリ: Path, 表: タグの表, 対象: 対象のコミット) -> 測定:

@@ -86,8 +86,8 @@ def calc命令の見出し(コマンド: str) -> str:
     if 標準入力で命令を渡すシェルの印 in コマンド:
         return "(命令は標準入力で渡されたので、コマンドラインからは分からない)"
     _, 印, 後ろ = コマンド.partition("eval ")
-    中身 = 後ろ if 印 else コマンド[-見せるコマンドの長さ:]
-    return " ".join(中身.split())[:見せるコマンドの長さ]
+    内容 = 後ろ if 印 else コマンド[-見せるコマンドの長さ:]
+    return " ".join(内容.split())[:見せるコマンドの長さ]
 
 
 def readWindowsの動いているプロセスList() -> list[動いているプロセス] | 問い合わせられなかった:
@@ -96,14 +96,14 @@ def readWindowsの動いているプロセスList() -> list[動いているプ�
     try:
         結果 = subprocess.run(["powershell.exe", "-NoProfile", "-NonInteractive", "-Command", スクリプト], capture_output=True,
                             text=True, encoding="utf-8", errors="replace", timeout=問い合わせの上限秒)
-    except (OSError, subprocess.TimeoutExpired) as 誤り:
-        return 問い合わせられなかった(理由=f"動いているプロセスの一覧を取れなかった: {誤り}")
+    except (OSError, subprocess.TimeoutExpired) as エラー:
+        return 問い合わせられなかった(理由=f"動いているプロセスの一覧を取れなかった: {エラー}")
     if 結果.returncode != 0:
         return 問い合わせられなかった(理由=f"PowerShell の終了コードが {結果.returncode}: {結果.stderr.strip()[:500]}")
     try:
         行List: object = json.loads(結果.stdout)
-    except ValueError as 誤り:
-        return 問い合わせられなかった(理由=f"動いているプロセスの一覧を JSON として読めなかった: {誤り}")
+    except ValueError as エラー:
+        return 問い合わせられなかった(理由=f"動いているプロセスの一覧を JSON として読めなかった: {エラー}")
     if not isinstance(行List, list):
         return 問い合わせられなかった(理由="動いているプロセスの一覧が列でない")
     return [動いているプロセス(pid=int(行["ProcessId"]), 親=int(行["ParentProcessId"]), 始まり=int(行["Start"]), 名前=str(行["Name"]),
@@ -113,8 +113,8 @@ def readWindowsの動いているプロセスList() -> list[動いているプ�
 def readPOSIXの動いているプロセスList() -> list[動いているプロセス] | 問い合わせられなかった:
     try:
         結果 = subprocess.run(["ps", "-eo", "pid=,ppid=,args="], capture_output=True, text=True, timeout=問い合わせの上限秒)
-    except (OSError, subprocess.TimeoutExpired) as 誤り:
-        return 問い合わせられなかった(理由=f"動いているプロセスの一覧を取れなかった: {誤り}")
+    except (OSError, subprocess.TimeoutExpired) as エラー:
+        return 問い合わせられなかった(理由=f"動いているプロセスの一覧を取れなかった: {エラー}")
     if 結果.returncode != 0:
         return 問い合わせられなかった(理由=f"ps の終了コードが {結果.returncode}")
     プロセスList = []
@@ -140,8 +140,8 @@ def read_GitBashの親子(psのパス: Path | None) -> list[tuple[int, int]] | �
         return []
     try:
         結果 = subprocess.run([str(psのパス), "-e"], capture_output=True, text=True, encoding="utf-8", errors="replace", timeout=問い合わせの上限秒)
-    except (OSError, subprocess.TimeoutExpired) as 誤り:
-        return 問い合わせられなかった(理由=f"Git Bash の ps を走らせられなかった: {誤り}")
+    except (OSError, subprocess.TimeoutExpired) as エラー:
+        return 問い合わせられなかった(理由=f"Git Bash の ps を実行できなかった: {エラー}")
     行List = [行.split() for 行 in 結果.stdout.splitlines()]
     if 結果.returncode != 0 or not 行List or 行List[0][:4] != ["PID", "PPID", "PGID", "WINPID"]:
         return 問い合わせられなかった(理由=f"Git Bash の ps の返事を読めなかった(終了コード {結果.returncode}): {結果.stdout[:200]}")
@@ -220,7 +220,7 @@ def 自分のほかのシェルを全部止める(claudeの番号: int) -> 全�
         if isinstance(結果, 問い合わせられなかった):
             return 止まらなかった(理由=結果.理由, 残ったものの表記List=[])
         if not any(シェル.自分のものか for シェル in 結果.シェルList):
-            return 止まらなかった(理由="この道具を走らせているシェルを見分けられなかった(Claude Code がシェルを起こす形が変わったなら、道具のシェルの印List を直す)",
+            return 止まらなかった(理由="この道具を実行しているシェルを見分けられなかった(Claude Code がシェルを起こす形が変わったなら、道具のシェルの印List を直す)",
                           残ったものの表記List=[*(シェル.表記() for シェル in 結果.シェルList), *(
                               f"印の無い子 {子.名前}({子.pid}): {子.コマンド[:見せるコマンドの長さ]}" for 子 in 結果.止めない子List)])
         止めるシェルList = [シェル for シェル in 結果.シェルList if not シェル.自分のものか]

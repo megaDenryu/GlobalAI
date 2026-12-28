@@ -61,14 +61,14 @@ def Windowsで切り離して起こす(コマンド: Sequence[str], 標準出力
     for フラグ in フラグList[:-1]:
         try:
             return subprocess.Popen(list(コマンド), stdin=subprocess.DEVNULL, stdout=標準出力, stderr=標準エラー出力, close_fds=True, creationflags=フラグ)
-        except OSError as 誤り:
-            抜けられなかった理由List.append(str(誤り))
+        except OSError as エラー:
+            抜けられなかった理由List.append(str(エラー))
     try:
         return subprocess.Popen(list(コマンド), stdin=subprocess.DEVNULL, stdout=標準出力, stderr=標準エラー出力, close_fds=True, creationflags=フラグList[-1])
-    except OSError as 誤り:
+    except OSError as エラー:
         if not 抜けられなかった理由List:
             raise
-        raise OSError(" / ".join([*抜けられなかった理由List, str(誤り)])) from 誤り
+        raise OSError(" / ".join([*抜けられなかった理由List, str(エラー)])) from エラー
 
 
 def 親の木から外して起こす(コマンド: Sequence[str], 標準出力: 標準出力の行き先 = subprocess.DEVNULL,
@@ -78,9 +78,9 @@ def 親の木から外して起こす(コマンド: Sequence[str], 標準出力:
     中継 = 切り離したプロセスを起こす([sys.executable, str(Path(__file__).resolve()), *コマンド], 標準出力, 標準エラー出力)
     try:
         終了コード = 中継.wait(timeout=中継の待ち時間の秒)
-    except subprocess.TimeoutExpired as 誤り:
+    except subprocess.TimeoutExpired as エラー:
         中継.kill()
-        raise OSError(f"中継が{中継の待ち時間の秒}秒で終わらなかった: {list(コマンド)}") from 誤り
+        raise OSError(f"中継が{中継の待ち時間の秒}秒で終わらなかった: {list(コマンド)}") from エラー
     if 終了コード != 0:
         raise OSError(f"中継が終了コード {終了コード} で終わった(理由は子の標準エラー出力の行き先に書かれる): {list(コマンド)}")
 

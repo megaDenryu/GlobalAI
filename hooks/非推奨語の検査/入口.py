@@ -179,11 +179,11 @@ def main() -> None:
         hookの入力 = json.loads(sys.stdin.buffer.read().decode("utf-8") or "{}")
         古い判断の材料を消す()
         指示 = 検査する(hookの入力)
-    except 共通の一覧が無いError as 誤り:
-        遡る材料の書き手.書く("一覧が無い", str(誤り))
+    except 共通の一覧が無いError as エラー:
+        遡る材料の書き手.書く("一覧が無い", str(エラー))
         if isinstance(sys.stderr, io.TextIOWrapper):
             sys.stderr.reconfigure(encoding="utf-8")
-        print(f"非推奨語の検査を行えなかった: {誤り}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
+        print(f"非推奨語の検査を行えなかった: {エラー}。規約 `文章と語` の「非推奨語の一覧」の、フックが無い環境の手順に従い、一覧を自分で読む。", file=sys.stderr)
         sys.exit(2)
     except Exception:
         遡る材料の書き手.例外を書く("応答の検査: ")

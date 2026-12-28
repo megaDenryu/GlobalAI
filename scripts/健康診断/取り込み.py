@@ -76,10 +76,10 @@ def 準備をする(ビルド: ビルド専用フォルダーのパス, 準備: 
     for 項目 in 準備:
         if 項目.無ければ and (ビルド / 項目.無ければ).exists():
             continue
-        for 相対, 中身 in 項目.置くファイル.items():
+        for 相対, 内容 in 項目.置くファイル.items():
             置く先 = ビルド / 相対
             置く先.parent.mkdir(parents=True, exist_ok=True)
-            置く先.write_bytes(中身.encode("utf-8"))
+            置く先.write_bytes(内容.encode("utf-8"))
         if 項目.コマンド:
             print(f"{前置き} 準備: {' '.join(項目.コマンド)}", flush=True)
             結果 = subprocess.run(項目.コマンド, cwd=ビルド, env=環境, creationflags=ウインドウを作らない指定)

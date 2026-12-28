@@ -58,7 +58,7 @@ def 文に区切る(文章: str) -> list[区切った文]:
 
 def 括弧の中か(文: str, 語: str) -> bool:
     for 開き, 閉じ in 括弧の組:
-        for 中身 in re.findall(re.escape(開き) + r"(.*?)" + re.escape(閉じ), 文):
-            if 語 in 中身:
+        for 内容 in re.findall(re.escape(開き) + r"(.*?)" + re.escape(閉じ), 文):
+            if 語 in 内容:
                 return True
     return False

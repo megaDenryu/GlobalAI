@@ -94,5 +94,5 @@ def 結果の履歴を書き足す(結果: 結果の行, 前置き: str) -> None
         古い行を消す(パス, 今)
         with open(パス, "a", encoding="utf-8") as f:
             f.write(json.dumps(行の辞書にする(結果, 今), ensure_ascii=False) + "\n")
-    except Exception as 誤り:
-        print(f"{前置き} 結果の履歴を書けなかった: {誤り}", file=sys.stderr)
+    except Exception as エラー:
+        print(f"{前置き} 結果の履歴を書けなかった: {エラー}", file=sys.stderr)

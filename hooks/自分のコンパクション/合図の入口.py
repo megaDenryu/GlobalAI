@@ -41,7 +41,7 @@ from 保存先 import UTCの今, 合図のフォルダー, 状態のファイル
 
 
 def readクリアの候補(
-    新しい合図: クリアの後の合図, 新しい親フォルダー: Path, 記録した読み取りの誤りMap: dict[str, str],
+    新しい合図: クリアの後の合図, 新しい親フォルダー: Path, 記録した読み取りエラーMap: dict[str, str],
 ) -> tuple[list[セッションの合図フォルダー], dict[str, str]]:
     候補List: list[セッションの合図フォルダー] = []
     合わなかった理由Map: dict[str, str] = {}
@@ -56,11 +56,11 @@ def readクリアの候補(
             continue
         try:
             終了 = 候補.read合図("SessionEnd")
-        except 状態のファイルのreadError as 誤り:
-            理由 = str(誤り)
-            if 記録した読み取りの誤りMap.get(名前) != 理由:
+        except 状態のファイルのreadError as エラー:
+            理由 = str(エラー)
+            if 記録した読み取りエラーMap.get(名前) != 理由:
                 自分の記録.書く("SessionEnd の合図を読めない", f"待ち先 {名前}: {理由}")
-                記録した読み取りの誤りMap[名前] = 理由
+                記録した読み取りエラーMap[名前] = 理由
             合わなかった理由Map[名前] = "SessionEnd を読めない"
             continue
         if 終了 is None:
@@ -79,10 +79,10 @@ def writeクリアの後(新しい合図: クリアの後の合図) -> None:
         return
     新しい親フォルダー = 新しい合図.トランスクリプト.parent.resolve()
     期限 = time.monotonic() + 照合の上限秒
-    記録した読み取りの誤りMap: dict[str, str] = {}
+    記録した読み取りエラーMap: dict[str, str] = {}
     待ち先の理由Map: dict[str, str] = {}
     while True:
-        候補List, 合わなかった理由Map = readクリアの候補(新しい合図, 新しい親フォルダー, 記録した読み取りの誤りMap)
+        候補List, 合わなかった理由Map = readクリアの候補(新しい合図, 新しい親フォルダー, 記録した読み取りエラーMap)
         if len(候補List) > 1:
             自分の記録.書く("クリアの前のセッションを1つに絞れない",
                         f"新しいセッション: {新しい合図.新しいセッション}\n候補: {', '.join(sorted(候補.パス.name for 候補 in 候補List))}")

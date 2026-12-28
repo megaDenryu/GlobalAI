@@ -91,8 +91,8 @@ def 窓で通知する(文: str) -> 通知で知らせた | 通知で知らせ�
     コマンド = ["powershell.exe", "-NoProfile", "-NonInteractive", "-Sta", "-WindowStyle", "Hidden", "-EncodedCommand", 符号]
     try:
         子 = 切り離したプロセスを起こす(コマンド, ジョブから抜ける=True)
-    except OSError as 誤り:
-        return 通知で知らせられなかった(理由=f"窓を出す PowerShell を起こせなかった: {誤り}")
+    except OSError as エラー:
+        return 通知で知らせられなかった(理由=f"窓を出す PowerShell を起こせなかった: {エラー}")
     try:
         終了コード = 子.wait(timeout=窓が出たと見なす秒)
     except subprocess.TimeoutExpired:
@@ -109,8 +109,8 @@ def msgで通知する(文: str) -> 通知で知らせた | 通知で知らせ�
     try:
         結果 = subprocess.run([msgのパス, "*", f"/TIME:{表示する秒}", 文], capture_output=True, text=True, errors="replace",
                             timeout=問い合わせの上限秒, creationflags=ウインドウを作らない指定)
-    except (OSError, subprocess.TimeoutExpired) as 誤り:
-        return 通知で知らせられなかった(理由=f"msg を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {誤り}")
+    except (OSError, subprocess.TimeoutExpired) as エラー:
+        return 通知で知らせられなかった(理由=f"msg を起動できなかったか、{問い合わせの上限秒}秒で終わらなかった: {エラー}")
     if 結果.returncode != 0:
         return 通知で知らせられなかった(理由=f"msg の終了コードが {結果.returncode}: {(結果.stderr or 結果.stdout).strip()[:200]}")
     return 通知で知らせた()

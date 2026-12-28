@@ -13,21 +13,21 @@ from pathlib import Path
 def 利用者の発言か(行: dict) -> bool:
     if 行.get("type") != "user" or 行.get("isSidechain"):
         return False
-    中身 = 行.get("message", {}).get("content")
-    if isinstance(中身, str):
+    内容 = 行.get("message", {}).get("content")
+    if isinstance(内容, str):
         return True
-    if isinstance(中身, list):
-        return any(部品.get("type") == "text" for 部品 in 中身 if isinstance(部品, dict))
+    if isinstance(内容, list):
+        return any(部品.get("type") == "text" for 部品 in 内容 if isinstance(部品, dict))
     return False
 
 
 def 応答の文の部品(行: dict) -> list[str]:
     if 行.get("type") != "assistant" or 行.get("isSidechain"):
         return []
-    中身 = 行.get("message", {}).get("content")
-    if not isinstance(中身, list):
+    内容 = 行.get("message", {}).get("content")
+    if not isinstance(内容, list):
         return []
-    return [部品["text"] for 部品 in 中身 if isinstance(部品, dict) and 部品.get("type") == "text"]
+    return [部品["text"] for 部品 in 内容 if isinstance(部品, dict) and 部品.get("type") == "text"]
 
 
 def 会話の記録から直前の応答を読む(記録のパス: Path) -> str:
@@ -62,12 +62,12 @@ def 回を始めた行の文(行: dict) -> str | None:
     """ツールの結果でない user の行なら、その文を返す。ほかは None"""
     if not 利用者の発言か(行):
         return None
-    中身 = 行["message"]["content"]
-    if isinstance(中身, str):
-        return 中身
-    if any(isinstance(部品, dict) and 部品.get("type") == "tool_result" for 部品 in 中身):
+    内容 = 行["message"]["content"]
+    if isinstance(内容, str):
+        return 内容
+    if any(isinstance(部品, dict) and 部品.get("type") == "tool_result" for 部品 in 内容):
         return None
-    return "\n".join(部品.get("text", "") for 部品 in 中身 if isinstance(部品, dict) and 部品.get("type") == "text")
+    return "\n".join(部品.get("text", "") for 部品 in 内容 if isinstance(部品, dict) and 部品.get("type") == "text")
 
 
 def 相手の種類(行: dict) -> str | None:

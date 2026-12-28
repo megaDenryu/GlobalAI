@@ -58,8 +58,8 @@ class 部品の記録:
             フォルダー.mkdir(parents=True, exist_ok=True)
             with open(フォルダー / f"{今.date().isoformat()}.jsonl", "a", encoding="utf-8", errors="backslashreplace") as ファイル:
                 ファイル.write(json.dumps(行, ensure_ascii=False) + "\n")
-        except Exception as 誤り:
-            print(f"[遡る材料] {self.部品} の記録を書けなかった: {誤り}", file=sys.stderr)
+        except Exception as エラー:
+            print(f"[遡る材料] {self.部品} の記録を書けなかった: {エラー}", file=sys.stderr)
 
     def 例外を書く(self, 種類の頭: str = "") -> None:
         """except の中で呼ぶ。いま扱っている例外の型の名前と例外の跡を書く"""

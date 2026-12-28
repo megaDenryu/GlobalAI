@@ -27,7 +27,7 @@ def PCの設定の既定のパス() -> Path:
     return 設定フォルダのパス() / "定期の健康診断.toml"
 
 
-def 設定の誤り(パス: Path, 理由: str) -> 結果を書けない:
+def 設定エラー(パス: Path, 理由: str) -> 結果を書けない:
     return 結果を書けない(
         f"止めた: PC の設定 {パス.as_posix()} が{理由}。結果を書く場所が決まらないので、結果を書けない。\n"
         "次にすること: PC の設定に、鍵 `結果の保存先`(ドライブの絶対パス)を書く。鍵が日本語なので、TOML では鍵を引用符で囲む(例: `\"結果の保存先\" = \"G:/…\"`)。"
@@ -37,20 +37,20 @@ def 設定の誤り(パス: Path, 理由: str) -> 結果を書けない:
 def PCの設定を読む(パス: Path) -> PCの設定:
     """PC の設定のファイルを読む。エラーは `結果を書けない`"""
     if not パス.is_file():
-        raise 設定の誤り(パス, "無い")
+        raise 設定エラー(パス, "無い")
     try:
         表 = tomllib.loads(パス.read_text(encoding="utf-8"))
-    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as 誤り:
-        raise 設定の誤り(パス, f"読めない({誤り})") from 誤り
+    except (OSError, UnicodeDecodeError, tomllib.TOMLDecodeError) as エラー:
+        raise 設定エラー(パス, f"読めない({エラー})") from エラー
     知らない鍵 = [鍵 for 鍵 in 表 if 鍵 != "結果の保存先"]
     if 知らない鍵:
-        raise 設定の誤り(パス, f"知らない鍵を持つ({', '.join(知らない鍵)})")
+        raise 設定エラー(パス, f"知らない鍵を持つ({', '.join(知らない鍵)})")
     値 = 表.get("結果の保存先")
     if not isinstance(値, str) or not 値:
-        raise 設定の誤り(パス, "鍵 `結果の保存先` を文字列で持たない")
+        raise 設定エラー(パス, "鍵 `結果の保存先` を文字列で持たない")
     保存先 = Path(値)
     if not 保存先.is_absolute():
-        raise 設定の誤り(パス, f"鍵 `結果の保存先` が絶対パスでない({値})")
+        raise 設定エラー(パス, f"鍵 `結果の保存先` が絶対パスでない({値})")
     return PCの設定(保存先)
 
 

@@ -43,9 +43,9 @@ def 設定を読む() -> 判定役の種類:
     名前 = 設定のファイル.read_text(encoding="utf-8").strip()
     try:
         return 判定役の種類(名前)
-    except ValueError as 誤り:
+    except ValueError as エラー:
         候補 = " / ".join(種類.value for 種類 in 判定役の種類)
-        raise ValueError(f"判定役の設定が読めない: {設定のファイル} の中身は {名前!r}。{候補} のどれかを書く") from 誤り
+        raise ValueError(f"判定役の設定が読めない: {設定のファイル} の内容は {名前!r}。{候補} のどれかを書く") from エラー
 
 
 def 判定役を選ぶ() -> 判定役:

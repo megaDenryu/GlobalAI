@@ -90,8 +90,8 @@ def read定義の道具(型: str, 作業フォルダ: Path | None, 設定フォ�
         if 場所.is_file():
             try:
                 return parse道具の欄(場所.read_text(encoding="utf-8"))
-            except (OSError, UnicodeDecodeError) as 誤り:
-                return 定義が読めない(f"定義を読めなかった: {type(誤り).__name__}")
+            except (OSError, UnicodeDecodeError) as エラー:
+                return 定義が読めない(f"定義を読めなかった: {type(エラー).__name__}")
     return 定義が読めない("定義のファイルが無い")
 
 
