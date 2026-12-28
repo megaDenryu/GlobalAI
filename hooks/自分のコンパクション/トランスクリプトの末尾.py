@@ -2,7 +2,7 @@
 同じフォルダーのコンテキストの入口.py(PostToolUse の hook)が使う。
 
 仕様
-- 目的: トランスクリプトは1つのセッションで数百 MB になり、PostToolUse の hook は道具の呼び出しのたびに走る。全体を読まず、
+- 目的: トランスクリプトは1つのセッションで数百 MB になり、PostToolUse の hook は道具の呼び出しのたびに動く。全体を読まず、
   末尾から必要な行までだけを読む。行の形の読み方(どの鍵を読むか)を、ここの1か所に置く
 - 読む鍵: `type`・`subtype`・`isSidechain`・`timestamp`・assistant の行の `message.usage`。どれも Claude Code の公式の説明には無く、
   2026-12-07(Claude Code 2.1.337)のトランスクリプトの行を読んで見た形である。Claude Code が形を変えたら、ここを直す

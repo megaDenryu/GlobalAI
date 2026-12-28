@@ -144,7 +144,7 @@ class 子孫の省電力の制限の解除:
                 self._新しい子孫から外す(一覧(), 開く)
                 if self._やめる.wait(見る間隔の秒):
                     return
-        except Exception as 誤り:  # @contract 見張りが止まっても診断は続け、止まった理由を結果に残す
+        except Exception as 誤り:  # @contract 監視が止まっても診断は続け、止まった理由を結果に残す
             self._止まった理由 = f"途中で止まった: {type(誤り).__name__}: {誤り}"
 
     def _新しい子孫から外す(self, 今: set[int], 開く: "Callable[[int], 開いたプロセス | None]") -> None:

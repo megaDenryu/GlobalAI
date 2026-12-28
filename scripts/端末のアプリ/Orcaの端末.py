@@ -9,7 +9,7 @@
 - 起動の仕方: `orca` を Python から直接起動する。Git Bash を通すと、MSYS が `/exit` や `/compact` を `C:/Program Files/Git/exit` の形に
   書き換える(2026-12-03 と 2026-12-07 に、届いた文がこの形になった)ためである
 - 送れたかの判定: 返事の JSON の `ok` が真で、`result.send.accepted` が真なら送れた。受け取りの証しであり、ターンが始まった証しではない。
-  `terminal_handle_stale`(Orca を起動し直してハンドルが変わった)などの誤りは、返事の本文ごと 操作できなかった で返す
+  `terminal_handle_stale`(Orca を起動し直してハンドルが変わった)などのエラーは、返事の本文ごと 操作できなかった で返す
 - 使う CLI(2026-12-07、Orca 1.4.272 で見た形):
   - 画面: `orca terminal read --terminal <h> --screen --json`。`result.terminal.tail` が描かれた行、`status` が running・exited・unknown。
     `draft`(Claude Code の入力欄に打たれた文)は、tail から除かれる。入力欄に文があるかは、画面の行から読めず、`draft` だけが知っている。

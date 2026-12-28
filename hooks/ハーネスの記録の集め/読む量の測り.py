@@ -136,7 +136,7 @@ def 測りを集める(載せた: set[str], 設定フォルダ: Path) -> tuple[l
             continue
         記録List = list((設定フォルダ / "projects").glob(f"*/{セッション}/subagents/agent-{体のID}.jsonl"))
         if not 記録List:
-            読めなかった += 1  # 会話の記録の置き場の形が変わったとき、全部が0件に見えないように数える
+            読めなかった += 1  # 会話の記録の配置場所の形が変わったとき、全部が0件に見えないように数える
             continue
         try:
             付帯 = 付帯情報を読む(記録List[0])

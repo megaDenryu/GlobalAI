@@ -11,12 +11,12 @@ Jev の答えと Gemini の答えは、noul の確率(`noul`)と、choice の `c
 - 呼び出し側との約束:
   - `apiキーを読む()`: 環境変数 `GEMINI_API_KEY`。無ければ Windows の利用者の環境変数(レジストリ)を読む。どちらにも無いときは 判定役のキーが無いError を送出する。キーの値はどこにも書かない
   - `送る(本文, キー, 待つ秒)`: 本文は Jev の形。戻り値は `answers`(問いの名前から答えの表)。HTTP の失敗は、返事の本文を含めた RuntimeError で送出する
-- 公式の形(https://aistudio.google.com/docs/decisions-api で確かめた): `POST https://generativelanguage.googleapis.com/v1beta/decisions`、ヘッダー `x-goog-api-key`、
+- 公式の形(https://aistudio.google.com/docs/decisions-api で確認した): `POST https://generativelanguage.googleapis.com/v1beta/decisions`、ヘッダー `x-goog-api-key`、
   本文 `model`(gemini-decision-1)・`input`(全問いが共有する文字列)・`questions`(問いのキーは `[A-Za-z0-9_-]+` の1〜64文字。型は `noul`・`choice`・`score`)。
   choice の `criteria` は選択肢のキーから説明へのマップ。noul の確率は 0.01〜0.99。問いの名前が日本語のままでは送れないため、`q0`・`q1` に写して送り、返事で戻す
 - 失敗: 例外のまま上へ出す。入口.py が受け止めて、会話を止めずに遡る材料へ書く
 - 測るもの・見つける者・改善の流れ: 判定の結果は入口.py が判断の材料へ書く。失敗は遡る材料へ書かれ、集める役が知らせる。
-  Gemini の確率の目盛りが Jev と同じかは確かめておらず、境目の値(jevの判定.py・だから何の判定.py・影の判定.py)は Jev で決めた仮の値である。
+  Gemini の確率の目盛りが Jev と同じかは確認しておらず、境目の値(jevの判定.py・だから何の判定.py・影の判定.py)は Jev で決めた仮の値である。
   誤判定が見つかったら、試験の集まりへ足し、境目を測り直す
 """
 import json

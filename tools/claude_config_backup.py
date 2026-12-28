@@ -1,7 +1,7 @@
-"""git でない設定フォルダのために、GlobalAI の生成物の置き場を1回分だけ写し、書き戻す。
+"""git でない設定フォルダのために、GlobalAI の生成物の配置場所を1回分だけ写し、書き戻す。
 
-写しは設定フォルダの直下の globalai-backup/ の1か所に置き、写すたびに中身を入れ替える。増えない代わりに、戻せるのは直前の1回の更新だけである。
-Codex 用の置き場(~/.agents/skills)は、設定フォルダが Codex と組になるとき(tools/codex_pairing.py)だけ生成器が書き換え・削除するので、そのときだけ同じ写しに含める。
+写しは設定フォルダの直下の globalai-backup/ の1か所に置き、写すたびに内容を入れ替える。増えない代わりに、戻せるのは直前の1回の更新だけである。
+Codex 用の配置場所(~/.agents/skills)は、設定フォルダが Codex と組になるとき(tools/codex_pairing.py)だけ生成器が書き換え・削除するので、そのときだけ同じ写しに含める。
 組にならない設定フォルダの写しに含めると、書き戻したときに、組になる設定フォルダの生成が後から書いた Codex 用のスキルを古い写しで上書きするためである。
 """
 import json
@@ -33,7 +33,7 @@ def _copy(source: Path, target: Path, skip: Path) -> None:
 
 
 def _remove(path: Path, skip: Path) -> None:
-    """生成物の置き場を消す。claude.ai から同期されるスキルだけは残す"""
+    """生成物の配置場所を消す。claude.ai から同期されるスキルだけは残す"""
     if path.is_file():
         path.unlink()
     elif path == skip:
@@ -57,7 +57,7 @@ def save(claude_dir: Path, home: Path, paths: list[str], codex_paired: bool, ast
 
 
 def restore(claude_dir: Path, home: Path, paths: list[str], codex_paired: bool) -> None:
-    """写しを取ったときの状態へ戻す。写しに無い置き場は、写したときに無かったものとして消す"""
+    """写しを取ったときの状態へ戻す。写しに無い配置場所は、写したときに無かったものとして消す"""
     if not (claude_dir / BACKUP_DIR).exists():
         raise SystemExit(f"{claude_dir / BACKUP_DIR} が無い。戻せる写しが無い")
     for live, copy in _pairs(claude_dir, home, paths, codex_paired):

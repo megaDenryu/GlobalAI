@@ -1,9 +1,9 @@
 """GlobalAI の更新を取り込み、~/.claude の生成物を作り直して、~/.claude の git へコミットする。
 
 安全のための決まり:
-- 取り込み前に、GlobalAI と ~/.claude の生成物の置き場が、コミット済みでなければ止まる(上書きで未コミットの変更を失わせない)。
+- 取り込み前に、GlobalAI と ~/.claude の生成物の配置場所が、コミット済みでなければ止まる(上書きで未コミットの変更を失わせない)。
 - GlobalAI は fast-forward でしか進めない。
-- 生成が失敗したときは、生成物の置き場の変更を stash へ退避して終わる(捨てない)。
+- 生成が失敗したときは、生成物の配置場所の変更を stash へ退避して終わる(捨てない)。
 - 成功したときは、GlobalAI のコミットを書いたコミットを作る。戻すときは `git revert` する。
 - Codex 用のスキル(~/.agents/skills)は、生成先が ~/.agents/globalai-codex.toml の組になる設定フォルダのときだけ、生成器が同じ実行で作り直す。
 - opencode のエージェント(~/.config/opencode/agents)も、生成先が ~/.config/opencode/globalai-opencode.toml の組になる設定フォルダのときだけ、同じ実行で作り直す。
@@ -28,7 +28,7 @@ from codex_pairing import CodexPairing
 
 GLOBALAI = Path(__file__).resolve().parent.parent
 GENERATOR = GLOBALAI / "tools" / "generate_agent_skills.py"
-# 生成器が書く置き場。手書きの物(Blender 系スキルなど)も同じ置き場にあるので、コミット前の確認の対象にする
+# 生成器が書く配置場所。手書きの物(Blender 系スキルなど)も同じ配置場所にあるので、コミット前の確認の対象にする
 GENERATED_PATHS = ["agents", "skills", "規約", "commands", "CLAUDE.md", "reading-table.md"]
 
 
@@ -44,7 +44,7 @@ def git(cwd: Path, *args: str, check: bool = True) -> str:
 
 
 def generated_paths(claude_dir: Path, tracked: bool) -> list[str]:
-    """生成物の置き場のうち、実在するか git が管理しているものだけを返す(生成物が 0 件の置き場は作られない)"""
+    """生成物の配置場所のうち、実在するか git が管理しているものだけを返す(生成物が 0 件の配置場所は作られない)"""
     return [p for p in GENERATED_PATHS if (claude_dir / p).exists() or (tracked and git(claude_dir, "ls-files", "--", p))]
 
 

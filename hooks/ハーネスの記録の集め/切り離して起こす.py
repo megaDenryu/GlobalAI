@@ -8,13 +8,13 @@
   `CREATE_NO_WINDOW` だけで起こしたプロセスは、窓の無いコンソールを持ち、その子はそれを引き継ぐので、窓が開かない。
   オーナーの言葉(2026-12-13): 「なんか今起動されてる何かのコマンドが毎回ターミナルを一瞬起動していてめっちゃ邪魔。」
   「これ絶対に起きないような作りにしたい」
-- 受け持つ範囲: 切り離して起こす処理の1か所の置き場。Windows では `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` で起こす。ほかの OS では `start_new_session=True` で起こす。
+- 受け持つ範囲: 切り離して起こす処理の1か所の配置場所。Windows では `CREATE_NO_WINDOW | CREATE_NEW_PROCESS_GROUP` で起こす。ほかの OS では `start_new_session=True` で起こす。
   `DETACHED_PROCESS` は使わない(上の目的)。親から切り離して残すプロセスは、どのリポジトリのどのセッションでも、この関数を通して起こす(終わるのを待つ子のプロセスを起こす処理は、この関数の受け持ちの外である)
 - 親が終わっても子が続くか: 続く(親が止められるときに、親から辿れる子孫も止める Monitor を除く。次の項)。`CREATE_NO_WINDOW` の子は、`DETACHED_PROCESS` の子と同じく、親のコンソールを引き継がず、自分の窓の無いコンソールを持つ。
   `CREATE_NEW_PROCESS_GROUP` で、親のコンソールへ送られる Ctrl+C も受けない。子の寿命を親に結び付けるものは Windows のジョブ(後述)だけで、
   ジョブへの所属は2つのフラグのどちらでも変わらない
-- Monitor の期限で子が死ぬか(GlobalAI issue #195。Windows、Claude Code の Monitor で確かめた): 死ぬ。上の `切り離したプロセスを起こす` で起こした子は、
-  親(Monitor が走らせた python)が期限で止められると、約1秒後に一緒に死んだ。親は Windows のジョブに入っておらず(`IsProcessInJob` が偽)、
+- Monitor の期限で子が死ぬか(GlobalAI issue #195。Windows、Claude Code の Monitor で確認した): 死ぬ。上の `切り離したプロセスを起こす` で起こした子は、
+  親(Monitor が実行した python)が期限で止められると、約1秒後に一緒に死んだ。親は Windows のジョブに入っておらず(`IsProcessInJob` が偽)、
   `ジョブから抜ける=True` でも同じだったので、原因はジョブではない。親から辿れる子孫を、親のプロセスの ID の連なりで探して止めていると推測している(Claude Code の実装は見ていない)。
   Windows は子の親のプロセスの ID を、親が死んでも書き換えない。そこで親の木から外すには、中継のプロセスを1つ挟み、中継が子を起こしてすぐ終わるようにする。
   子の親は終わった中継になり、Monitor が親から木を辿っても、中継の先の子へは行き着かない。POSIX の二重 fork(`scripts/議論の監視.py` の `孫として起こす`)と同じ形である。

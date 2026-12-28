@@ -38,7 +38,7 @@ def parse_bucket(text: str) -> dict:
     name, _, rest = text.partition("=")
     amount, _, expires = rest.partition("@")
     if expires:
-        datetime.fromisoformat(expires)  # 書式の誤りをここで知らせる
+        datetime.fromisoformat(expires)  # 書式のエラーをここで知らせる
     return {"name": name, "amount": float(amount), "expires": expires or None}
 
 

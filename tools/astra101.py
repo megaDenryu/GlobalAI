@@ -110,7 +110,7 @@ def agents_text(root: Path, home: Path, claude_prefix: str) -> str:
 
 
 def plan(root: Path, home: Path, claude_prefix: str, force: bool) -> tuple[dict[Path, str], set[Path]]:
-    """変更対象と削除対象を、書き込む前に確かめる。既存の上流配布物はそのまま移行できる。"""
+    """変更対象と削除対象を、書き込む前に確認する。既存の上流配布物はそのまま移行できる。"""
     sources = package_files(root, home)
     if not sources:
         raise ValueError(f"{root / PACKAGE}: astra-101 package is missing")

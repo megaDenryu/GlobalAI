@@ -5,7 +5,7 @@
   調べだけをする体(Explore・構造チェック員など)の起動は、合格の前でも止めない。止めるのは、書く道具を持つ体を起動する Agent だけである
 - 読み取り専任の体: 定義の `tools` の欄に Write・Edit・MultiEdit・NotebookEdit も Agent も無い体と、組み込みの Explore・Plan・claude-code-guide・web-fetch。
   書く体: `tools` の欄が無い定義(全部の道具を持つ)・`tools` が `*` の定義・欄に上の5つのどれかがある定義・組み込みの general-purpose と claude
-- 外の CLI に書かせる型: tools の欄が Bash だけでも、Bash で Codex や Gemini の CLI を走らせてファイルを書かせる型(`援軍兵士`・`キモい日本語チェック修正員`)は、書く体として数える。
+- 外の CLI に書かせる型: tools の欄が Bash だけでも、Bash で Codex や Gemini の CLI を実行してファイルを書かせる型(`援軍兵士`・`キモい日本語チェック修正員`)は、書く体として数える。
   Bash は書く道具に数えない(Bash で読むだけの検査員まで止まるため)。外の CLI に書かせる型を足したら、`外のCLIに書かせる型` の一覧に足す(一覧はここの1か所だけ)
 - 読む場所: リポジトリの `.claude/agents/<型>.md`(hook の入力の `cwd` から、上へ git のルートまで順に探す。git のルートが見つからなければ `cwd` だけ)を先に、
   次に設定フォルダ(`hooks/ハーネスの記録の集め/設定フォルダ.py` が決める)の `agents/<型>.md`。先頭の `---` で囲んだ欄の `tools:` を読む

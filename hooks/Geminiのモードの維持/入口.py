@@ -105,7 +105,7 @@ def main() -> int:
         if payload is None:
             write_json({})
             return 0
-        # 試験時のみ環境変数で置き場を上書きできるようにする
+        # 試験時のみ環境変数で配置場所を上書きできるようにする
         override = os.environ.get("GEMINI_ACTIVE_MODES_DIR")
         directory = Path(override) if override else mode_dir()
         write_json(handle_invocation(payload, directory, time.time()))

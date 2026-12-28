@@ -2,7 +2,7 @@
 
 ファイル全体を検査すると、もともと残っていた古い語でも、書くたびに指摘が出る。そのため、
 Edit と Write の結果が持つ差分(structuredPatch)の「+」の行だけを見る。新しく作ったファイルは
-差分が空なので、中身の全体を書き足した行とみなす。
+差分が空なので、内容の全体を書き足した行とみなす。
 """
 from dataclasses import dataclass
 from pathlib import Path
@@ -10,7 +10,7 @@ from pathlib import Path
 検査するファイルの拡張子 = {
     ".rs", ".py", ".ts", ".tsx", ".js", ".mjs", ".slang", ".toml", ".md", ".txt", ".json", ".yaml", ".yml", ".ps1", ".sh",
 }
-# 非推奨語を正当に並べるファイル。ここに書いた語は使っているのではなく、一覧や試験の中身である。
+# 非推奨語を正当に並べるファイル。ここに書いた語は使っているのではなく、一覧や試験の内容である。
 検査しないファイルの名前 = {"deprecated_words.csv"}
 検査しない置き場 = [Path(__file__).resolve().parent / "試験"]
 
