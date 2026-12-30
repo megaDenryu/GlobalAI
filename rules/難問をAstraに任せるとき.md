@@ -10,7 +10,7 @@
     </read>
     <read>
       <path>~/.claude/skills/diff-review/SKILL.md</path>
-      <when>Astra の成果を検収するとき。「観点の選び方」の節を読む</when>
+      <when>Astra の成果を検収するとき。「マージ前のレビュー」の節を読む</when>
     </read>
   </reads>
 </rule>
