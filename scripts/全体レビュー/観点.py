@@ -29,13 +29,17 @@ class 観点の組:
 
 
 def 定義の節(検査員: str, 始まり: str, 終わり: str | None) -> str:
-    定義 = GlobalAIのルート / "agents" / f"{検査員}.md"
+    return 節を取る(GlobalAIのルート / "agents" / f"{検査員}.md", 始まり, 終わり)
+
+
+def 節を取る(定義: Path, 始まり: str, 終わり: str | None) -> str:
+    """見出し `始まり` から、見出し `終わり` の前までの文。取れなければ「止めた」を出す"""
     try:
         本文 = 定義.read_text(encoding="utf-8")
         始 = 本文.index(f"\n## {始まり}")
         return 本文[始 : 本文.index(f"\n## {終わり}", 始) if 終わり else len(本文)].strip()
     except (OSError, ValueError) as 理由:
-        raise 止めた(f"止めた: {定義} から、見出し「{始まり}」から「{終わり or '終わり'}」までの節を取れない: {理由}\n次にすること: 正本の今の見出しに合わせて、`全体レビュー/観点.py` の「観点の組list」を直す。") from 理由
+        raise 止めた(f"止めた: {定義} から、見出し「{始まり}」から「{終わり or '終わり'}」までの節を取れない: {理由}\n次にすること: 定義の今の見出しに合わせて、この節を取るコード(`全体レビュー/観点.py` か `マージ前のレビュー.py`)を直す。") from 理由
 
 
 def 自分の文(名前: str) -> str:
