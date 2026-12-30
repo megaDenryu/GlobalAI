@@ -260,7 +260,8 @@ def 見る(PR: PRの場所, 全文か: bool) -> int:
         print("\n\n".join(f"{件['html_url']}\n{件['body']}" for 件 in レビューlist) + "\n")
     for 件 in スレッドlist:
         状態 = f"{'解決済み' if 件.解決済みか else '未解決'}・{'返信あり' if 件.返信の文list else '返信なし'}"
-        print(f"{件.番号} {状態} {件.場所} {'\n--- 返信 ---\n'.join([件.指摘の文, *件.返信の文list]) if 全文か and not 件.解決済みか else 件.題の行()}")
+        文 = "\n--- 返信 ---\n".join([件.指摘の文, *件.返信の文list]) if 全文か and not 件.解決済みか else 件.題の行()
+        print(f"{件.番号} {状態} {件.場所} {文}")
     未解決, 返信なし = sum(not 件.解決済みか for 件 in スレッドlist), sum(not 件.返信の文list for 件 in スレッドlist)
     先端 = str(辿る(gh(["api", PR.パス()]), "head", "sha"))
     if レビューlist and レビューlist[-1].get("commit_id") != 先端:
