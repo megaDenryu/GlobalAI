@@ -31,9 +31,9 @@ class 指摘:
     確かさ: str
 
 
-def JSONを取り出す(文: str) -> object:
+def JSONを取り出す(文: str, 配列だけか: bool) -> object:
     """答えの中の、最初の括弧から最後の括弧までを読む。読めなければ None"""
-    見つけた = re.search(r"[\[{].*[\]}]", 文, re.S)
+    見つけた = re.search(r"\[.*\]" if 配列だけか else r"[\[{].*[\]}]", 文, re.S)
     try:
         return json.loads(見つけた.group()) if 見つけた else None
     except json.JSONDecodeError:
@@ -42,7 +42,7 @@ def JSONを取り出す(文: str) -> object:
 
 def 指摘を取り出す(文: str) -> list[dict[str, object]] | None:
     """答えの中の JSON の配列。読めないか、題と場所の無い件があれば None"""
-    値 = JSONを取り出す(文)
+    値 = JSONを取り出す(文, 配列だけか=True)
     return 値 if isinstance(値, list) and all(isinstance(件, dict) and "題" in 件 and "場所" in 件 for 件 in 値) else None
 
 
