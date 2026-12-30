@@ -218,7 +218,7 @@ def 投稿する(PR: PRの場所, 値: object) -> int:
     指摘list = [指摘を読む(件, 番号) for 番号, 件 in enumerate(列(全体.get("指摘"), "「指摘」"), 1)]
     先端 = str(辿る(gh(["api", PR.パス()]), "head", "sha"))
     if len(検査した先端) < 7 or not 先端.startswith(検査した先端):
-        止める(f"PR の先端 {先端[:9]} が、検査したコミット {検査した先端[:9]} と違う。push していなければ push して打ち直す。PR が先へ進んでいれば、今の先端を検査し直す")
+        止める(f"PR の先端 {先端[:9]} が、検査したコミット {検査した先端[:9]} と違う。push していなければ push して打ち直す(push しない役は、指摘の全文を報告で返す)。PR が先へ進んでいれば、今の先端を検査し直す")
     行setの表 = {str(件["filename"]): 差分に入る行set(str(件.get("patch") or "")) for 件 in ページを全部読む(PR.パス("/files"))}
     if 指摘list and not 行setの表:
         止める("PR に差分のファイルが無い")

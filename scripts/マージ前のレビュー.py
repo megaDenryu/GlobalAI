@@ -339,13 +339,14 @@ def 欠けた欄を補う(件: dict[str, object]) -> dict[str, object]:
     """欄が1つ欠けただけで、検査役の答えの全部を捨てないため"""
     補い = {欄: str(件.get(欄) or "").strip() or "(検査役が書かなかった)" for 欄 in ("題", "何が起きるか", "どう直すか")}
     重さ = 件.get("重さ") if 件.get("重さ") in ("重", "中", "軽") else {"高": "重", "低": "軽"}.get(str(件.get("重さ")), "中")
-    return {**件, **補い, "重さ": 重さ}
+    元の重さ = {} if 重さ == 件.get("重さ") else {"確かさ": f"{件.get('確かさ')}(検査役の書いた重さ: {件.get('重さ')})"}
+    return {**件, **補い, "重さ": 重さ, **元の重さ}
 
 
 def 検査の答えにする(値: object) -> dict[str, object] | None:
     if not isinstance(値, dict) or not isinstance(値.get("見た観点"), list) or not isinstance(値.get("指摘"), list):
         return None
-    if not all(isinstance(件, dict) and "題" in 件 and "場所" in 件 for 件 in 値["指摘"]):
+    if not all(isinstance(件, dict) and "場所" in 件 for 件 in 値["指摘"]):
         return None
     return {**値, "指摘": [欠けた欄を補う(件) for 件 in 値["指摘"]]}
 
@@ -500,7 +501,7 @@ def レビューする(引数: argparse.Namespace) -> 終了コード:
         知らせる("次にすること: 規約 `PRのレビュー` のとおり、指摘を PR へ書き込む(次からは `--PR <番号>` を付けると、このスクリプトが書き込む)")
         return 終わり方
     書き込めたか = PRへ投稿する(材料, 測った結果, 引数.PR)
-    return 終了コード.PRへ書き込めなかった if not 書き込めたか and all(v.答え is not None for v in 測った結果.検査役list) else 終わり方
+    return 終了コード.PRへ書き込めなかった if not 書き込めたか and 測った結果.検査役list and all(v.答え is not None for v in 測った結果.検査役list) else 終わり方
 
 
 def 投稿の本文(結果: レビューの結果, まとめの文: str, まとめのドル: float) -> str:
