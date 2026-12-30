@@ -9,7 +9,7 @@
 
 使い方(PR は番号。リポジトリは作業フォルダーのもの。--リポジトリ 所有者/名前 で変えられる。ファイルを - にすると標準入力から読む)
   投稿 <PR> <JSONファイル>
-      {"書き手": "Claude Code(<役名>)。セッション: <URL>", "先端": "<検査したコミット>", "本文": "...", "指摘": [{"場所": "パス:行" か、その配列か null, "重さ": "重|中|軽", "題": "...", "何が起きるか": "...", "どう直すか": "...", "根拠": "省ける", "確かさ": "省ける", "観点": "省ける"}]}
+      {"書き手": "Claude Code(<役名>)。セッション: <URL>", "先端": "<検査したコミット>", "本文": "...", "指摘": [{"場所": "パス:行" か、その配列か null, "重さ": "重|中|軽", "題": "...", "何が起きるか": "...", "どう直すか": "...", "根拠": "省ける", "確かさ": "省ける", "観点": "省ける", "まとめた指摘": "省ける。1件にまとめたとき、まとめられた側の文"}]}
       「先端」が PR の先端と違えば、行がずれるので止まる。同じ指摘がもう PR にあれば書かないので、途中で失敗したら同じ入力で打ち直せる
   返信 <PR> <JSONファイル>
       {"書き手": "...", "返信": [{"スレッド": 番号か、番号の配列(同じ指摘をまとめて答える), "対応": "採用|候補|不採用|保留|まだ残っている", "文": "...", "コミット": "採用で必須", "候補": "候補で必須", "直ったのを確認した": true}]}
@@ -135,8 +135,8 @@ def 必須の文(件: dict[str, object], 欄: str, 何: str) -> str:
 
 
 def 場所を読む(文: str) -> tuple[str, int | None]:
-    """「パス:行」か「パス:始め-終わり」か「パス」"""
-    形 = re.fullmatch(r"(.+?):(\d+)(?:-\d+)?", 文.strip())
+    """「パス:行」か「パス」。行の後ろに続く字(範囲・ほかの行・関数の名前)は読まない"""
+    形 = re.match(r"(.+?):(\d+)", 文.strip())
     return (形.group(1), int(形.group(2))) if 形 else (文.strip(), None)
 
 
@@ -223,16 +223,20 @@ def 投稿する(PR: PRの場所, 値: object) -> int:
     if 指摘list and not 行setの表:
         止める("PR に差分のファイルが無い")
     書いた文set = {件.指摘の文 for 件 in スレッドlistを読む(PR)}
-    組list = [(付ける, 入力) for 件 in 指摘list for 付ける in [付ける所を決める(件, 行setの表)] for 入力 in [付ける.to入力(f"{書き手の行}\n\n{件.文}")] if 入力["body"] not in 書いた文set]
-    行の入力list = [入力 for 付ける, 入力 in 組list if 付ける.行 is not None]
-    ファイルの入力list = [入力 for 付ける, 入力 in 組list if 付ける.行 is None]
+    組list = [(付ける, 付ける.to入力(f"{書き手の行}\n\n{件.文}")) for 件, 付ける in zip(指摘list, [付ける所を決める(件, 行setの表) for 件 in 指摘list])]
+    残りlist = [(付ける, 入力) for 付ける, 入力 in 組list if 入力["body"] not in 書いた文set]
+    if len(残りlist) < len(組list):
+        print(f"もう PR にあるので飛ばした指摘 {len(組list) - len(残りlist)} 件")
     頭の文 = f"{書き手の行}\n\n{本文}"
-    if 頭の文 not in [str(件.get("body") or "").replace("\r\n", "\n") for 件 in ページを全部読む(PR.パス("/reviews"))]:
+    本文は書き込み済みか = 頭の文 in [str(件.get("body") or "").replace("\r\n", "\n") for 件 in ページを全部読む(PR.パス("/reviews"))]
+    if not 本文は書き込み済みか:
+        行の入力list = [入力 for 付ける, 入力 in 残りlist if 付ける.行 is not None]
         結果 = gh(["api", PR.パス("/reviews"), "--input", "-"], {"commit_id": 先端, "event": "COMMENT", "body": 頭の文, "comments": 行の入力list})
         print(f"投稿した: 行に付けた指摘 {len(行の入力list)} 件 {辿る(結果, 'html_url')}", flush=True)
-    for 入力 in ファイルの入力list:
-        gh(["api", PR.パス("/comments"), "--input", "-"], {"commit_id": 先端, **入力})
-        print(f"投稿した: ファイルに付けた指摘 {入力['path']}", flush=True)
+    for 付ける, 入力 in 残りlist:
+        if 本文は書き込み済みか or 付ける.行 is None:
+            gh(["api", PR.パス("/comments"), "--input", "-"], {"commit_id": 先端, **入力})
+            print(f"投稿した: 1件ずつ付けた指摘 {付ける.パス}", flush=True)
     return 0
 
 
