@@ -1,0 +1,400 @@
+"""glTF か GLB のメッシュを読み、画面で小さすぎる三角形・細長い三角形・隙間・裏返りなどを、メッシュごとに数えて出す。
+
+仕様
+- 目的: 3D の物を作る者が、絵を見る前に、形の壊れと無駄を数で見つける。スキル `3d-asset-craft` の「数で見る」が使う
+- 引数: `<.glb か .gltf>... [--距離 2,10,40] [--縦の画素数 720] [--縦の画角 60]`。距離は m、画角は度
+- 出力: メッシュごとに、大きさ・三角形と頂点と描く単位の数・形の壊れの数・距離ごとの1三角形の画素数。最後に、数えたメッシュの数と、数えられなかった所の一覧
+- 終了コード: 0 は全部を数えた。1 は数えられなかった所がある。2 は引数の誤りか、読めないファイルがある。形の良し悪しは終了コードに出さない
+- 数え方
+  - 頂点: 書き出した後の数(法線や UV の切れ目で分かれた後)。描く単位: glTF の primitive の数
+  - 潰れた三角形: 面積がほぼ0のもの。細長い三角形: 最も長い辺の2乗 ÷ (面積の2倍) が20を超えるもの(正三角形は約1.15)
+  - 辺と塊: 位置が完全に同じ頂点を1つとみなして、つながりを調べる。わずかにずれた頂点は別の点になるので、隙間は「片側だけの辺」に出る。
+    同じ位置の頂点を2つ以上持つ三角形は、つながりを変えないので、ここでは除く
+  - 裏返った塊: 片側だけの辺が無い塊のうち、体積の符号が負のもの
+  - 1三角形の画素数: 面積の半分(あらゆる向きから見たときの平均)を、その距離の画素に直したもの
+- 読み方: 片側だけの辺は、葉の板・布・地面のような開いた形では、あって正しい。0でないと困るのは、閉じているはずの形だけである。
+  表と裏に別々の面を置いた板は、「3枚以上が共有する辺」と「背中合わせの三角形」に出る
+- 調べていないこと: 塊どうしのめり込み・UV の伸びと密度・骨の重み・形の美しさ。同じメッシュを何か所にも置いたときは、最初に置いた所の大きさで数える
+- 読めない形式: 圧縮(Draco・meshopt)・sparse の accessor・三角形の並び(TRIANGLES)でない primitive。「数えられなかった」に出す
+- 任せ方: 決まった計算なのでプログラムだけでする。その数で良いかは、作る物と距離で変わるので、呼ぶ者が決める
+- 良いの物差し: 裏返り・隙間・小さすぎる三角形を、オーナーか別の体が絵で先に見つけた回が0であること。気付いた回は、リポジトリの「うまく働かなかったことの記録」に書く
+- 遡る材料: 受け止めていない例外を `hooks/ハーネスの記録の集め/遡る材料.py` で書く
+"""
+import argparse
+import base64
+import json
+import math
+import struct
+import sys
+from collections import Counter, defaultdict
+from dataclasses import dataclass
+from pathlib import Path
+from statistics import median
+from urllib.parse import unquote
+
+sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "hooks" / "ハーネスの記録の集め"))
+import 遡る材料  # noqa: E402
+
+細長いとみなす比 = 20.0
+潰れたとみなす比 = 1e6
+小さすぎる画素数 = 10.0
+
+点 = tuple[float, float, float]
+三角 = tuple[int, int, int]
+JSONの表 = dict[str, object]
+
+
+class 形のparseError(Exception):
+    """glTF の中に、この道具が読めない所がある。"""
+
+
+@dataclass(frozen=True)
+class 画面:
+    縦の画素数: int
+    縦の画角の度: float
+
+    def calc1mの画素数(self, 距離: float) -> float:
+        return self.縦の画素数 / (2 * 距離 * math.tan(math.radians(self.縦の画角の度) / 2))
+
+
+@dataclass(frozen=True)
+class メッシュ:
+    名前: str
+    置いた数: int
+    点List: list[点]
+    三角形List: list[三角]
+    書き出した頂点の数: int
+    描く単位の数: int
+
+
+@dataclass(frozen=True)
+class つながりの数:
+    三枚以上の辺: int
+    片側だけの辺: int
+    向きが食い違う辺: int
+    閉じた塊: int
+    裏返った塊: int
+    重複した三角形: int
+    背中合わせの三角形: int
+
+
+def parse表(値: object, 場所: str) -> JSONの表:
+    if not isinstance(値, dict):
+        raise 形のparseError(f"{場所} が表でない")
+    return 値
+
+
+def parse表List(親: JSONの表, 鍵: str) -> list[JSONの表]:
+    値 = 親.get(鍵, [])
+    if not isinstance(値, list):
+        raise 形のparseError(f"{鍵} が並びでない")
+    return [parse表(要素, f"{鍵}[{番号}]") for 番号, 要素 in enumerate(値)]
+
+
+def parse整数(親: JSONの表, 鍵: str, 無いとき: int | None = None) -> int:
+    値 = 親.get(鍵, 無いとき)
+    if not isinstance(値, int):
+        raise 形のparseError(f"{鍵} が整数でない: {値!r}")
+    return 値
+
+
+def parse番号List(親: JSONの表, 鍵: str) -> list[int]:
+    値 = 親.get(鍵, [])
+    if not isinstance(値, list) or not all(isinstance(番号, int) for 番号 in 値):
+        raise 形のparseError(f"{鍵} が番号の並びでない")
+    return 値
+
+
+def parse数List(親: JSONの表, 鍵: str, 無いとき: list[float]) -> list[float]:
+    値 = 親.get(鍵, 無いとき)
+    if not isinstance(値, list) or len(値) != len(無いとき) or not all(isinstance(数, (int, float)) for 数 in 値):
+        raise 形のparseError(f"{鍵} が {len(無いとき)} 個の数でない")
+    return [float(数) for 数 in 値]
+
+
+def find要素(並び: list[JSONの表], 番号: int, 種類: str) -> JSONの表:
+    if not 0 <= 番号 < len(並び):
+        raise 形のparseError(f"{種類} の {番号} 番が無い")
+    return 並び[番号]
+
+
+@dataclass(frozen=True)
+class 行列:
+    """3行4列。左の3列が回転と拡大、右の1列が移動。"""
+    行List: tuple[tuple[float, float, float, float], ...]
+
+    def apply点(self, p: 点) -> 点:
+        a, b, c = self.行List
+        return (a[0] * p[0] + a[1] * p[1] + a[2] * p[2] + a[3],
+                b[0] * p[0] + b[1] * p[1] + b[2] * p[2] + b[3],
+                c[0] * p[0] + c[1] * p[1] + c[2] * p[2] + c[3])
+
+    def 内側に掛ける(self, 内: "行列") -> "行列":
+        列List = [self.apply点((内.行List[0][列], 内.行List[1][列], 内.行List[2][列])) for 列 in range(4)]
+        移動 = [行[3] for 行 in self.行List]
+        return 行列(tuple((列List[0][行] - 移動[行], 列List[1][行] - 移動[行], 列List[2][行] - 移動[行], 列List[3][行])
+                       for 行 in range(3)))
+
+    def 裏返すか(self) -> bool:
+        a, b, c = self.行List
+        return (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) < 0
+
+
+何もしない行列 = 行列(((1.0, 0.0, 0.0, 0.0), (0.0, 1.0, 0.0, 0.0), (0.0, 0.0, 1.0, 0.0)))
+
+
+def parse置き方(節: JSONの表) -> 行列:
+    if "matrix" in 節:
+        m = parse数List(節, "matrix", [0.0] * 16)
+        return 行列(tuple((m[行], m[4 + 行], m[8 + 行], m[12 + 行]) for 行 in range(3)))
+    t = parse数List(節, "translation", [0.0] * 3)
+    x, y, z, w = parse数List(節, "rotation", [0.0, 0.0, 0.0, 1.0])
+    s = parse数List(節, "scale", [1.0] * 3)
+    回転 = ((1 - 2 * (y * y + z * z), 2 * (x * y - z * w), 2 * (x * z + y * w)),
+          (2 * (x * y + z * w), 1 - 2 * (x * x + z * z), 2 * (y * z - x * w)),
+          (2 * (x * z - y * w), 2 * (y * z + x * w), 1 - 2 * (x * x + y * y)))
+    return 行列(tuple((回転[行][0] * s[0], 回転[行][1] * s[1], 回転[行][2] * s[2], t[行]) for 行 in range(3)))
+
+
+@dataclass(frozen=True)
+class glTFの中身:
+    表: JSONの表
+    bufferList: list[bytes]
+
+    def try_readAccessor(self, 番号: int, 要素の型: str) -> list[tuple[float, ...]]:
+        accessor = find要素(parse表List(self.表, "accessors"), 番号, "accessor")
+        if "sparse" in accessor:
+            raise 形のparseError("sparse の accessor は読めない")
+        if accessor.get("type") != 要素の型:
+            raise 形のparseError(f"accessor {番号} が {要素の型} でない")
+        view = find要素(parse表List(self.表, "bufferViews"), parse整数(accessor, "bufferView"), "bufferView")
+        if "extensions" in view:
+            raise 形のparseError("圧縮された bufferView は読めない")
+        文字と幅 = {5120: ("b", 1), 5121: ("B", 1), 5122: ("h", 2), 5123: ("H", 2), 5125: ("I", 4), 5126: ("f", 4)}
+        成分の種類 = parse整数(accessor, "componentType")
+        if 成分の種類 not in 文字と幅:
+            raise 形のparseError(f"知らない componentType: {成分の種類}")
+        文字, 幅 = 文字と幅[成分の種類]
+        個数 = {"SCALAR": 1, "VEC3": 3}[要素の型]
+        間隔 = parse整数(view, "byteStride", 幅 * 個数)
+        始まり = parse整数(view, "byteOffset", 0) + parse整数(accessor, "byteOffset", 0)
+        buffer番号 = parse整数(view, "buffer")
+        if not 0 <= buffer番号 < len(self.bufferList):
+            raise 形のparseError(f"buffer の {buffer番号} 番が無い")
+        形式 = struct.Struct(f"<{個数}{文字}")
+        try:
+            return [形式.unpack_from(self.bufferList[buffer番号], 始まり + 間隔 * i) for i in range(parse整数(accessor, "count"))]
+        except struct.error as 失敗:
+            raise 形のparseError(f"accessor {番号} が buffer からはみ出す: {失敗}") from 失敗
+
+
+def read_buffer(表: JSONの表, glbの中身: bytes | None, フォルダー: Path) -> list[bytes]:
+    結果: list[bytes] = []
+    for buffer in parse表List(表, "buffers"):
+        uri = buffer.get("uri")
+        if uri is None and glbの中身 is not None:
+            結果.append(glbの中身)
+        elif isinstance(uri, str) and uri.startswith("data:"):
+            結果.append(base64.b64decode(uri.split(",", 1)[1]))
+        elif isinstance(uri, str):
+            結果.append((フォルダー / unquote(uri)).read_bytes())
+        else:
+            raise 形のparseError("buffer の中身の場所が書かれていない")
+    return 結果
+
+
+def try_read_glTF(パス: Path) -> glTFの中身:
+    生 = パス.read_bytes()
+    glbの中身: bytes | None = None
+    文 = 生
+    if 生[:4] == b"glTF":
+        位置 = 12
+        while 位置 + 8 <= len(生):
+            長さ, 種類 = struct.unpack_from("<I4s", 生, 位置)
+            塊 = 生[位置 + 8:位置 + 8 + 長さ]
+            if 種類 == b"JSON":
+                文 = 塊
+            elif 種類 == b"BIN\0" and glbの中身 is None:
+                glbの中身 = 塊
+            位置 += 8 + 長さ
+    try:
+        表 = parse表(json.loads(文.decode("utf-8")), "glTF の全体")
+    except ValueError as 失敗:
+        raise 形のparseError(f"JSON として読めない: {失敗}") from 失敗
+    return glTFの中身(表, read_buffer(表, glbの中身, パス.parent))
+
+
+def find置き場所(表: JSONの表) -> dict[int, list[行列]]:
+    """メッシュの番号 → 置かれた所の行列の並び。"""
+    節List = parse表List(表, "nodes")
+    子Set = {子 for 節 in 節List for 子 in parse番号List(節, "children")}
+    残り = [(番号, 何もしない行列) for 番号 in range(len(節List)) if 番号 not in 子Set]
+    結果: dict[int, list[行列]] = defaultdict(list)
+    while 残り:
+        番号, 親の行列 = 残り.pop(0)
+        節 = find要素(節List, 番号, "node")
+        ここの行列 = 親の行列.内側に掛ける(parse置き方(節))
+        if "mesh" in 節:
+            結果[parse整数(節, "mesh")].append(ここの行列)
+        残り += [(子, ここの行列) for 子 in parse番号List(節, "children")]
+    return 結果
+
+
+def try_readメッシュ(中身: glTFの中身, 番号: int, mesh: JSONの表, 置き場所List: list[行列]) -> メッシュ:
+    置き方 = 置き場所List[0] if 置き場所List else 何もしない行列
+    点List: list[点] = []
+    始まりMap: dict[int, int] = {}
+    三角形List: list[三角] = []
+    primitiveList = parse表List(mesh, "primitives")
+    for primitive in primitiveList:
+        if parse整数(primitive, "mode", 4) != 4:
+            raise 形のparseError("三角形の並び(TRIANGLES)でない primitive は数えられない")
+        if "KHR_draco_mesh_compression" in parse表(primitive.get("extensions", {}), "extensions"):
+            raise 形のparseError("Draco で圧縮された primitive は読めない")
+        位置の番号 = parse整数(parse表(primitive.get("attributes"), "attributes"), "POSITION")
+        if 位置の番号 not in 始まりMap:
+            始まりMap[位置の番号] = len(点List)
+            点List += [置き方.apply点((p[0], p[1], p[2])) for p in 中身.try_readAccessor(位置の番号, "VEC3")]
+        始まり = 始まりMap[位置の番号]
+        if "indices" in primitive:
+            並び = [int(値[0]) + 始まり for 値 in 中身.try_readAccessor(parse整数(primitive, "indices"), "SCALAR")]
+        else:
+            accessor = find要素(parse表List(中身.表, "accessors"), 位置の番号, "accessor")
+            並び = list(range(始まり, 始まり + parse整数(accessor, "count")))
+        if len(並び) % 3 != 0 or (並び and max(並び) >= len(点List)):
+            raise 形のparseError("三角形の番号の並びが壊れている")
+        b, c = (2, 1) if 置き方.裏返すか() else (1, 2)
+        三角形List += [(並び[i], 並び[i + b], 並び[i + c]) for i in range(0, len(並び), 3)]
+    return メッシュ(名前=str(mesh.get("name", f"mesh {番号}")), 置いた数=len(置き場所List), 点List=点List, 三角形List=三角形List,
+                書き出した頂点の数=len(点List), 描く単位の数=len(primitiveList))
+
+
+def calc面積と長い辺(a: 点, b: 点, c: 点) -> tuple[float, float]:
+    u = (b[0] - a[0], b[1] - a[1], b[2] - a[2])
+    v = (c[0] - a[0], c[1] - a[1], c[2] - a[2])
+    面積 = math.hypot(u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]) / 2
+    return 面積, max(math.dist(a, b), math.dist(b, c), math.dist(c, a))
+
+
+def find塊の番号(三角形List: list[三角], 辺から三角形Map: dict[tuple[int, int], list[int]]) -> list[int]:
+    """辺を共有する三角形を、同じ塊の番号にまとめる。"""
+    番号List = [-1] * len(三角形List)
+    for 最初 in range(len(三角形List)):
+        if 番号List[最初] >= 0:
+            continue
+        番号List[最初] = 最初
+        残り = [最初]
+        while 残り:
+            a, b, c = 三角形List[残り.pop()]
+            for 辺 in ((a, b), (b, c), (c, a)):
+                for 隣 in 辺から三角形Map[(min(辺), max(辺))]:
+                    if 番号List[隣] < 0:
+                        番号List[隣] = 最初
+                        残り.append(隣)
+    return 番号List
+
+
+def calc体積への分(a: 点, b: 点, c: 点, 基準: 点) -> float:
+    p, q, r = (tuple(点の値[軸] - 基準[軸] for 軸 in range(3)) for 点の値 in (a, b, c))
+    return (p[0] * (q[1] * r[2] - q[2] * r[1]) - p[1] * (q[0] * r[2] - q[2] * r[0]) + p[2] * (q[0] * r[1] - q[1] * r[0])) / 6
+
+
+def calcつながりの数(点List: list[点], 三角形List: list[三角]) -> つながりの数:
+    代表Map: dict[点, int] = {}
+    代表List = [代表Map.setdefault(p, 番号) for 番号, p in enumerate(点List)]
+    つないだList = [三つ for 三つ in ((代表List[a], 代表List[b], 代表List[c]) for a, b, c in 三角形List) if len(set(三つ)) == 3]
+    辺から三角形Map: dict[tuple[int, int], list[int]] = defaultdict(list)
+    順向きの数: Counter[tuple[int, int]] = Counter()
+    for 番号, (a, b, c) in enumerate(つないだList):
+        for 始, 終 in ((a, b), (b, c), (c, a)):
+            辺から三角形Map[(min(始, 終), max(始, 終))].append(番号)
+            順向きの数[(始, 終)] += 1
+    塊List = find塊の番号(つないだList, 辺から三角形Map)
+    閉じていない塊Set = {塊List[三角形の番号List[0]] for 辺, 三角形の番号List in 辺から三角形Map.items()
+                 if len(三角形の番号List) != 2 or 順向きの数[辺] != 1}
+    体積Map: dict[int, float] = defaultdict(float)
+    for 塊, (a, b, c) in zip(塊List, つないだList):
+        if 塊 not in 閉じていない塊Set:
+            体積Map[塊] += calc体積への分(点List[a], 点List[b], 点List[c], 点List[つないだList[塊][0]])
+    向きつきの数 = Counter(min((a, b, c), (b, c, a), (c, a, b)) for a, b, c in つないだList)
+    return つながりの数(
+        三枚以上の辺=sum(len(番号List) >= 3 for 番号List in 辺から三角形Map.values()),
+        片側だけの辺=sum(len(番号List) == 1 for 番号List in 辺から三角形Map.values()),
+        向きが食い違う辺=sum(len(番号List) == 2 and 順向きの数[辺] != 1 for 辺, 番号List in 辺から三角形Map.items()),
+        閉じた塊=len(体積Map), 裏返った塊=sum(体積 < 0 for 体積 in 体積Map.values()),
+        重複した三角形=sum(数 - 1 for 数 in 向きつきの数.values()),
+        背中合わせの三角形=sum((a, c, b) in 向きつきの数 for a, b, c in 向きつきの数))
+
+
+def print数(対象: メッシュ, 見る画面: 画面, 距離List: list[float]) -> None:
+    print(f"== {対象.名前}(置いた数 {対象.置いた数})")
+    if not 対象.三角形List:
+        print("  三角形が無い")
+        return
+    使う点List = [対象.点List[番号] for 三つ in 対象.三角形List for 番号 in 三つ]
+    端List = [(min(p[軸] for p in 使う点List), max(p[軸] for p in 使う点List)) for 軸 in range(3)]
+    三角形の数 = len(対象.三角形List)
+    面積と辺List = [calc面積と長い辺(*(対象.点List[番号] for 番号 in 三つ)) for 三つ in 対象.三角形List]
+    潰れたList = [面積 * 2 * 潰れたとみなす比 <= 辺 * 辺 for 面積, 辺 in 面積と辺List]
+    細長い数 = sum(not 潰れた and 辺 * 辺 > 細長いとみなす比 * 2 * 面積 for (面積, 辺), 潰れた in zip(面積と辺List, 潰れたList))
+    つながり = calcつながりの数(対象.点List, 対象.三角形List)
+    print("  大きさ(m): " + " × ".join(f"{大 - 小:.3f}" for 小, 大 in 端List) + "・範囲 " + " ".join(f"{小:.3f}〜{大:.3f}" for 小, 大 in 端List))
+    print(f"  三角形 {三角形の数}・頂点 {対象.書き出した頂点の数}(1三角形あたり {対象.書き出した頂点の数 / 三角形の数:.2f})・描く単位 {対象.描く単位の数}")
+    print(f"  潰れた三角形 {sum(潰れたList)}・細長い三角形 {細長い数}({100 * 細長い数 / 三角形の数:.1f}%)・"
+          f"重複した三角形 {つながり.重複した三角形}・背中合わせの三角形 {つながり.背中合わせの三角形}")
+    print(f"  片側だけの辺 {つながり.片側だけの辺}・3枚以上が共有する辺 {つながり.三枚以上の辺}・向きが食い違う辺 {つながり.向きが食い違う辺}・"
+          f"閉じた塊 {つながり.閉じた塊}(うち裏返り {つながり.裏返った塊})")
+    for 距離 in 距離List:
+        画素数List = [面積 / 2 * 見る画面.calc1mの画素数(距離) ** 2 for 面積, _ in 面積と辺List]
+        小さい割合 = 100 * sum(画素 < 小さすぎる画素数 for 画素 in 画素数List) / 三角形の数
+        print(f"  {距離:g} m 先: 1三角形の中央値 {median(画素数List):.2f} 画素・{小さすぎる画素数:g} 画素未満 {小さい割合:.1f}%")
+
+
+def parse引数(引数: list[str]) -> tuple[list[Path], 画面, list[float]]:
+    読み手 = argparse.ArgumentParser(description="glTF か GLB の形を数える")
+    読み手.add_argument("ファイル", nargs="+", type=Path)
+    読み手.add_argument("--距離", default="2,10,40", help="カメラからの距離(m)をカンマで並べる")
+    読み手.add_argument("--縦の画素数", type=int, default=720)
+    読み手.add_argument("--縦の画角", type=float, default=60.0, help="度")
+    値 = 読み手.parse_args(引数)
+    try:
+        距離List = [float(文字) for 文字 in str(値.距離).split(",")]
+    except ValueError:
+        読み手.error(f"--距離 を数として読めない: {値.距離}")
+    if min(距離List) <= 0 or 値.縦の画素数 <= 0 or not 0 < 値.縦の画角 < 180:
+        読み手.error("距離と画素数は正の数、画角は0より大きく180より小さい数にする")
+    return 値.ファイル, 画面(値.縦の画素数, 値.縦の画角), 距離List
+
+
+def main(引数: list[str]) -> int:
+    ファイルList, 見る画面, 距離List = parse引数(引数)
+    数えたメッシュの数 = 0
+    数えられなかった所List: list[str] = []
+    読めないファイルがあるか = False
+    for パス in ファイルList:
+        print(f"# {パス}")
+        try:
+            中身 = try_read_glTF(パス)
+            置き場所Map = find置き場所(中身.表)
+            meshList = parse表List(中身.表, "meshes")
+        except (OSError, ValueError, 形のparseError) as 失敗:
+            読めないファイルがあるか = True
+            数えられなかった所List.append(f"{パス}: {失敗}")
+            continue
+        for 番号, mesh in enumerate(meshList):
+            try:
+                print数(try_readメッシュ(中身, 番号, mesh, 置き場所Map.get(番号, [])), 見る画面, 距離List)
+                数えたメッシュの数 += 1
+            except 形のparseError as 失敗:
+                数えられなかった所List.append(f"{パス} の mesh {番号}({mesh.get('name', '名前なし')}): {失敗}")
+    print(f"数えたメッシュ {数えたメッシュの数}・数えられなかった所 {len(数えられなかった所List)}")
+    for 所 in 数えられなかった所List:
+        print(f"  数えられなかった: {所}")
+    return 2 if 読めないファイルがあるか else 1 if 数えられなかった所List else 0
+
+
+if __name__ == "__main__":
+    sys.stdout.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    sys.stderr.reconfigure(encoding="utf-8")  # type: ignore[union-attr]
+    遡る材料.部品の記録("形を数える").落ちたら書く()
+    sys.exit(main(sys.argv[1:]))
